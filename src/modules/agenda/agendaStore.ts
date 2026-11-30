@@ -27,7 +27,8 @@ import type {
   GoogleEventVisibility,
   GoogleSendUpdates,
 } from './agendaTypes';
-import { isTodayOrFutureEvent } from './agendaTypes';
+import { isTodayOrFutureEvent, parseAttachmentsJson } from './agendaTypes';
+import { isSiscomAttachmentUrl } from './agendaAttachments';
 
 const EVENTS_COLLECTION = 'agenda_events';
 const AUDIT_COLLECTION = 'agenda_audit';
@@ -482,7 +483,13 @@ export async function mirrorGoogleEventsToFirestore(params: {
       (rem.siscomEventId ? bySiscomId.get(rem.siscomEventId) : undefined);
 
     const attendeesJson = JSON.stringify(rem.attendees).slice(0, 12000);
-    const attachmentsJson = JSON.stringify(rem.attachments).slice(0, 12000);
+    const localSiscomAttachments = matched
+      ? parseAttachmentsJson(matched.attachmentsJson).filter((att) =>
+          isSiscomAttachmentUrl(att.fileUrl)
+        )
+      : [];
+    const mergedAttachments = [...rem.attachments, ...localSiscomAttachments];
+    const attachmentsJson = JSON.stringify(mergedAttachments).slice(0, 12000);
     const remindersJson = JSON.stringify(rem.reminders).slice(0, 2000);
     const primaryReminderMinutes = rem.reminders[0]?.minutes ?? 60;
 

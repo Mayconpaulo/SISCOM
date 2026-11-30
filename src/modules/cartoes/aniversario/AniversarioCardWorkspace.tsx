@@ -53,6 +53,7 @@ import {
 } from '../../../shared/TabletRibbonPrimitives';
 import { stepSlideVariants } from '../../../shared/motion';
 import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
+import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 
 const ANIV_STORAGE_KEY = 'siscom_aniversario_state_v1';
 
@@ -881,8 +882,27 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
     return null;
   })();
 
+  const { isDraggingFiles } = useWindowFileDrop({
+    enabled: !parseProgress,
+    onDropFiles: (files) => {
+      const pdfFile =
+        files.find(
+          (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+        ) || files[0];
+      if (!pdfFile) return;
+      setInputMode('relacao');
+      setTabletDrawer(null);
+      void handleUploadPdf(pdfFile);
+    },
+  });
+
   return (
     <>
+      <FileDropOverlay
+        visible={isDraggingFiles}
+        title="Solte o PDF da relação de aniversariantes"
+        subtitle="O arquivo será lido automaticamente para gerar os cartões"
+      />
       <input
         ref={fileInputRef}
         type="file"

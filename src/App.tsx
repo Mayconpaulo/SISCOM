@@ -34,6 +34,7 @@ import {
 import { OperationalBackdrop } from './shared/OperationalBackdrop';
 import { SiscomSpinner } from './shared/ui';
 import { useTabletPortrait } from './shared/useTabletPortrait';
+import { installGlobalFileDropGuard } from './shared/useWindowFileDrop';
 
 type ViewStage = 'boot' | 'login' | 'onboarding' | 'home' | 'module';
 
@@ -80,6 +81,11 @@ function WorkspaceShell() {
 
   // Track if the user came directly from Login (to spin the crest only on subsequent logins -> Home)
   const wasOnLoginRef = useRef(false);
+
+  // Prevent browser from opening dropped files in a new tab anywhere in SISCOM
+  useEffect(() => {
+    installGlobalFileDropGuard();
+  }, []);
 
   // Remove legacy auto-lock preference if present from older versions
   useEffect(() => {

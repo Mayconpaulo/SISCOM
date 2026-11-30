@@ -527,11 +527,13 @@ function buildGoogleEventPayload(event: AgendaEvent, requestNewMeet: boolean) {
     optional: att.optional || undefined,
   }));
 
-  const attachments = parseAttachmentsJson(event.attachmentsJson).map((att) => ({
-    title: att.title,
-    fileUrl: att.fileUrl,
-    mimeType: att.mimeType || undefined,
-  }));
+  const attachments = parseAttachmentsJson(event.attachmentsJson)
+    .filter((att) => /^https?:\/\//i.test(att.fileUrl))
+    .map((att) => ({
+      title: att.title,
+      fileUrl: att.fileUrl,
+      mimeType: att.mimeType || undefined,
+    }));
 
   const remindersList = parseRemindersJson(event.remindersJson, event.reminderMinutes);
 

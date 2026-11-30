@@ -58,6 +58,8 @@ import {
   ResponsibleInline,
   ScopeBadge,
 } from './AgendaEventModal';
+import { AgendaAttachmentPreviewModal } from './AgendaAttachmentPreviewModal';
+import { isSiscomAttachmentUrl } from './agendaAttachments';
 import { AgendaTriageDeck } from './AgendaTriageDeck';
 import {
   AgendaEventInput,
@@ -82,6 +84,7 @@ import {
   DEFAULT_INSTITUTIONAL_CALENDAR_EMAIL,
   GoogleCalendarListItem,
   GoogleContactSuggestion,
+  GoogleEventAttachment,
   formatLocalDateKey,
   formatTimeShort,
   getEffectiveComsocScope,
@@ -303,6 +306,7 @@ export function AgendaComsoc() {
   const [modalError, setModalError] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingGoogleConfirmation | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<GoogleEventAttachment | null>(null);
 
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -1425,18 +1429,30 @@ export function AgendaComsoc() {
         {/* Attachments chips */}
         {attachments.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            {attachments.map((att, idx) => (
-              <a
-                key={`${att.fileUrl}-${idx}`}
-                href={att.fileUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0B100E] px-2.5 py-1 text-[11px] text-[#C6D4CC] hover:border-[#C29B56]/45 hover:text-[#F4E6C4] transition-colors max-w-[230px]"
-              >
-                <Paperclip className="w-3 h-3 text-[#C8A461] shrink-0" />
-                <span className="truncate">{att.title}</span>
-              </a>
-            ))}
+            {attachments.map((att, idx) =>
+              isSiscomAttachmentUrl(att.fileUrl) ? (
+                <button
+                  key={`${att.fileUrl}-${idx}`}
+                  type="button"
+                  onClick={() => setPreviewAttachment(att)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0B100E] px-2.5 py-1 text-[11px] text-[#C6D4CC] hover:border-[#C29B56]/45 hover:text-[#F4E6C4] transition-colors max-w-[230px] cursor-pointer"
+                >
+                  <Paperclip className="w-3 h-3 text-[#C8A461] shrink-0" />
+                  <span className="truncate">{att.title}</span>
+                </button>
+              ) : (
+                <a
+                  key={`${att.fileUrl}-${idx}`}
+                  href={att.fileUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0B100E] px-2.5 py-1 text-[11px] text-[#C6D4CC] hover:border-[#C29B56]/45 hover:text-[#F4E6C4] transition-colors max-w-[230px]"
+                >
+                  <Paperclip className="w-3 h-3 text-[#C8A461] shrink-0" />
+                  <span className="truncate">{att.title}</span>
+                </a>
+              )
+            )}
           </div>
         )}
 
@@ -2543,6 +2559,7 @@ export function AgendaComsoc() {
         linkedCalendarLabel={linkedCalendarSummary}
         contactSuggestions={contactSuggestions}
         locationSuggestions={locationSuggestions}
+        actor={account}
         saving={savingEvent}
         errorMsg={modalError}
         onClose={() => {
@@ -2552,6 +2569,12 @@ export function AgendaComsoc() {
           }
         }}
         onSubmit={(values) => void handleFormSubmit(values)}
+      />
+
+      {/* In-app Photo / PDF Attachment Viewer */}
+      <AgendaAttachmentPreviewModal
+        attachment={previewAttachment}
+        onClose={() => setPreviewAttachment(null)}
       />
 
       {/* Mandatory Explicit Confirmation Modal for Google Calendar Mutations & Deletions */}

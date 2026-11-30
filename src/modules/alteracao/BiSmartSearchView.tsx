@@ -34,6 +34,12 @@ import {
 } from '../../shared/TabletRibbonPrimitives';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import { SiscomAlert, SiscomModal, SiscomSpinner } from '../../shared/ui';
+import {
+  FileDropOverlay,
+  extractDroppedFiles,
+  markDropEventHandled,
+  useWindowFileDrop,
+} from '../../shared/useWindowFileDrop';
 import { fadeSlideVariants, UI_TRANSITION } from '../../shared/motion';
 import {
   AlteracaoHeaderExtract,
@@ -67,6 +73,7 @@ export interface BiSmartSearchSendPayload {
 }
 
 export interface BiSmartSearchViewProps {
+  isActive?: boolean;
   onSendToEditor: (payload: BiSmartSearchSendPayload) => void;
 }
 
@@ -128,7 +135,10 @@ function renderHighlightedText(text: string, terms: string[]): React.ReactNode {
   });
 }
 
-export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({ onSendToEditor }) => {
+export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
+  isActive = true,
+  onSendToEditor,
+}) => {
   const { account } = useAuth();
   const [military, setMilitary] = useState<BiSearchMilitaryProfile>({
     nomeCompleto: '',
@@ -309,10 +319,20 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({ onSendToEd
 
   const handleDropFiles = (e: React.DragEvent) => {
     e.preventDefault();
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      addFilesToQueue(e.dataTransfer.files);
+    e.stopPropagation();
+    markDropEventHandled(e.nativeEvent);
+    const files = extractDroppedFiles(e.dataTransfer);
+    if (files.length > 0) {
+      addFilesToQueue(files);
     }
   };
+
+  const { isDraggingFiles } = useWindowFileDrop({
+    enabled: isActive && !isSearching,
+    onDropFiles: (files) => {
+      if (files.length > 0) addFilesToQueue(files);
+    },
+  });
 
   const handleRemoveFile = (fileId: string) => {
     if (isSearching) return;
@@ -1129,7 +1149,10 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({ onSendToEd
         type="button"
         disabled={isSearching}
         onClick={() => fileInputRef.current?.click()}
-        onDragOver={(e) => e.preventDefault()}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        }}
         onDrop={handleDropFiles}
         className="w-full rounded-xl border border-dashed border-[#C8A461]/45 bg-[#121C16]/55 hover:bg-[#1A2820]/65 backdrop-blur-md hover:border-[#C8A461]/75 px-4 py-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all disabled:opacity-50 cursor-pointer"
       >
@@ -1732,6 +1755,11 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({ onSendToEd
           </div>
         )}
       </SiscomModal>
+      <FileDropOverlay
+        visible={isDraggingFiles}
+        title="Solte os boletins para importar"
+        subtitle="Os arquivos serão adicionados à fila de busca nos Boletins Internos"
+      />
     </>
   );
 };

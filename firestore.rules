@@ -186,6 +186,7 @@ service cloud.firestore {
           'permPrismas',
           'permCrachas',
           'permAlteracao',
+          'permReferencia',
           'permDocumentos',
           'permCartoes',
           'permRelatorio',
@@ -211,6 +212,7 @@ service cloud.firestore {
         && data.permPrismas is bool
         && data.permCrachas is bool
         && data.permAlteracao is bool
+        && (!('permReferencia' in data) || data.permReferencia is bool)
         && data.permDocumentos is bool
         && data.permCartoes is bool
         && (!('permRelatorio' in data) || data.permRelatorio is bool)
@@ -776,6 +778,81 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidAgendaAttachment(data, attachmentId) {
+      return data.keys().hasAll([
+          'id',
+          'fileName',
+          'mimeType',
+          'sizeBytes',
+          'totalChunks',
+          'sectionScope',
+          'uploadedByUid',
+          'uploadedByName',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'fileName',
+          'mimeType',
+          'sizeBytes',
+          'totalChunks',
+          'sectionScope',
+          'uploadedByUid',
+          'uploadedByName',
+          'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == attachmentId
+        && data.fileName is string
+        && data.fileName.size() >= 1
+        && data.fileName.size() <= 180
+        && data.mimeType is string
+        && data.mimeType.size() >= 1
+        && data.mimeType.size() <= 120
+        && data.sizeBytes is int
+        && data.sizeBytes >= 1
+        && data.sizeBytes <= 10485760
+        && data.totalChunks is int
+        && data.totalChunks >= 1
+        && data.totalChunks <= 20
+        && data.sectionScope == 'comsoc'
+        && isValidId(data.uploadedByUid)
+        && data.uploadedByName is string
+        && data.uploadedByName.size() >= 1
+        && data.uploadedByName.size() <= 80
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAgendaAttachmentChunk(data, attachmentId) {
+      return data.keys().hasAll([
+          'index',
+          'attachmentId',
+          'dataBase64',
+          'sectionScope',
+          'uploadedByUid',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'index',
+          'attachmentId',
+          'dataBase64',
+          'sectionScope',
+          'uploadedByUid',
+          'createdAt'
+        ])
+        && data.index is int
+        && data.index >= 0
+        && data.index <= 19
+        && isValidId(data.attachmentId)
+        && data.attachmentId == attachmentId
+        && data.dataBase64 is string
+        && data.dataBase64.size() >= 1
+        && data.dataBase64.size() <= 600000
+        && data.sectionScope == 'comsoc'
+        && isValidId(data.uploadedByUid)
+        && data.createdAt is timestamp;
+    }
+
     function isValidAgendaConfig(data, configId) {
       return data.keys().hasAll([
           'id',
@@ -950,6 +1027,7 @@ service cloud.firestore {
           'prismas',
           'crachas',
           'alteracao',
+          'referencia',
           'documentos',
           'cartoes',
           'relatorio',
@@ -1022,6 +1100,7 @@ service cloud.firestore {
               'permPrismas',
               'permCrachas',
               'permAlteracao',
+              'permReferencia',
               'permDocumentos',
               'permCartoes',
               'permRelatorio',
@@ -1041,6 +1120,7 @@ service cloud.firestore {
               'permPrismas',
               'permCrachas',
               'permAlteracao',
+              'permReferencia',
               'permDocumentos',
               'permCartoes',
               'permRelatorio',
@@ -1259,6 +1339,46 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if false;
+    }
+
+    match /agenda_attachments/{attachmentId} {
+      allow get: if isSignedIn() && isValidId(attachmentId) && canAccessAgenda();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(attachmentId)
+        && isValidAgendaAttachment(incoming(), attachmentId)
+        && incoming().uploadedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && canAccessAgenda();
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && isValidId(attachmentId)
+        && (existing().uploadedByUid == request.auth.uid || isAdmin())
+        && canAccessAgenda();
+
+      match /chunks/{chunkId} {
+        allow get: if isSignedIn()
+          && isValidId(attachmentId)
+          && isValidId(chunkId)
+          && canAccessAgenda()
+          && exists(/databases/$(database)/documents/agenda_attachments/$(attachmentId));
+        allow list: if false;
+        allow create: if isSignedIn()
+          && isValidId(attachmentId)
+          && isValidId(chunkId)
+          && isValidAgendaAttachmentChunk(incoming(), attachmentId)
+          && incoming().uploadedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && canAccessAgenda()
+          && exists(/databases/$(database)/documents/agenda_attachments/$(attachmentId))
+          && get(/databases/$(database)/documents/agenda_attachments/$(attachmentId)).data.uploadedByUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isValidId(attachmentId)
+          && isValidId(chunkId)
+          && (existing().uploadedByUid == request.auth.uid || isAdmin())
+          && canAccessAgenda();
+      }
     }
 
     match /agenda_config/{configId} {

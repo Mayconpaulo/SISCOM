@@ -12,6 +12,7 @@ import { CartoesGenerator } from './cartoes/CartoesGenerator';
 import { CrachaGenerator } from './crachas/CrachaGenerator';
 import { DocumentosVault } from './documentos/DocumentosVault';
 import { PrismaGenerator } from './prismas/PrismaGenerator';
+import { ReferenciaElogiosaGenerator } from './referencia/ReferenciaElogiosaGenerator';
 import { RelatorioGenerator } from './relatorio/RelatorioGenerator';
 
 export type ActiveScreen = 'home' | 'admin' | ModuleKey;
@@ -267,6 +268,48 @@ function ArquivoSymbol({ className = 'w-14 h-14' }: { className?: string }) {
   );
 }
 
+function ReferenciaSymbol({ className = 'w-14 h-14' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <rect
+        x="13"
+        y="9"
+        width="38"
+        height="46"
+        rx="4"
+        fill="currentColor"
+        fillOpacity="0.1"
+        stroke="currentColor"
+        strokeWidth="2.1"
+      />
+      <rect
+        x="17"
+        y="13"
+        width="30"
+        height="38"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        opacity="0.58"
+      />
+      <path
+        d="M32 18.5L33.9 22.4L38.2 23L35.1 26L35.8 30.2L32 28.2L28.2 30.2L28.9 26L25.8 23L30.1 22.4L32 18.5Z"
+        fill="currentColor"
+        fillOpacity="0.22"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M23 36.5H41M23 42.5H36"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export interface FeatureModuleDefinition {
   id: ModuleKey;
   title: string;
@@ -309,6 +352,23 @@ export const FEATURE_MODULES: readonly FeatureModuleDefinition[] = [
     keywords: ['alteracao', 'alteracoes', 'bi', 'boletim', 'ficha', 'word', 'pdf'],
     renderIcon: (className) => <AlteracaoSymbol className={className} />,
     Component: AlteracaoGenerator,
+  },
+  {
+    id: 'referencia',
+    title: 'Ref. Elogiosa',
+    description: 'Elabore referências elogiosas',
+    keywords: [
+      'referencia',
+      'elogiosa',
+      'elogio',
+      'homenagem',
+      'despedida',
+      'sampaio',
+      'word',
+      'pdf',
+    ],
+    renderIcon: (className) => <ReferenciaSymbol className={className} />,
+    Component: ReferenciaElogiosaGenerator,
   },
   {
     id: 'documentos',

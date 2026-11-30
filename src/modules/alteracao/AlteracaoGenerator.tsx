@@ -68,6 +68,12 @@ import { inferPortugueseContinuacaoArticle } from '../../shared/portugueseGender
 import { WorkspaceSplitLayout } from '../../shared/WorkspaceSplitLayout';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import {
+  FileDropOverlay,
+  extractDroppedFiles,
+  markDropEventHandled,
+  useWindowFileDrop,
+} from '../../shared/useWindowFileDrop';
+import {
   TabletRibbonButton,
   TabletRibbonDivider,
   TabletRibbonGroup,
@@ -1426,10 +1432,20 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
 
   const handleDropAlteracao = async (event: React.DragEvent<HTMLButtonElement>) => {
     event.preventDefault();
-    const file = event.dataTransfer.files?.[0];
+    event.stopPropagation();
+    markDropEventHandled(event.nativeEvent);
+    const file = extractDroppedFiles(event.dataTransfer)[0];
     if (!file) return;
     await processAlteracaoFile(file);
   };
+
+  const { isDraggingFiles: isDraggingAlteracaoFile } = useWindowFileDrop({
+    enabled: alteracaoMode === 'formatar' && !isImporting,
+    onDropFiles: (files) => {
+      const file = files[0];
+      if (file) void processAlteracaoFile(file);
+    },
+  });
 
   const getArchiveSnapshot = () => {
     const livePagesHtml = pagesHtml.map(
@@ -1764,7 +1780,10 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
             : 'hidden no-print'
         }
       >
-        <BiSmartSearchView onSendToEditor={handleSendBiToEditor} />
+        <BiSmartSearchView
+          isActive={alteracaoMode === 'gerar'}
+          onSendToEditor={handleSendBiToEditor}
+        />
       </div>
 
       <div
@@ -2577,7 +2596,10 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
             type="button"
             disabled={isImporting}
             onClick={() => fileInputRef.current?.click()}
-            onDragOver={(e) => e.preventDefault()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+            }}
             onDrop={handleDropAlteracao}
             className="w-full rounded-xl border border-dashed border-[#C8A461]/45 bg-[#121C16]/55 hover:bg-[#1A2820]/65 backdrop-blur-md hover:border-[#C8A461]/75 px-4 py-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all duration-180 active:scale-[0.99] disabled:opacity-55 cursor-pointer"
           >
@@ -3663,6 +3685,11 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
       </div>
     </WorkspaceSplitLayout>
       </div>
+      <FileDropOverlay
+        visible={isDraggingAlteracaoFile}
+        title="Solte a alteração para importar"
+        subtitle="PDF, Word, HTML ou texto será formatado automaticamente na folha"
+      />
     </div>
   );
 };

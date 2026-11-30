@@ -40,6 +40,7 @@ import {
 } from '../../../shared/TabletRibbonPrimitives';
 import { fadeSlideVariants } from '../../../shared/motion';
 import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
+import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 
 const PESAMES_STORAGE_KEY = 'siscom_pesames_state_v1';
 
@@ -540,8 +541,24 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
         }
       : null;
 
+  const { isDraggingFiles } = useWindowFileDrop({
+    enabled: true,
+    onDropFiles: (files) => {
+      const imageFile = files.find((f) => f.type.startsWith('image/')) || files[0];
+      if (!imageFile) return;
+      setPhotoMode('com_foto');
+      handleUploadPhoto(imageFile);
+      setTabletPhotoDrawerOpen(true);
+    },
+  });
+
   return (
     <>
+      <FileDropOverlay
+        visible={isDraggingFiles}
+        title="Solte a foto para o cartão de pêsames"
+        subtitle="A imagem será posicionada automaticamente no círculo do cartão"
+      />
       <input
         ref={fileInputRef}
         type="file"

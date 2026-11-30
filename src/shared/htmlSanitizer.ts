@@ -234,7 +234,14 @@ export function sanitizeCssFontSizePt(rawPt: string, fallback = '12pt'): string 
 
 export function sanitizeCssFontFamily(rawFamily: string, fallback = 'Times New Roman'): string {
   const clean = String(rawFamily || '').trim();
-  const allowed = new Set(['Times New Roman', 'Georgia', 'Arial', 'Open Sans']);
+  const allowed = new Set([
+    'Courier New',
+    'Times New Roman',
+    'Georgia',
+    'Arial',
+    'Calibri',
+    'Open Sans',
+  ]);
   return allowed.has(clean) ? clean : fallback;
 }
 

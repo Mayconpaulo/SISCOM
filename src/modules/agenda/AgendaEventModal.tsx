@@ -27,6 +27,12 @@ import {
 } from 'lucide-react';
 import { SiscomAlert, SiscomModal, SiscomSpinner } from '../../shared/ui';
 import {
+  FileDropOverlay,
+  extractDroppedFiles,
+  markDropEventHandled,
+  useWindowFileDrop,
+} from '../../shared/useWindowFileDrop';
+import {
   AGENDA_CATEGORIES,
   AGENDA_CATEGORY_MAP,
   AGENDA_STATUS_LABELS,
@@ -52,7 +58,15 @@ import {
   parseEventDate,
   parseRemindersJson,
 } from './agendaTypes';
+import { auth } from '../../core/auth/firebase';
 import { uploadFileToGoogleDriveForEvent } from './googleCalendarService';
+import {
+  deleteSiscomAttachment,
+  extractSiscomAttachmentId,
+  isSiscomAttachmentUrl,
+  uploadAgendaAttachmentToFirestore,
+} from './agendaAttachments';
+import { AgendaAttachmentPreviewModal } from './AgendaAttachmentPreviewModal';
 
 export interface EventFormValues {
   title: string;
@@ -92,6 +106,7 @@ interface AgendaEventModalProps {
   linkedCalendarLabel: string;
   contactSuggestions: GoogleContactSuggestion[];
   locationSuggestions: string[];
+  actor?: { uid: string; username?: string; displayName?: string } | null;
   saving: boolean;
   errorMsg: string | null;
   onClose: () => void;
@@ -228,6 +243,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
   linkedCalendarLabel,
   contactSuggestions,
   locationSuggestions,
+  actor,
   saving,
   errorMsg,
   onClose,
@@ -249,9 +265,12 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
   // Attachments upload & manual link state
   const [uploadingDrive, setUploadingDrive] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [dragOverAttachment, setDragOverAttachment] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<GoogleEventAttachment | null>(null);
   const [manualLinkTitle, setManualLinkTitle] = useState('');
   const [manualLinkUrl, setManualLinkUrl] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const sessionUploadedIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (open) {
@@ -260,8 +279,11 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
       setValidationError(null);
       setGuestQuery('');
       setUploadError(null);
+      setDragOverAttachment(false);
+      setPreviewAttachment(null);
       setManualLinkTitle('');
       setManualLinkUrl('');
+      sessionUploadedIdsRef.current = new Set();
     }
   }, [open, editingEvent, defaultDate, defaultComsocScope, googleConnected]);
 
@@ -318,16 +340,47 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
     }));
   };
 
-  const handleDriveFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const processSelectedAttachmentFiles = async (fileList: File[]) => {
+    if (!fileList || fileList.length === 0) return;
     setUploadError(null);
     setUploadingDrive(true);
     try {
+      const resolvedActor = actor?.uid
+        ? actor
+        : auth.currentUser?.uid
+          ? {
+              uid: auth.currentUser.uid,
+              displayName: auth.currentUser.displayName || auth.currentUser.email || 'Usuário',
+            }
+          : null;
+
       const uploaded: GoogleEventAttachment[] = [];
-      for (const file of Array.from(files)) {
-        const att = await uploadFileToGoogleDriveForEvent(file);
-        uploaded.push(att);
+      for (const file of fileList) {
+        let att: GoogleEventAttachment | null = null;
+
+        if (googleConnected) {
+          try {
+            att = await uploadFileToGoogleDriveForEvent(file);
+          } catch (driveErr) {
+            // Fall back to direct SISCOM Cloud storage if Drive upload fails and actor is signed in
+            if (resolvedActor) {
+              att = await uploadAgendaAttachmentToFirestore(file, resolvedActor);
+              if (att.fileId) sessionUploadedIdsRef.current.add(att.fileId);
+            } else {
+              throw driveErr;
+            }
+          }
+        } else {
+          if (!resolvedActor) {
+            throw new Error('Faça login no SISCOM para enviar anexos.');
+          }
+          att = await uploadAgendaAttachmentToFirestore(file, resolvedActor);
+          if (att.fileId) sessionUploadedIdsRef.current.add(att.fileId);
+        }
+
+        if (att) {
+          uploaded.push(att);
+        }
       }
       setForm((p) => ({
         ...p,
@@ -335,13 +388,40 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
       }));
     } catch (err) {
       setUploadError(
-        err instanceof Error ? err.message : 'Falha ao enviar arquivo para o Google Drive.'
+        err instanceof Error ? err.message : 'Falha ao enviar o arquivo.'
       );
     } finally {
       setUploadingDrive(false);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
+    }
+  };
+
+  const handleDriveFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    await processSelectedAttachmentFiles(files);
+  };
+
+  const { isDraggingFiles } = useWindowFileDrop({
+    enabled: open && !uploadingDrive && !previewAttachment,
+    priority: 100,
+    onDropFiles: (files) => {
+      if (files.length === 0) return;
+      setStep(4);
+      void processSelectedAttachmentFiles(files);
+    },
+  });
+
+  const handleRemoveAttachment = (idx: number, att: GoogleEventAttachment) => {
+    setForm((p) => ({
+      ...p,
+      attachments: p.attachments.filter((_, i) => i !== idx),
+    }));
+    const siscomId = extractSiscomAttachmentId(att.fileUrl);
+    if (siscomId && sessionUploadedIdsRef.current.has(siscomId)) {
+      sessionUploadedIdsRef.current.delete(siscomId);
+      void deleteSiscomAttachment(siscomId);
     }
   };
 
@@ -443,6 +523,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
   };
 
   return (
+    <>
     <SiscomModal
       open={open}
       onClose={saving ? undefined : onClose}
@@ -1019,11 +1100,32 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
                   </div>
 
                   {/* Attachments & Images */}
-                  <div className="siscom-liquid-subcard space-y-2.5 rounded-xl p-3.5">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+                      setDragOverAttachment(true);
+                    }}
+                    onDragLeave={() => setDragOverAttachment(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      markDropEventHandled(e.nativeEvent);
+                      setDragOverAttachment(false);
+                      if (uploadingDrive) return;
+                      const dropped = extractDroppedFiles(e.dataTransfer);
+                      void processSelectedAttachmentFiles(dropped);
+                    }}
+                    className={`siscom-liquid-subcard space-y-2.5 rounded-xl p-3.5 transition-colors ${
+                      dragOverAttachment || isDraggingFiles
+                        ? '!border-[#E5C17B] bg-[#C9A961]/12'
+                        : ''
+                    }`}
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#F4E6C4] inline-flex items-center gap-1.5">
                         <Paperclip className="w-3.5 h-3.5 text-[#E5C17B]" />
-                        Anexos
+                        Anexos (Fotos, PDFs e Documentos)
                       </span>
 
                       <div>
@@ -1037,7 +1139,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
                         />
                         <button
                           type="button"
-                          disabled={!googleConnected || uploadingDrive}
+                          disabled={uploadingDrive}
                           onClick={() => fileInputRef.current?.click()}
                           className="siscom-btn siscom-btn-gold !min-h-[34px] !px-3 text-[11px]"
                         >
@@ -1049,7 +1151,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
                           <span>
                             {uploadingDrive
                               ? 'Enviando...'
-                              : 'Enviar arquivo'}
+                              : 'Enviar foto / PDF'}
                           </span>
                         </button>
                       </div>
@@ -1093,32 +1195,43 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                         {form.attachments.map((att, idx) => {
                           const isImg = att.mimeType?.startsWith('image/');
+                          const isSiscomFile = isSiscomAttachmentUrl(att.fileUrl);
                           return (
                             <div
                               key={`${att.fileUrl}-${idx}`}
                               className="flex items-center justify-between gap-2 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-2 text-xs"
                             >
-                              <a
-                                href={att.fileUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="flex items-center gap-2 min-w-0 text-[#E4EAE6] hover:text-[#F4E6C4]"
-                              >
-                                {isImg ? (
-                                  <ImageIcon className="w-4 h-4 text-[#E5C17B] shrink-0" />
-                                ) : (
-                                  <FileText className="w-4 h-4 text-[#83B499] shrink-0" />
-                                )}
-                                <span className="truncate">{att.title}</span>
-                              </a>
+                              {isSiscomFile ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewAttachment(att)}
+                                  className="flex items-center gap-2 min-w-0 text-left text-[#E4EAE6] hover:text-[#F4E6C4] cursor-pointer"
+                                >
+                                  {isImg ? (
+                                    <ImageIcon className="w-4 h-4 text-[#E5C17B] shrink-0" />
+                                  ) : (
+                                    <FileText className="w-4 h-4 text-[#83B499] shrink-0" />
+                                  )}
+                                  <span className="truncate">{att.title}</span>
+                                </button>
+                              ) : (
+                                <a
+                                  href={att.fileUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="flex items-center gap-2 min-w-0 text-[#E4EAE6] hover:text-[#F4E6C4]"
+                                >
+                                  {isImg ? (
+                                    <ImageIcon className="w-4 h-4 text-[#E5C17B] shrink-0" />
+                                  ) : (
+                                    <FileText className="w-4 h-4 text-[#83B499] shrink-0" />
+                                  )}
+                                  <span className="truncate">{att.title}</span>
+                                </a>
+                              )}
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setForm((p) => ({
-                                    ...p,
-                                    attachments: p.attachments.filter((_, i) => i !== idx),
-                                  }))
-                                }
+                                onClick={() => handleRemoveAttachment(idx, att)}
                                 aria-label="Remover anexo"
                                 className="p-1 text-[#98A89F] hover:text-red-300 cursor-pointer shrink-0"
                               >
@@ -1324,6 +1437,18 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
         </div>
       </form>
     </SiscomModal>
+
+    <AgendaAttachmentPreviewModal
+      attachment={previewAttachment}
+      onClose={() => setPreviewAttachment(null)}
+    />
+    <FileDropOverlay
+      visible={isDraggingFiles}
+      title="Solte a foto ou PDF para anexar ao evento"
+      subtitle="Os arquivos serão enviados automaticamente aos anexos desta atividade"
+      zIndexClass="z-[95]"
+    />
+    </>
   );
 };
 

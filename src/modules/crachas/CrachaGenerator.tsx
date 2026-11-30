@@ -57,6 +57,12 @@ import {
 } from '../../shared/WorkspaceSplitLayout';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import {
+  FileDropOverlay,
+  extractDroppedFiles,
+  markDropEventHandled,
+  useWindowFileDrop,
+} from '../../shared/useWindowFileDrop';
+import {
   TabletRibbonButton,
   TabletRibbonDivider,
   TabletRibbonGroup,
@@ -1952,6 +1958,13 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
     };
   })();
 
+  const { isDraggingFiles } = useWindowFileDrop({
+    enabled: !isImportingDoc,
+    onDropFiles: (files) => {
+      if (files.length > 0) void handleUploadDocuments(files);
+    },
+  });
+
   return (
     <>
       <input
@@ -2246,17 +2259,20 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
             onClick={() => docInputRef.current?.click()}
             onDragOver={(e) => {
               e.preventDefault();
+              if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
               if (!isDraggingDoc) setIsDraggingDoc(true);
             }}
             onDragLeave={() => setIsDraggingDoc(false)}
             onDrop={(e) => {
               e.preventDefault();
+              e.stopPropagation();
+              markDropEventHandled(e.nativeEvent);
               setIsDraggingDoc(false);
-              const files = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
+              const files = extractDroppedFiles(e.dataTransfer);
               if (files.length > 0) void handleUploadDocuments(files);
             }}
             className={`w-full rounded-xl border border-dashed px-4 py-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all duration-180 active:scale-[0.99] disabled:opacity-60 cursor-pointer ${
-              isDraggingDoc
+              isDraggingDoc || isDraggingFiles
                 ? 'border-[#E5C17B] bg-[#222B1F]/70 backdrop-blur-md'
                 : 'border-[#C8A461]/50 bg-[#121B15]/52 hover:bg-[#1A261E]/64 backdrop-blur-md hover:border-[#C8A461]/75'
             }`}
@@ -2858,6 +2874,11 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
         ))}
       </div>
     </WorkspaceSplitLayout>
+      <FileDropOverlay
+        visible={isDraggingFiles}
+        title="Solte os arquivos para importar"
+        subtitle="Planilhas, PDFs ou documentos Word serão importados para os crachás"
+      />
     </>
   );
 };

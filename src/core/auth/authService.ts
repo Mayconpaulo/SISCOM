@@ -44,6 +44,7 @@ export type ModuleKey =
   | 'prismas'
   | 'crachas'
   | 'alteracao'
+  | 'referencia'
   | 'documentos'
   | 'cartoes'
   | 'relatorio'
@@ -54,6 +55,7 @@ export interface ModulePermissions {
   permPrismas: boolean;
   permCrachas: boolean;
   permAlteracao: boolean;
+  permReferencia?: boolean;
   permDocumentos: boolean;
   permCartoes: boolean;
   permRelatorio?: boolean;
@@ -89,6 +91,7 @@ export const MODULE_PERM_FIELD: Record<ModuleKey, keyof ModulePermissions> = {
   prismas: 'permPrismas',
   crachas: 'permCrachas',
   alteracao: 'permAlteracao',
+  referencia: 'permReferencia',
   documentos: 'permDocumentos',
   cartoes: 'permCartoes',
   relatorio: 'permRelatorio',
@@ -100,6 +103,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   prismas: 'Prismas',
   crachas: 'Crachás',
   alteracao: 'Alterações',
+  referencia: 'Ref. Elogiosa',
   documentos: 'Documentos',
   cartoes: 'Cartões',
   relatorio: 'Relatório',
@@ -111,6 +115,7 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'prismas',
   'crachas',
   'alteracao',
+  'referencia',
   'documentos',
   'cartoes',
   'relatorio',
@@ -320,6 +325,7 @@ export async function ensureBootstrappedAdminProfile(user: User): Promise<void> 
         permPrismas: true,
         permCrachas: true,
         permAlteracao: true,
+        permReferencia: true,
         permDocumentos: true,
         permCartoes: true,
         permRelatorio: true,
@@ -332,6 +338,7 @@ export async function ensureBootstrappedAdminProfile(user: User): Promise<void> 
       });
     } else if (
       userSnap.data()?.emailVerified !== true ||
+      userSnap.data()?.permReferencia === undefined ||
       userSnap.data()?.permRelatorio === undefined ||
       userSnap.data()?.permAgenda === undefined ||
       userSnap.data()?.permArquivo === undefined
@@ -340,6 +347,7 @@ export async function ensureBootstrappedAdminProfile(user: User): Promise<void> 
         emailVerified: true,
         mustChangePassword: false,
         securityQuestionSetup: true,
+        ...(userSnap.data()?.permReferencia === undefined ? { permReferencia: true } : {}),
         ...(userSnap.data()?.permRelatorio === undefined ? { permRelatorio: true } : {}),
         ...(userSnap.data()?.permAgenda === undefined ? { permAgenda: true } : {}),
         ...(userSnap.data()?.permArquivo === undefined ? { permArquivo: true } : {}),
@@ -428,6 +436,7 @@ export async function createManagedUserAccount(params: {
     permPrismas: Boolean(params.permissions.permPrismas),
     permCrachas: Boolean(params.permissions.permCrachas),
     permAlteracao: Boolean(params.permissions.permAlteracao),
+    permReferencia: Boolean(params.permissions.permReferencia ?? true),
     permDocumentos: Boolean(params.permissions.permDocumentos),
     permCartoes: Boolean(params.permissions.permCartoes),
     permRelatorio: Boolean(params.permissions.permRelatorio),
@@ -772,6 +781,7 @@ export async function updateOwnAdminProfile(params: {
         permPrismas: true,
         permCrachas: true,
         permAlteracao: true,
+        permReferencia: true,
         permDocumentos: true,
         permCartoes: true,
         permRelatorio: true,
@@ -880,6 +890,7 @@ export async function updateOwnAdminProfile(params: {
       permPrismas: true,
       permCrachas: true,
       permAlteracao: true,
+      permReferencia: true,
       permDocumentos: true,
       permCartoes: true,
       permRelatorio: true,

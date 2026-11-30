@@ -1,0 +1,1244 @@
+import JSZip from 'jszip';
+import { sanitizeAlteracaoHtml, sanitizeCssFontFamily, sanitizeCssFontSizePt, sanitizeCssLineHeight } from '../../shared/htmlSanitizer';
+
+export interface ReferenciaDocumentState {
+  includeCover: boolean;
+  coverOmTop: string;
+  coverRegiment: string;
+  coverTitleLine1: string;
+  coverTitleLine2: string;
+  coverMottoLine1: string;
+  coverMottoLine2: string;
+  honoreeRank: string;
+  honoreeQm: string;
+  honoreeFullName: string;
+  honoreeName: string;
+  bodyHeaderTitle: string;
+  elogioHeading: string;
+  pagesHtml: string[];
+  // O final
+  closingMotto: string;
+  footerLine1: string;
+  footerLine2: string;
+  footerLine3: string;
+  // Quem vai assinar
+  signerName: string;
+  // A função de quem vai assinar
+  signerRole: string;
+  // A data
+  dateCity: string;
+  dateIso: string;
+  dateMonthUppercase: boolean;
+  // Formatação Word
+  fontFamily: string;
+  fontSizePt: string;
+  lineHeight: string;
+  paragraphIndentCm: number;
+  paragraphSpacingPt: number;
+  watermarkOpacity: number;
+}
+
+export type SpellcheckCategory = 'ortografia' | 'pontuacao' | 'concordancia' | 'espacamento';
+
+export interface ReferenciaSpellIssue {
+  id: string;
+  source: 'local' | 'revisor';
+  scope: 'heading' | 'body' | 'closing';
+  pageIndex: number;
+  paragraphIndex: number;
+  globalParagraphIndex: number;
+  fieldKey?: 'elogioHeading' | 'closingMotto' | 'signerName' | 'signerRole';
+  original: string;
+  suggestion: string;
+  category: SpellcheckCategory;
+  explanation: string;
+}
+
+export const REFERENCIA_STORAGE_KEY = 'siscom_referencia_elogiosa_v1';
+
+export const SHIELD_WATERMARK_URL = '/assets/cartoes/distintivo_1bimec.png';
+export const REGIMENTO_CREST_URL = '/assets/brasao_regimento_sampaio.jpg';
+
+const PT_MONTHS = [
+  'janeiro',
+  'fevereiro',
+  'março',
+  'abril',
+  'maio',
+  'junho',
+  'julho',
+  'agosto',
+  'setembro',
+  'outubro',
+  'novembro',
+  'dezembro',
+];
+
+export function getTodayIsoLocal(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatReferenciaDateLine(
+  city: string,
+  dateIso: string,
+  monthUppercase = false
+): string {
+  const cleanCity = city.trim().replace(/[,.\s]+$/, '') || 'Rio de Janeiro';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateIso || '').trim());
+  if (!match) {
+    return `${cleanCity}, ${dateIso || ''}.`;
+  }
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const monthRaw = PT_MONTHS[monthIdx] || 'janeiro';
+  const monthText = monthUppercase ? monthRaw.toUpperCase() : monthRaw;
+  const dayText = day === 1 ? '1º' : String(day);
+  return `${cleanCity}, ${dayText} de ${monthText} de ${year}.`;
+}
+
+export function createDefaultReferenciaState(): ReferenciaDocumentState {
+  return {
+    includeCover: true,
+    coverOmTop: '1º Batalhão de Infantaria Mecanizado (Escola)',
+    coverRegiment: 'REGIMENTO SAMPAIO',
+    coverTitleLine1: 'REFERÊNCIA',
+    coverTitleLine2: 'ELOGIOSA',
+    coverMottoLine1: 'LEÕES DE GUERRA! AÇO!',
+    coverMottoLine2: 'SAMPAIO!',
+    honoreeRank: '1º SGT',
+    honoreeQm: 'INF',
+    honoreeFullName: 'ROBSON DOS SANTOS BARBOSA',
+    honoreeName: '1º SGT INF ROBSON DOS SANTOS BARBOSA',
+    bodyHeaderTitle: 'REFERÊNCIA ELOGIOSA',
+    elogioHeading: 'ELOGIO DE SARGENTO – 1º SGT INF ROBSON DOS SANTOS BARBOSA',
+    pagesHtml: [
+      [
+        '<p>No momento em que se despede do convívio da família militar do 1º Batalhão de Infantaria Mecanizado (Escola), em razão de sua movimentação, por necessidade do serviço, para a nova Organização Militar, cumpro, com elevada satisfação e por um dever de justiça, a honrosa missão de consignar-lhe a presente Referência Elogiosa, como reconhecimento pelos relevantes serviços prestados a esta Organização Militar, ao longo de uma trajetória marcada pela dedicação, pelo profissionalismo, pela lealdade e pelo elevado espírito de cumprimento do dever.</p>',
+        '<p>Desde a sua chegada à guarnição da Vila Militar, demonstrou elevado padrão técnico-profissional em diversas funções essenciais à administração e à operacionalidade da Unidade. Evidenciou sólida formação profissional, elevado senso de responsabilidade e notável capacidade de adaptação às diferentes missões que lhe foram confiadas, conquistando, por seus próprios méritos, o respeito e a confiança de superiores, pares e subordinados.</p>',
+        '<p>Ao longo de sua trajetória nesta Organização Militar, destacou-se pela postura exemplar, pela disciplina consciente e pelo comprometimento permanente com os valores do Exército Brasileiro, contribuindo de forma decisiva para o êxito das atividades administrativas e operacionais do Regimento Sampaio.</p>',
+        '<p>Ao seguir para o novo desafio de sua carreira, leva consigo a gratidão deste Comando e a certeza de que continuará honrando as tradições da Arma de Infantaria. Que Deus o ilumine e o proteja, juntamente com seus familiares, desejando-lhe pleno êxito e contínuas realizações em sua nova jornada.</p>',
+      ].join(''),
+    ],
+    closingMotto: 'Leões de Guerra! Aço – SAMPAIO!',
+    footerLine1: '1º Batalhão de Infantaria Mecanizado (Escola)',
+    footerLine2: 'Regimento Sampaio',
+    footerLine3: '"Os Punhos de Aço da Nona de Guerra"',
+    signerName: 'ALEX FERREIRA GOMES JÚNIOR – TC',
+    signerRole: 'Comandante do 1º Batalhão de Infantaria Mecanizado (Escola)',
+    dateCity: 'Rio de Janeiro',
+    dateIso: getTodayIsoLocal(),
+    dateMonthUppercase: false,
+    fontFamily: 'Courier New',
+    fontSizePt: '12pt',
+    lineHeight: '1.42',
+    paragraphIndentCm: 1.25,
+    paragraphSpacingPt: 10,
+    watermarkOpacity: 0.17,
+  };
+}
+
+export function escapeHtmlText(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+/**
+ * Normalizes editor HTML so every paragraph is a clean <p> block (ensuring
+ * automatic first-line paragraph indentation and consistent inter-paragraph spacing),
+ * while preserving inline formatting like bold, italic, underline, color, highlight.
+ */
+export function normalizeReferenciaPageHtml(rawHtml: string, fixPunctuationSpacing = false): string {
+  const safe = sanitizeAlteracaoHtml(rawHtml || '<p><br></p>');
+  if (typeof DOMParser === 'undefined') return safe;
+
+  const doc = new DOMParser().parseFromString(safe, 'text/html');
+  const outBlocks: HTMLElement[] = [];
+
+  const pushTextParagraph = (htmlStr: string, styleAttr?: string | null) => {
+    const p = doc.createElement('p');
+    if (styleAttr) p.setAttribute('style', styleAttr);
+    p.innerHTML = htmlStr.trim() || '<br>';
+    outBlocks.push(p);
+  };
+
+  const processBlockNode = (el: HTMLElement) => {
+    const tag = el.tagName.toUpperCase();
+    if (tag === 'UL' || tag === 'OL') {
+      outBlocks.push(el.cloneNode(true) as HTMLElement);
+      return;
+    }
+
+    // Split internal <br> line breaks into distinct <p> paragraphs so every line break starts a new indented paragraph
+    const inner = el.innerHTML;
+    const styleAttr = el.getAttribute('style');
+    if (/<br\s*\/?>/i.test(inner)) {
+      const parts = inner.split(/<br\s*\/?>/i);
+      const nonEmpty = parts.filter((part) => {
+        const tmp = doc.createElement('div');
+        tmp.innerHTML = part;
+        return (tmp.textContent || '').replace(/\u00a0/g, '').trim().length > 0;
+      });
+      if (nonEmpty.length === 0) {
+        pushTextParagraph('<br>', styleAttr);
+      } else {
+        for (const part of nonEmpty) {
+          pushTextParagraph(part, styleAttr);
+        }
+      }
+      return;
+    }
+
+    const p = doc.createElement('p');
+    if (styleAttr) p.setAttribute('style', styleAttr);
+    p.innerHTML = inner || '<br>';
+    outBlocks.push(p);
+  };
+
+  for (const child of Array.from(doc.body.childNodes)) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      const txt = (child.textContent || '').trim();
+      if (txt) {
+        const p = doc.createElement('p');
+        p.textContent = txt;
+        outBlocks.push(p);
+      }
+      continue;
+    }
+    if (child.nodeType === Node.ELEMENT_NODE) {
+      const el = child as HTMLElement;
+      const tag = el.tagName.toUpperCase();
+      if (tag === 'DIV' || tag === 'P' || tag === 'UL' || tag === 'OL') {
+        processBlockNode(el);
+      } else {
+        const p = doc.createElement('p');
+        p.appendChild(el.cloneNode(true));
+        outBlocks.push(p);
+      }
+    }
+  }
+
+  // Drop extra empty spacer paragraphs when normalizing paragraphs so spacing is controlled cleanly by margin-bottom
+  const cleanedBlocks = outBlocks.filter((block, idx) => {
+    const tag = block.tagName.toUpperCase();
+    if (tag === 'UL' || tag === 'OL') return true;
+    const txt = (block.textContent || '').replace(/\u00a0/g, '').trim();
+    if (txt.length > 0) return true;
+    return outBlocks.length === 1 && idx === 0;
+  });
+
+  if (fixPunctuationSpacing) {
+    for (const block of cleanedBlocks) {
+      cleanSpacingInsideElement(block);
+    }
+  }
+
+  if (cleanedBlocks.length === 0) {
+    return '<p><br></p>';
+  }
+
+  return cleanedBlocks.map((b) => b.outerHTML).join('');
+}
+
+function cleanSpacingInsideElement(el: HTMLElement): void {
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const textNodes: Text[] = [];
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    textNodes.push(node as Text);
+  }
+  for (let i = 0; i < textNodes.length; i++) {
+    const tn = textNodes[i];
+    let v = tn.data;
+    v = v.replace(/\u00a0+/g, ' ');
+    v = v.replace(/[ \t]{2,}/g, ' ');
+    v = v.replace(/\s+([,.;:!?])/g, '$1');
+    v = v.replace(/([,;:])([^\s\d.,;:!?)"'”’\]])/g, '$1 $2');
+    v = v.replace(/([A-Za-zÀ-ÿ])(\()/g, '$1 $2');
+    v = v.replace(/(\()(\s+)/g, '$1');
+    v = v.replace(/(\s+)(\))/g, '$2');
+    if (i === 0) v = v.replace(/^\s+/, '');
+    if (i === textNodes.length - 1) v = v.replace(/\s+$/, '');
+    tn.data = v;
+  }
+}
+
+export function extractParagraphTextsFromHtml(html: string): string[] {
+  if (typeof DOMParser === 'undefined') return [];
+  const doc = new DOMParser().parseFromString(html || '<p><br></p>', 'text/html');
+  const results: string[] = [];
+  for (const child of Array.from(doc.body.children)) {
+    const txt = (child.textContent || '').replace(/\u00a0/g, ' ').trim();
+    if (txt.length > 0) {
+      results.push(txt);
+    }
+  }
+  return results;
+}
+
+// Common PT-BR and military spelling/typing fixes caught instantly offline
+const COMMON_TYPO_MAP: ReadonlyArray<{ pattern: RegExp; replacement: string; reason: string; category: SpellcheckCategory }> = [
+  { pattern: /\bSARNGETO\b/g, replacement: 'SARGENTO', reason: 'Grafia incorreta de "SARGENTO".', category: 'ortografia' },
+  { pattern: /\bsarngeto\b/gi, replacement: 'sargento', reason: 'Grafia incorreta de "sargento".', category: 'ortografia' },
+  { pattern: /\bComandantedo\b/g, replacement: 'Comandante do', reason: 'Palavras unidas indevidamente.', category: 'espacamento' },
+  { pattern: /\bNo momento em se\b/g, replacement: 'No momento em que se', reason: 'Falta o pronome "que" na locução.', category: 'concordancia' },
+  { pattern: /\bno momento em se\b/g, replacement: 'no momento em que se', reason: 'Falta o pronome "que" na locução.', category: 'concordancia' },
+  { pattern: /\bservicos\b/g, replacement: 'serviços', reason: 'Falta cedilha em "serviços".', category: 'ortografia' },
+  { pattern: /\borganizacao\b/g, replacement: 'organização', reason: 'Falta acentuação em "organização".', category: 'ortografia' },
+  { pattern: /\bOrganizacao\b/g, replacement: 'Organização', reason: 'Falta acentuação em "Organização".', category: 'ortografia' },
+  { pattern: /\bdedicacao\b/g, replacement: 'dedicação', reason: 'Falta acentuação em "dedicação".', category: 'ortografia' },
+  { pattern: /\badministracao\b/g, replacement: 'administração', reason: 'Falta acentuação em "administração".', category: 'ortografia' },
+  { pattern: /\bguarnicao\b/g, replacement: 'guarnição', reason: 'Falta acentuação em "guarnição".', category: 'ortografia' },
+  { pattern: /\bexercicio\b/g, replacement: 'exercício', reason: 'Falta acento agudo em "exercício".', category: 'ortografia' },
+  { pattern: /\batribuicoes\b/g, replacement: 'atribuições', reason: 'Falta acentuação em "atribuições".', category: 'ortografia' },
+  { pattern: /\bmissoes\b/g, replacement: 'missões', reason: 'Falta til em "missões".', category: 'ortografia' },
+  { pattern: /\bfuncao\b/g, replacement: 'função', reason: 'Falta acentuação em "função".', category: 'ortografia' },
+  { pattern: /\bfuncoes\b/g, replacement: 'funções', reason: 'Falta acentuação em "funções".', category: 'ortografia' },
+  { pattern: /\btrajetoria\b/g, replacement: 'trajetória', reason: 'Falta acento agudo em "trajetória".', category: 'ortografia' },
+  { pattern: /\breferencia\b/g, replacement: 'referência', reason: 'Falta acento circunflexo em "referência".', category: 'ortografia' },
+  { pattern: /\bReferencia\b/g, replacement: 'Referência', reason: 'Falta acento circunflexo em "Referência".', category: 'ortografia' },
+  { pattern: /\bbatalhao\b/g, replacement: 'batalhão', reason: 'Falta til em "batalhão".', category: 'ortografia' },
+  { pattern: /\bBatalhao\b/g, replacement: 'Batalhão', reason: 'Falta til em "Batalhão".', category: 'ortografia' },
+  { pattern: /\bfamilia\b/g, replacement: 'família', reason: 'Falta acento agudo em "família".', category: 'ortografia' },
+  { pattern: /\bmovimentacao\b/g, replacement: 'movimentação', reason: 'Falta acentuação em "movimentação".', category: 'ortografia' },
+  { pattern: /\bsatisfacao\b/g, replacement: 'satisfação', reason: 'Falta acentuação em "satisfação".', category: 'ortografia' },
+  { pattern: /\bformacao\b/g, replacement: 'formação', reason: 'Falta acentuação em "formação".', category: 'ortografia' },
+  { pattern: /\badaptacao\b/g, replacement: 'adaptação', reason: 'Falta acentuação em "adaptação".', category: 'ortografia' },
+  { pattern: /\bconfianca\b/g, replacement: 'confiança', reason: 'Falta cedilha em "confiança".', category: 'ortografia' },
+  { pattern: /\bmeritos\b/g, replacement: 'méritos', reason: 'Falta acento agudo em "méritos".', category: 'ortografia' },
+  { pattern: /\binicio\b/g, replacement: 'início', reason: 'Falta acento agudo em "início".', category: 'ortografia' },
+  { pattern: /\btecnico\b/g, replacement: 'técnico', reason: 'Falta acento agudo em "técnico".', category: 'ortografia' },
+  { pattern: /\btambem\b/g, replacement: 'também', reason: 'Falta acento agudo em "também".', category: 'ortografia' },
+  { pattern: /\balem\b/g, replacement: 'além', reason: 'Falta acento agudo em "além".', category: 'ortografia' },
+  { pattern: /\batraves\b/g, replacement: 'através', reason: 'Falta acento agudo em "através".', category: 'ortografia' },
+  { pattern: /\bnao\b/g, replacement: 'não', reason: 'Falta til em "não".', category: 'ortografia' },
+  { pattern: /\bsao\b/g, replacement: 'são', reason: 'Falta til em "são".', category: 'ortografia' },
+  { pattern: /\bentao\b/g, replacement: 'então', reason: 'Falta til em "então".', category: 'ortografia' },
+  { pattern: /\bapos\b/g, replacement: 'após', reason: 'Falta acento agudo em "após".', category: 'ortografia' },
+  { pattern: /\bespirito\b/g, replacement: 'espírito', reason: 'Falta acento agudo em "espírito".', category: 'ortografia' },
+  { pattern: /\bsolida\b/g, replacement: 'sólida', reason: 'Falta acento agudo em "sólida".', category: 'ortografia' },
+  { pattern: /\bnotavel\b/g, replacement: 'notável', reason: 'Falta acento agudo em "notável".', category: 'ortografia' },
+  { pattern: /\bexcelencia\b/g, replacement: 'excelência', reason: 'Falta acento circunflexo em "excelência".', category: 'ortografia' },
+  { pattern: /\bimpecavel\b/g, replacement: 'impecável', reason: 'Falta acento agudo em "impecável".', category: 'ortografia' },
+  { pattern: /\bindispensavel\b/g, replacement: 'indispensável', reason: 'Falta acento agudo em "indispensável".', category: 'ortografia' },
+  { pattern: /\bincansavel\b/g, replacement: 'incansável', reason: 'Falta acento agudo em "incansável".', category: 'ortografia' },
+  { pattern: /\bexercicio\b/g, replacement: 'exercício', reason: 'Falta acento agudo em "exercício".', category: 'ortografia' },
+  { pattern: /\bExercito\b/g, replacement: 'Exército', reason: 'Falta acento agudo em "Exército".', category: 'ortografia' },
+  { pattern: /\bexercito\b/g, replacement: 'Exército', reason: 'Falta acento agudo em "Exército".', category: 'ortografia' },
+  { pattern: /\bpatria\b/g, replacement: 'pátria', reason: 'Falta acento agudo em "pátria".', category: 'ortografia' },
+  { pattern: /\bPatria\b/g, replacement: 'Pátria', reason: 'Falta acento agudo em "Pátria".', category: 'ortografia' },
+  { pattern: /\bproprio\b/g, replacement: 'próprio', reason: 'Falta acento agudo em "próprio".', category: 'ortografia' },
+  { pattern: /\bproprios\b/g, replacement: 'próprios', reason: 'Falta acento agudo em "próprios".', category: 'ortografia' },
+  { pattern: /\bgratidao\b/g, replacement: 'gratidão', reason: 'Falta til em "gratidão".', category: 'ortografia' },
+  { pattern: /\btradicoes\b/g, replacement: 'tradições', reason: 'Falta acentuação em "tradições".', category: 'ortografia' },
+  { pattern: /\brealizacoes\b/g, replacement: 'realizações', reason: 'Falta acentuação em "realizações".', category: 'ortografia' },
+  { pattern: /\bcontinuas\b/g, replacement: 'contínuas', reason: 'Falta acento agudo em "contínuas".', category: 'ortografia' },
+  { pattern: /\bexito\b/g, replacement: 'êxito', reason: 'Falta acento circunflexo em "êxito".', category: 'ortografia' },
+  { pattern: /\bdecisivo\b/g, replacement: 'decisivo', reason: '', category: 'ortografia' },
+];
+
+export function runLocalReferenciaSpellcheck(docState: ReferenciaDocumentState): ReferenciaSpellIssue[] {
+  const issues: ReferenciaSpellIssue[] = [];
+  const seen = new Set<string>();
+
+  const addIssue = (item: Omit<ReferenciaSpellIssue, 'id'>) => {
+    if (!item.original || item.original === item.suggestion) return;
+    const key = `${item.scope}:${item.pageIndex}:${item.paragraphIndex}:${item.original}:${item.suggestion}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    issues.push({
+      ...item,
+      id: `loc-${issues.length}-${item.globalParagraphIndex}`,
+    });
+  };
+
+  const inspectText = (
+    text: string,
+    meta: {
+      scope: 'heading' | 'body' | 'closing';
+      pageIndex: number;
+      paragraphIndex: number;
+      globalParagraphIndex: number;
+      fieldKey?: 'elogioHeading' | 'closingMotto' | 'signerName' | 'signerRole';
+      requireTerminalPunctuation: boolean;
+    }
+  ) => {
+    if (!text.trim()) return;
+
+    // 1. Common typo dictionary
+    for (const rule of COMMON_TYPO_MAP) {
+      if (!rule.reason) continue;
+      rule.pattern.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = rule.pattern.exec(text)) !== null) {
+        addIssue({
+          source: 'local',
+          ...meta,
+          original: match[0],
+          suggestion: rule.replacement,
+          category: rule.category,
+          explanation: rule.reason,
+        });
+      }
+    }
+
+    // 2. Double spaces
+    const dblSpaceRe = /(\S+\s{2,}\S+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = dblSpaceRe.exec(text)) !== null) {
+      addIssue({
+        source: 'local',
+        ...meta,
+        original: m[1],
+        suggestion: m[1].replace(/\s{2,}/g, ' '),
+        category: 'espacamento',
+        explanation: 'Espaço duplicado entre palavras.',
+      });
+    }
+
+    // 3. Space before punctuation
+    const spaceBeforePunctRe = /(\S+\s+[,.;:!?])/g;
+    while ((m = spaceBeforePunctRe.exec(text)) !== null) {
+      addIssue({
+        source: 'local',
+        ...meta,
+        original: m[1],
+        suggestion: m[1].replace(/\s+([,.;:!?])/, '$1'),
+        category: 'pontuacao',
+        explanation: 'Remova o espaço antes da pontuação.',
+      });
+    }
+
+    // 4. Missing space before opening parenthesis (e.g., Mecanizado(Escola))
+    const stuckParenRe = /([A-Za-zÀ-ÿ]{2,}\([A-Za-zÀ-ÿ]+)/g;
+    while ((m = stuckParenRe.exec(text)) !== null) {
+      addIssue({
+        source: 'local',
+        ...meta,
+        original: m[1],
+        suggestion: m[1].replace('(', ' ('),
+        category: 'espacamento',
+        explanation: 'Adicione um espaço antes do parêntese.',
+      });
+    }
+
+    // 5. Missing space after comma/semicolon/colon (e.g., palavra,outra)
+    const missingAfterPunctRe = /([A-Za-zÀ-ÿ]+[,;:][A-Za-zÀ-ÿ]+)/g;
+    while ((m = missingAfterPunctRe.exec(text)) !== null) {
+      addIssue({
+        source: 'local',
+        ...meta,
+        original: m[1],
+        suggestion: m[1].replace(/([,;:])/, '$1 '),
+        category: 'pontuacao',
+        explanation: 'Adicione espaço após o sinal de pontuação.',
+      });
+    }
+
+    // 6. Consecutive duplicated word (e.g., "de de", "que que")
+    const dupWordRe = /\b([A-Za-zÀ-ÿ]{2,})\s+\1\b/gi;
+    while ((m = dupWordRe.exec(text)) !== null) {
+      addIssue({
+        source: 'local',
+        ...meta,
+        original: m[0],
+        suggestion: m[1],
+        category: 'ortografia',
+        explanation: 'Palavra repetida em sequência.',
+      });
+    }
+
+    // 7. Body paragraph terminal punctuation check
+    if (meta.requireTerminalPunctuation && text.length >= 35) {
+      const trimmed = text.trim();
+      if (!/[.!?:;"”»]$/.test(trimmed)) {
+        const tailWords = trimmed.split(/\s+/).slice(-3).join(' ');
+        if (tailWords) {
+          addIssue({
+            source: 'local',
+            ...meta,
+            original: tailWords,
+            suggestion: `${tailWords}.`,
+            category: 'pontuacao',
+            explanation: 'Parágrafo sem pontuação final.',
+          });
+        }
+      }
+      // Check lowercase start
+      if (/^[a-zà-öø-ÿ]/.test(trimmed)) {
+        const firstWord = trimmed.split(/\s+/)[0] || '';
+        if (firstWord.length > 1) {
+          addIssue({
+            source: 'local',
+            ...meta,
+            original: firstWord,
+            suggestion: firstWord.charAt(0).toUpperCase() + firstWord.slice(1),
+            category: 'ortografia',
+            explanation: 'Inicie o parágrafo com letra maiúscula.',
+          });
+        }
+      }
+    }
+  };
+
+  let globalIdx = 0;
+
+  // Check elogioHeading
+  if (docState.elogioHeading.trim()) {
+    inspectText(docState.elogioHeading, {
+      scope: 'heading',
+      pageIndex: 0,
+      paragraphIndex: 0,
+      globalParagraphIndex: globalIdx++,
+      fieldKey: 'elogioHeading',
+      requireTerminalPunctuation: false,
+    });
+  }
+
+  // Check all body paragraphs
+  docState.pagesHtml.forEach((pageHtml, pageIndex) => {
+    const paras = extractParagraphTextsFromHtml(pageHtml);
+    paras.forEach((paraText, paragraphIndex) => {
+      inspectText(paraText, {
+        scope: 'body',
+        pageIndex,
+        paragraphIndex,
+        globalParagraphIndex: globalIdx++,
+        requireTerminalPunctuation: true,
+      });
+    });
+  });
+
+  // Check closing / signer fields
+  const closingFields: Array<{ key: 'closingMotto' | 'signerName' | 'signerRole'; value: string }> = [
+    { key: 'closingMotto', value: docState.closingMotto },
+    { key: 'signerName', value: docState.signerName },
+    { key: 'signerRole', value: docState.signerRole },
+  ];
+  for (const cf of closingFields) {
+    if (cf.value.trim()) {
+      inspectText(cf.value, {
+        scope: 'closing',
+        pageIndex: -1,
+        paragraphIndex: 0,
+        globalParagraphIndex: globalIdx++,
+        fieldKey: cf.key,
+        requireTerminalPunctuation: false,
+      });
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Replaces the exact substring inside the target paragraph of an HTML page string,
+ * preserving inline tags whenever possible.
+ */
+export function replaceTextInPageHtml(
+  pageHtml: string,
+  targetParagraphIndex: number,
+  original: string,
+  suggestion: string
+): { html: string; replaced: boolean } {
+  if (!original || typeof DOMParser === 'undefined') {
+    return { html: pageHtml, replaced: false };
+  }
+
+  const doc = new DOMParser().parseFromString(pageHtml || '<p><br></p>', 'text/html');
+  const nonEmptyChildren: HTMLElement[] = [];
+  for (const child of Array.from(doc.body.children)) {
+    const el = child as HTMLElement;
+    if ((el.textContent || '').replace(/\u00a0/g, ' ').trim().length > 0) {
+      nonEmptyChildren.push(el);
+    }
+  }
+
+  const targetEl = nonEmptyChildren[targetParagraphIndex];
+  if (!targetEl) {
+    return { html: pageHtml, replaced: false };
+  }
+
+  // Fast path: replace inside a single text node so bold/italic spans stay intact
+  const walker = doc.createTreeWalker(targetEl, NodeFilter.SHOW_TEXT);
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const tn = node as Text;
+    const idx = tn.data.indexOf(original);
+    if (idx !== -1) {
+      tn.data = tn.data.slice(0, idx) + suggestion + tn.data.slice(idx + original.length);
+      return { html: doc.body.innerHTML, replaced: true };
+    }
+  }
+
+  // Fallback: match spans across multiple text nodes inside the paragraph
+  const fullText = (targetEl.textContent || '').replace(/\u00a0/g, ' ');
+  const idx = fullText.indexOf(original);
+  if (idx !== -1) {
+    const nextText = fullText.slice(0, idx) + suggestion + fullText.slice(idx + original.length);
+    targetEl.textContent = nextText;
+    return { html: doc.body.innerHTML, replaced: true };
+  }
+
+  return { html: pageHtml, replaced: false };
+}
+
+/**
+ * Measures all body paragraphs in an offscreen clone matching the exact A4 inner frame
+ * and splits them cleanly across A4 pages without cutting any line or overflowing the border.
+ */
+export function paginateReferenciaHtmlInDom(
+  pagesHtml: string[],
+  options: {
+    fontFamily: string;
+    fontSizePt: string;
+    lineHeight: string;
+    paragraphIndentCm: number;
+    paragraphSpacingPt: number;
+    hasBodyHeader: boolean;
+    hasElogioHeading: boolean;
+  }
+): string[] {
+  if (typeof document === 'undefined' || typeof DOMParser === 'undefined') {
+    return pagesHtml.length > 0 ? pagesHtml : ['<p><br></p>'];
+  }
+
+  // Flatten all body blocks across pages
+  const allBlocks: HTMLElement[] = [];
+  for (const rawPage of pagesHtml) {
+    const normalized = normalizeReferenciaPageHtml(rawPage, false);
+    const parsed = new DOMParser().parseFromString(normalized, 'text/html');
+    for (const child of Array.from(parsed.body.children)) {
+      const el = child as HTMLElement;
+      const txt = (el.textContent || '').replace(/\u00a0/g, '').trim();
+      if (txt.length > 0 || el.tagName === 'UL' || el.tagName === 'OL') {
+        allBlocks.push(el);
+      }
+    }
+  }
+
+  if (allBlocks.length === 0) {
+    return ['<p><br></p>'];
+  }
+
+  const safeFont = sanitizeCssFontFamily(options.fontFamily, 'Courier New');
+  const safeSize = sanitizeCssFontSizePt(options.fontSizePt, '12pt');
+  const safeLH = sanitizeCssLineHeight(options.lineHeight, '1.42');
+
+  // Create offscreen A4 inner measurement box matching the live A4 sheet geometry
+  // A4 = 210mm x 297mm. Outer padding = 10mm each side -> double border box = 190mm x 277mm.
+  // Inner padding inside border = 9mm top/bottom, 10mm left/right -> content width = 170mm, height = 259mm.
+  const host = document.createElement('div');
+  host.style.position = 'fixed';
+  host.style.left = '-99999px';
+  host.style.top = '0';
+  host.style.width = '170mm';
+  host.style.visibility = 'hidden';
+  host.style.pointerEvents = 'none';
+  host.style.fontFamily = `'${safeFont}', 'Courier New', monospace`;
+  host.style.fontSize = safeSize;
+  host.style.lineHeight = safeLH;
+  host.style.textAlign = 'justify';
+  host.className = 'referencia-editor';
+  host.style.setProperty('--ref-indent', `${options.paragraphIndentCm}cm`);
+  host.style.setProperty('--ref-para-gap', `${options.paragraphSpacingPt}pt`);
+
+  // Measure millimeter to pixel ratio accurately
+  const ruler = document.createElement('div');
+  ruler.style.position = 'fixed';
+  ruler.style.left = '-99999px';
+  ruler.style.height = '252mm';
+  ruler.style.width = '1mm';
+  document.body.appendChild(ruler);
+  const fullBodyHeightPx = ruler.getBoundingClientRect().height || 952;
+  document.body.removeChild(ruler);
+
+  // Page 1 of body reserves space for "REFERÊNCIA ELOGIOSA" header + elogioHeading
+  const firstPageHeaderReservePx =
+    (options.hasBodyHeader ? 54 : 0) + (options.hasElogioHeading ? 42 : 0);
+  const firstPageMaxPx = Math.max(400, fullBodyHeightPx - firstPageHeaderReservePx);
+  const nextPageMaxPx = Math.max(400, fullBodyHeightPx - 8);
+
+  document.body.appendChild(host);
+
+  const pages: string[] = [];
+  let currentEls: HTMLElement[] = [];
+
+  const flushPage = () => {
+    if (currentEls.length > 0) {
+      pages.push(currentEls.map((e) => e.outerHTML).join(''));
+      currentEls = [];
+      host.innerHTML = '';
+    }
+  };
+
+  try {
+    for (const block of allBlocks) {
+      const clone = block.cloneNode(true) as HTMLElement;
+      host.appendChild(clone);
+      const maxH = pages.length === 0 ? firstPageMaxPx : nextPageMaxPx;
+      if (host.scrollHeight > maxH && currentEls.length > 0) {
+        host.removeChild(clone);
+        flushPage();
+        host.appendChild(clone);
+        currentEls.push(block);
+      } else {
+        currentEls.push(block);
+      }
+    }
+    flushPage();
+  } finally {
+    document.body.removeChild(host);
+  }
+
+  return pages.length > 0 ? pages : ['<p><br></p>'];
+}
+
+export function inferElogioCategoryFromRank(rank: string): string {
+  const u = (rank || '').trim().toUpperCase();
+  if (!u) return 'MILITAR';
+  if (/\b(1[º°]?\s*SGT|2[º°]?\s*SGT|3[º°]?\s*SGT|SGT|SARGENTO)\b/.test(u)) return 'SARGENTO';
+  if (/\b(ST|SUBTEN|SUBTENENTE)\b/.test(u)) return 'SUBTENENTE';
+  if (/\b(CB|CABO)\b/.test(u)) return 'CABO';
+  if (/\b(SD|SOLDADO)\b/.test(u)) return 'SOLDADO';
+  if (/\b(ASP|ASPIRANTE)\b/.test(u)) return 'ASPIRANTE';
+  if (/\b(1[º°]?\s*TEN|2[º°]?\s*TEN|TEN|CAP|MAJ|TC|TEN\s*CEL|CEL|GEN)\b/.test(u)) return 'OFICIAL';
+  return 'MILITAR';
+}
+
+export function buildFormattedHonoreeLine(
+  rank: string,
+  qm: string,
+  fullName: string
+): string {
+  return [rank, qm, fullName]
+    .map((part) => (part || '').replace(/\s+/g, ' ').trim().toUpperCase())
+    .filter(Boolean)
+    .join(' ');
+}
+
+export function buildFormattedElogioHeading(
+  rank: string,
+  qm: string,
+  fullName: string,
+  categoryOverride?: string
+): string {
+  const honoreeLine = buildFormattedHonoreeLine(rank, qm, fullName);
+  const category = (categoryOverride || inferElogioCategoryFromRank(rank) || 'MILITAR')
+    .trim()
+    .toUpperCase();
+  if (!honoreeLine) return `ELOGIO DE ${category}`;
+  return `ELOGIO DE ${category} – ${honoreeLine}`;
+}
+
+export interface ParsedReferenciaFileOutput {
+  postoGrad: string;
+  qm: string;
+  nomeCompleto: string;
+  elogioCategory: string;
+  paragraphs: string[];
+  closingMotto: string;
+  signerName: string;
+  signerRole: string;
+  dateCity: string;
+  dateIso: string;
+}
+
+function decodeTextBufferSmart(buffer: ArrayBuffer): string {
+  const utf8 = new TextDecoder('utf-8', { fatal: false }).decode(buffer);
+  // If UTF-8 produced replacement chars (common in Windows ANSI/Latin-1 .txt files), decode as Windows-1252
+  if (utf8.includes('\uFFFD')) {
+    try {
+      return new TextDecoder('windows-1252').decode(buffer);
+    } catch {
+      return utf8;
+    }
+  }
+  return utf8;
+}
+
+function stripRtfToPlainText(rtf: string): string {
+  let out = rtf
+    .replace(/\\par[d]?\b/g, '\n')
+    .replace(/\\line\b/g, '\n')
+    .replace(/\\tab\b/g, ' ')
+    .replace(/\\'([0-9a-fA-F]{2})/g, (_, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16))
+    )
+    .replace(/\\u(-?\d+)\??/g, (_, codeStr: string) => {
+      let code = parseInt(codeStr, 10);
+      if (code < 0) code += 65536;
+      return String.fromCharCode(code);
+    })
+    .replace(/\{\\\*[^{}]*\}/g, '')
+    .replace(/\\[a-z]+-?\d* ?/gi, '')
+    .replace(/[{}]/g, '');
+  out = out.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n');
+  return out.trim();
+}
+
+function extractTextFromHtmlDocument(html: string): string {
+  if (typeof DOMParser === 'undefined') {
+    return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  parsed.querySelectorAll('script, style, meta, link').forEach((n) => n.remove());
+  const blocks: string[] = [];
+  const blockEls = parsed.body.querySelectorAll('p, div, li, h1, h2, h3, h4, tr');
+  if (blockEls.length > 0) {
+    blockEls.forEach((el) => {
+      if (el.querySelector('p, div, tr')) return;
+      const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t) blocks.push(t);
+    });
+  }
+  if (blocks.length > 0) return blocks.join('\n\n');
+  return (parsed.body.textContent || '').trim();
+}
+
+/**
+ * Extracts raw plain text from almost any user-uploaded text or document file:
+ * .txt, .md, .docx, .odt, .rtf, .doc (HTML or text), .pdf, .html, etc.
+ */
+export async function extractRawTextFromAnyFile(file: File): Promise<string> {
+  const name = file.name.toLowerCase();
+
+  if (name.endsWith('.docx')) {
+    const arrayBuffer = await file.arrayBuffer();
+    const zip = await JSZip.loadAsync(arrayBuffer);
+    const xmlFile = zip.file('word/document.xml');
+    if (!xmlFile) {
+      throw new Error('Arquivo .docx inválido (word/document.xml não encontrado).');
+    }
+    const xmlText = await xmlFile.async('string');
+    const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
+    const pNodes = Array.from(xmlDoc.getElementsByTagName('w:p'));
+    const lines: string[] = [];
+    for (const pNode of pNodes) {
+      const tNodes = Array.from(pNode.getElementsByTagName('w:t'));
+      const line = tNodes.map((t) => t.textContent || '').join('').replace(/\s+/g, ' ').trim();
+      if (line) lines.push(line);
+    }
+    return lines.join('\n\n');
+  }
+
+  if (name.endsWith('.odt')) {
+    const arrayBuffer = await file.arrayBuffer();
+    const zip = await JSZip.loadAsync(arrayBuffer);
+    const xmlFile = zip.file('content.xml');
+    if (!xmlFile) {
+      throw new Error('Arquivo .odt inválido (content.xml não encontrado).');
+    }
+    const xmlText = await xmlFile.async('string');
+    const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
+    const pNodes = Array.from(xmlDoc.getElementsByTagName('text:p'));
+    const lines = pNodes
+      .map((n) => (n.textContent || '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    return lines.join('\n\n');
+  }
+
+  if (name.endsWith('.pdf')) {
+    const pdfjs = await import('pdfjs-dist');
+    const workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+    pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
+
+    const buffer = await file.arrayBuffer();
+    const pdf = await pdfjs.getDocument({ data: buffer }).promise;
+    const allLines: string[] = [];
+
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+      const page = await pdf.getPage(pageNum);
+      const textContent = await page.getTextContent();
+      let currentLine = '';
+      let lastY: number | null = null;
+      for (const item of textContent.items) {
+        if (!('str' in item)) continue;
+        const y = Array.isArray(item.transform) ? Math.round(item.transform[5]) : null;
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+          if (currentLine.trim()) allLines.push(currentLine.trim());
+          currentLine = item.str;
+        } else {
+          currentLine +=
+            (currentLine && item.str && !currentLine.endsWith(' ') && !item.str.startsWith(' ')
+              ? ' '
+              : '') + item.str;
+        }
+        lastY = y;
+      }
+      if (currentLine.trim()) allLines.push(currentLine.trim());
+    }
+    return allLines.join('\n');
+  }
+
+  const buffer = await file.arrayBuffer();
+  const decoded = decodeTextBufferSmart(buffer);
+
+  if (name.endsWith('.rtf') || decoded.trimStart().startsWith('{\\rtf')) {
+    return stripRtfToPlainText(decoded);
+  }
+
+  if (
+    name.endsWith('.html') ||
+    name.endsWith('.htm') ||
+    (name.endsWith('.doc') && /<html|<body|<p\b/i.test(decoded))
+  ) {
+    return extractTextFromHtmlDocument(decoded);
+  }
+
+  if (name.endsWith('.doc') && /\u0000/.test(decoded)) {
+    // Best-effort extraction from binary legacy .doc files
+    const readable = decoded
+      .replace(/[^\x20-\x7E\xA0-\xFF\n\r\t]+/g, '\n')
+      .split(/\n+/)
+      .map((s) => s.replace(/\s+/g, ' ').trim())
+      .filter((s) => s.length >= 12 && /[A-Za-zÀ-ÿ]{3,}/.test(s));
+    return readable.join('\n\n');
+  }
+
+  return decoded.replace(/^\uFEFF/, '').trim();
+}
+
+const QM_FULL_TO_ABBR: ReadonlyArray<{ re: RegExp; abbr: string }> = [
+  { re: /\b(?:de\s+)?infantaria\b/i, abbr: 'INF' },
+  { re: /\b(?:de\s+)?comunica(?:ç|c)(?:õ|o)es\b/i, abbr: 'COM' },
+  { re: /\b(?:de\s+)?cavalaria\b/i, abbr: 'CAV' },
+  { re: /\b(?:de\s+)?artilharia\b/i, abbr: 'ART' },
+  { re: /\b(?:de\s+)?engenharia\b/i, abbr: 'ENG' },
+  { re: /\b(?:de\s+)?intend(?:ê|e)ncia\b/i, abbr: 'INT' },
+  { re: /\b(?:de\s+)?material\s+b(?:é|e)lico\b/i, abbr: 'MB' },
+  { re: /\b(?:de\s+)?sa(?:ú|u)de\b/i, abbr: 'SAU' },
+  { re: /\b(?:de\s+)?m(?:ú|u)sic[ao]\b/i, abbr: 'MÚS' },
+  { re: /\b(?:de\s+)?avia(?:ç|c)(?:ã|a)o\b/i, abbr: 'AV' },
+  { re: /\b(?:de\s+)?topografia\b/i, abbr: 'TOP' },
+  { re: /\b(?:de\s+)?corneteiro\b/i, abbr: 'COR' },
+];
+
+const KNOWN_QM_ABBR_RE =
+  /\b(INF|COM|CAV|ART|ENG|INT|MB|MAT\s*BEL|QMB|SAU|SAÚDE|MÚS|MUS|AV|QAO|QCO|QEM|QEMA|TOP|COR|VET|MED|DENT|FARM|ENF|MNT\s*COM|MNT\s*ARM|MNT\s*VTR(?:\s*AUTO)?|0\d\/\d{2})\b/i;
+
+function normalizeRankToken(raw: string): string {
+  const clean = raw.replace(/\s+/g, ' ').trim().toUpperCase().replace(/°/g, 'º');
+  if (/^1[º]?\s*S(?:GT|ARGENTO)$/.test(clean)) return '1º SGT';
+  if (/^2[º]?\s*S(?:GT|ARGENTO)$/.test(clean)) return '2º SGT';
+  if (/^3[º]?\s*S(?:GT|ARGENTO)$/.test(clean)) return '3º SGT';
+  if (/^S(?:UB)?T(?:EN(?:ENTE)?)?$/.test(clean)) return 'ST';
+  if (/^C(?:B|ABO)$/.test(clean)) return 'CB';
+  if (/^S(?:D|OLDADO)$/.test(clean)) return 'SD';
+  if (/^ASP(?:IRANTE)?(?:\s*OF)?$/.test(clean)) return 'ASP';
+  if (/^1[º]?\s*T(?:EN|ENENTE)$/.test(clean)) return '1º TEN';
+  if (/^2[º]?\s*T(?:EN|ENENTE)$/.test(clean)) return '2º TEN';
+  if (/^CAP(?:IT(?:Ã|A)O)?$/.test(clean)) return 'CAP';
+  if (/^MAJ(?:OR)?$/.test(clean)) return 'MAJ';
+  if (/^(?:TC|TEN\s*CEL|TENENTE[\s-]CORONEL)$/.test(clean)) return 'TC';
+  if (/^CEL|CORONEL$/.test(clean)) return 'CEL';
+  return clean;
+}
+
+const RANK_PATTERN_STR =
+  '(?:[123][º°]\\s*S(?:gt|argento)|Subten(?:ente)?|ST|Cb|Cabo|Sd|Soldado|Asp(?:irante)?(?:\\s*Of)?|[12][º°]\\s*Ten(?:ente)?|Cap(?:it[ãa]o)?|Maj(?:or)?|Ten\\s*Cel|TC|Cel|Coronel)';
+
+/**
+ * Robust local heuristic parser that extracts rank, QM, full name, and clean body paragraphs
+ * from any raw text file (works 100% offline and as a safety net alongside the server parser).
+ */
+export function parseReferenciaTextLocally(
+  rawText: string,
+  fileName = ''
+): ParsedReferenciaFileOutput {
+  const normalizedNewlines = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+  // Split into blocks (double newline if present, else line-by-line smart merge)
+  const hasBlankLineParagraphs = /\n\s*\n/.test(normalizedNewlines);
+  let rawLines: string[] = [];
+
+  if (hasBlankLineParagraphs) {
+    rawLines = normalizedNewlines
+      .split(/\n\s*\n+/)
+      .map((blk) => blk.replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+  } else {
+    const singleLines = normalizedNewlines
+      .split('\n')
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+
+    // Keep short metadata/header lines separate; merge wrapped sentences if needed
+    for (const line of singleLines) {
+      rawLines.push(line);
+    }
+  }
+
+  let postoGrad = '';
+  let qm = '';
+  let nomeCompleto = '';
+  let closingMotto = '';
+  let signerName = '';
+  let signerRole = '';
+  let dateCity = '';
+  let dateIso = '';
+
+  const fullText = normalizedNewlines;
+
+  // 1. Look for explicit labeled fields (Nome:, Militar:, QM:, QMS:, Posto/Grad:)
+  const explicitQmMatch = fullText.match(
+    /\b(?:QM|QMS|QAS|ARMA|QUADRO)\s*[:\-–]\s*([A-Za-zÀ-ÿ0-9/ ]{2,30})/i
+  );
+  if (explicitQmMatch) {
+    const cand = explicitQmMatch[1].trim().split(/[\n,;.]/)[0].trim();
+    const mapped = QM_FULL_TO_ABBR.find((item) => item.re.test(cand));
+    qm = mapped ? mapped.abbr : cand.toUpperCase();
+  }
+
+  const explicitNameMatch = fullText.match(
+    /\b(?:MILITAR|HOMENAGEADO|NOME(?:\s+COMPLETO)?)\s*[:\-–]\s*([^\n]+)/i
+  );
+  if (explicitNameMatch) {
+    const line = explicitNameMatch[1].trim();
+    const rMatch = line.match(new RegExp(`^(${RANK_PATTERN_STR})\\s+(.+)$`, 'i'));
+    if (rMatch) {
+      postoGrad = normalizeRankToken(rMatch[1]);
+      const rest = rMatch[2].trim();
+      const qmPrefix = rest.match(
+        new RegExp(`^(${KNOWN_QM_ABBR_RE.source})\\s+(.+)$`, 'i')
+      );
+      if (qmPrefix) {
+        if (!qm) qm = qmPrefix[1].toUpperCase();
+        nomeCompleto = qmPrefix[2].trim().toUpperCase();
+      } else {
+        nomeCompleto = rest.toUpperCase();
+      }
+    } else {
+      nomeCompleto = line.toUpperCase();
+    }
+  }
+
+  // 2. Look for "ELOGIO DE ... - <RANK> <QM?> <NAME>"
+  const elogioLineMatch = fullText.match(
+    /ELOGIO\s+DE\s+[A-ZÀ-Ÿ]+\s*[–—-]\s*([^\n]+)/i
+  );
+  if (elogioLineMatch) {
+    const tail = elogioLineMatch[1].trim();
+    const rankAndRest = tail.match(new RegExp(`^(${RANK_PATTERN_STR})\\s+(.+)$`, 'i'));
+    if (rankAndRest) {
+      if (!postoGrad) postoGrad = normalizeRankToken(rankAndRest[1]);
+      let rest = rankAndRest[2].trim();
+      const qmLead = rest.match(
+        new RegExp(`^(?:de\\s+)?(${KNOWN_QM_ABBR_RE.source})\\s+(.+)$`, 'i')
+      );
+      if (qmLead) {
+        if (!qm) qm = qmLead[1].toUpperCase();
+        rest = qmLead[2].trim();
+      } else {
+        for (const item of QM_FULL_TO_ABBR) {
+          const fullLead = rest.match(new RegExp(`^${item.re.source}\\s+(.+)$`, 'i'));
+          if (fullLead) {
+            if (!qm) qm = item.abbr;
+            rest = fullLead[1].trim();
+            break;
+          }
+        }
+      }
+      if (!nomeCompleto && rest.length >= 3) {
+        nomeCompleto = rest.replace(/[.,;]+$/, '').toUpperCase();
+      }
+    }
+  }
+
+  // 3. Scan body text for "<Rank> [de <Arma> | <QM>] <Proper Name>"
+  if (!postoGrad || !nomeCompleto || !qm) {
+    const inlineRankRe = new RegExp(
+      `\\b(${RANK_PATTERN_STR})\\s+(?:(de\\s+[A-Za-zÀ-ÿ]+(?:\\s+[A-Za-zÀ-ÿ]+)?|${KNOWN_QM_ABBR_RE.source})\\s+)?([A-ZÀ-Ÿ][a-zà-ÿA-ZÀ-Ÿ]+(?:\\s+(?:d[aeo]s?\\s+)?[A-ZÀ-Ÿ][a-zà-ÿA-ZÀ-Ÿ]+){1,5})`,
+      'g'
+    );
+    let m: RegExpExecArray | null;
+    while ((m = inlineRankRe.exec(fullText)) !== null) {
+      const candRank = normalizeRankToken(m[1]);
+      const candMid = (m[2] || '').trim();
+      const candName = (m[3] || '').trim();
+      // Skip commander signature lines (TC / Cel at the bottom)
+      if (/^(?:TC|CEL)$/.test(candRank) && /COMANDANTE/i.test(fullText.slice(m.index, m.index + 160))) {
+        continue;
+      }
+      if (!postoGrad) postoGrad = candRank;
+      if (!qm && candMid) {
+        const mapped = QM_FULL_TO_ABBR.find((item) => item.re.test(candMid));
+        if (mapped) {
+          qm = mapped.abbr;
+        } else if (KNOWN_QM_ABBR_RE.test(candMid)) {
+          qm = candMid.toUpperCase();
+        }
+      }
+      if (!nomeCompleto && candName.length >= 5) {
+        nomeCompleto = candName.toUpperCase();
+      }
+      if (postoGrad && qm && nomeCompleto) break;
+    }
+  }
+
+  // 4. Fallback QM scan across whole text if still missing (e.g. "Arma de Infantaria", "1º Sgt de Infantaria")
+  if (!qm) {
+    for (const item of QM_FULL_TO_ABBR) {
+      if (
+        new RegExp(
+          `(?:${RANK_PATTERN_STR}\\s+${item.re.source}|Arma\\s+${item.re.source}|QM[S]?\\s+${item.re.source})`,
+          'i'
+        ).test(fullText)
+      ) {
+        qm = item.abbr;
+        break;
+      }
+    }
+  }
+
+  // 5. Fallback from filename (e.g. "REF-1º-Sgt-Robson-Santos.txt")
+  if (!nomeCompleto && fileName) {
+    const cleanFile = fileName
+      .replace(/\.[^.]+$/, '')
+      .replace(/[_-]+/g, ' ')
+      .replace(/\b(?:ref|referencia|elogiosa|elogio|\(\d+\))\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const fnRank = cleanFile.match(new RegExp(`(${RANK_PATTERN_STR})\\s+(.+)`, 'i'));
+    if (fnRank) {
+      if (!postoGrad) postoGrad = normalizeRankToken(fnRank[1]);
+      nomeCompleto = fnRank[2].trim().toUpperCase();
+    }
+  }
+
+  // 6. Detect explicit closing date line (e.g. "Rio de Janeiro, 12 de novembro de 2026.")
+  const dateRe =
+    /^([A-Za-zÀ-ÿ\s]+?),\s*(\d{1,2})[º°]?\s+de\s+(janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(\d{4})\.?$/i;
+
+  const monthIdxMap: Record<string, string> = {
+    janeiro: '01',
+    fevereiro: '02',
+    marco: '03',
+    março: '03',
+    abril: '04',
+    maio: '05',
+    junho: '06',
+    julho: '07',
+    agosto: '08',
+    setembro: '09',
+    outubro: '10',
+    novembro: '11',
+    dezembro: '12',
+  };
+
+  // Filter out metadata/header/footer lines to keep clean body paragraphs
+  const paragraphs: string[] = [];
+  for (const line of rawLines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const upper = trimmed.toUpperCase();
+
+    if (
+      upper === 'REFERÊNCIA ELOGIOSA' ||
+      upper === 'REFERENCIA ELOGIOSA' ||
+      upper === 'REFERÊNCIA' ||
+      upper === 'ELOGIOSA' ||
+      upper === 'REGIMENTO SAMPAIO' ||
+      upper === 'SAMPAIO!' ||
+      /^LEÕES DE GUERRA!?\s*AÇO!?$/i.test(trimmed) ||
+      /^1[º°]\s*BATALH[ÃA]O\s+DE\s+INFANTARIA\s+MECANIZADO/i.test(trimmed) ||
+      /^"OS PUNHOS DE A[ÇC]O/i.test(trimmed) ||
+      /^ELOGIO\s+DE\s+/i.test(trimmed) ||
+      /^(?:QM|QMS|QAS|NOME|MILITAR|HOMENAGEADO|POSTO|GRADUA[ÇC][ÃA]O)\s*[:\-–]/i.test(trimmed)
+    ) {
+      continue;
+    }
+
+    // Exact match to detected honoree line alone on cover
+    if (
+      nomeCompleto &&
+      upper.includes(nomeCompleto) &&
+      trimmed.length <= nomeCompleto.length + 24 &&
+      !/[.!?;]/.test(trimmed)
+    ) {
+      continue;
+    }
+
+    if (/^Le[õo]es de Guerra.*SAMPAIO!?$/i.test(trimmed)) {
+      closingMotto = trimmed;
+      continue;
+    }
+
+    const dm = trimmed.match(dateRe);
+    if (dm) {
+      dateCity = dm[1].trim();
+      const dayPad = String(Number(dm[2])).padStart(2, '0');
+      const monthPad = monthIdxMap[dm[3].toLowerCase()] || '01';
+      dateIso = `${dm[4]}-${monthPad}-${dayPad}`;
+      continue;
+    }
+
+    if (/^[A-ZÀ-Ÿ\s]{6,}\s*[–—-]\s*(?:TC|CEL|MAJ|CAP|GEN)\b/.test(trimmed)) {
+      signerName = trimmed;
+      continue;
+    }
+
+    if (/^Comandante\s+d[eo]\b/i.test(trimmed) && trimmed.length <= 120) {
+      signerRole = trimmed;
+      continue;
+    }
+
+    paragraphs.push(trimmed);
+  }
+
+  return {
+    postoGrad,
+    qm,
+    nomeCompleto,
+    elogioCategory: inferElogioCategoryFromRank(postoGrad),
+    paragraphs,
+    closingMotto,
+    signerName,
+    signerRole,
+    dateCity,
+    dateIso,
+  };
+}
+
+/**
+ * Legacy helper kept for compatibility — wraps universal raw extractor + local parser.
+ */
+export async function importReferenciaFileText(file: File): Promise<{
+  paragraphsHtml: string;
+  detectedHonoree?: string;
+  detectedHeading?: string;
+}> {
+  const rawText = await extractRawTextFromAnyFile(file);
+  const parsed = parseReferenciaTextLocally(rawText, file.name);
+  const honoreeLine = buildFormattedHonoreeLine(
+    parsed.postoGrad,
+    parsed.qm,
+    parsed.nomeCompleto
+  );
+  const headingLine = honoreeLine
+    ? buildFormattedElogioHeading(
+        parsed.postoGrad,
+        parsed.qm,
+        parsed.nomeCompleto,
+        parsed.elogioCategory
+      )
+    : undefined;
+  const paragraphsHtml =
+    parsed.paragraphs.length > 0
+      ? parsed.paragraphs.map((p) => `<p>${escapeHtmlText(p)}</p>`).join('')
+      : '<p><br></p>';
+
+  return {
+    paragraphsHtml,
+    detectedHonoree: honoreeLine || undefined,
+    detectedHeading: headingLine,
+  };
+}
+

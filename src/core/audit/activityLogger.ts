@@ -18,6 +18,7 @@ export type ActivityModule =
   | 'prismas'
   | 'crachas'
   | 'alteracao'
+  | 'referencia'
   | 'documentos'
   | 'cartoes'
   | 'relatorio'
@@ -59,6 +60,7 @@ export const ACTIVITY_MODULE_LABELS: Record<ActivityModule, string> = {
   prismas: 'Prismas',
   crachas: 'Crachás',
   alteracao: 'Alterações',
+  referencia: 'Ref. Elogiosa',
   documentos: 'Documentos',
   cartoes: 'Cartões',
   relatorio: 'Relatório',

@@ -24,6 +24,26 @@ function getBiExtractionModule() {
   return biExtractionModulePromise;
 }
 
+let referenciaSpellcheckPromise:
+  | Promise<typeof import('./server/referenciaSpellcheckService.ts')>
+  | null = null;
+function getReferenciaSpellcheckModule() {
+  if (!referenciaSpellcheckPromise) {
+    referenciaSpellcheckPromise = import('./server/referenciaSpellcheckService.ts');
+  }
+  return referenciaSpellcheckPromise;
+}
+
+let referenciaParsePromise:
+  | Promise<typeof import('./server/referenciaParseService.ts')>
+  | null = null;
+function getReferenciaParseModule() {
+  if (!referenciaParsePromise) {
+    referenciaParsePromise = import('./server/referenciaParseService.ts');
+  }
+  return referenciaParsePromise;
+}
+
 function resolveServerPort(): number {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -183,7 +203,7 @@ const CONTENT_SECURITY_POLICY = [
   "img-src 'self' blob: data: https://*.googleusercontent.com https://www.gstatic.com",
   "worker-src 'self' blob: https://cdn.jsdelivr.net",
   "connect-src 'self' blob: data: https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://accounts.google.com https://www.gstatic.com https://fonts.googleapis.com https://fonts.gstatic.com https://cdn.jsdelivr.net",
-  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
+  "frame-src 'self' blob: https://*.firebaseapp.com https://accounts.google.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -337,6 +357,59 @@ async function startServer() {
         const message =
           err instanceof Error ? err.message : 'Erro inesperado ao processar o Boletim Interno.';
         console.error('[BI Extract Error]', message);
+        res.status(502).json({ error: message });
+      }
+    }
+  );
+
+  app.post(
+    '/api/referencia/spellcheck',
+    verifyFirebaseAuthMiddleware,
+    biExtractRateLimitMiddleware,
+    async (req, res) => {
+      setNoStoreHeaders(res);
+      try {
+        const { validateSpellcheckRequestBody, reviewReferenciaSpellcheck } =
+          await getReferenciaSpellcheckModule();
+        const validation = validateSpellcheckRequestBody(req.body);
+        if (!validation.ok) {
+          res.status(validation.status).json({ error: validation.error });
+          return;
+        }
+        const result = await reviewReferenciaSpellcheck(validation.paragraphs);
+        res.json(result);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Erro ao revisar o texto da Referência Elogiosa.';
+        console.error('[Referencia Spellcheck Error]', message);
+        res.status(502).json({ error: message });
+      }
+    }
+  );
+
+  app.post(
+    '/api/referencia/parse-file',
+    verifyFirebaseAuthMiddleware,
+    biExtractRateLimitMiddleware,
+    async (req, res) => {
+      setNoStoreHeaders(res);
+      try {
+        const { validateParseReferenciaBody, parseReferenciaFromRawText } =
+          await getReferenciaParseModule();
+        const validation = validateParseReferenciaBody(req.body);
+        if (!validation.ok) {
+          res.status(validation.status).json({ error: validation.error });
+          return;
+        }
+        const result = await parseReferenciaFromRawText(
+          validation.rawText,
+          validation.fileName
+        );
+        res.json(result);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Erro ao extrair o texto da Referência Elogiosa.';
+        console.error('[Referencia Parse Error]', message);
         res.status(502).json({ error: message });
       }
     }

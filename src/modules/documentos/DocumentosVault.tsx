@@ -48,6 +48,12 @@ import {
 } from '../../shared/TabletRibbonPrimitives';
 import { SiscomAlert, SiscomSpinner } from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
+import {
+  FileDropOverlay,
+  extractDroppedFiles,
+  markDropEventHandled,
+  useWindowFileDrop,
+} from '../../shared/useWindowFileDrop';
 
 const STORAGE_KEY = 'siscom_documentos_vault_v1';
 
@@ -476,10 +482,22 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
     }
   };
 
+  const { isDraggingFiles } = useWindowFileDrop({
+    enabled: !isImporting,
+    onDropFiles: (files) => {
+      if (files.length > 0) void handleImportFiles(files);
+    },
+  });
+
   // ==================== FOLDER VIEW ====================
   if (!activeDoc) {
     return (
       <div className="flex-1 min-h-0 w-full lg:overflow-y-auto lg:overscroll-contain">
+      <FileDropOverlay
+        visible={isDraggingFiles}
+        title="Solte os arquivos para importar"
+        subtitle="PDF, Word, Excel, CSV ou texto serão adicionados em Arquivos"
+      />
       <motion.main
         key="docs-folder"
         variants={fadeSlideVariants}
@@ -491,17 +509,20 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
         <div
           onDragOver={(e) => {
             e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
             if (!isDraggingFile) setIsDraggingFile(true);
           }}
           onDragLeave={() => setIsDraggingFile(false)}
           onDrop={(e) => {
             e.preventDefault();
+            e.stopPropagation();
+            markDropEventHandled(e.nativeEvent);
             setIsDraggingFile(false);
-            const files = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
+            const files = extractDroppedFiles(e.dataTransfer);
             if (files.length > 0) void handleImportFiles(files);
           }}
           className={`metal-surface rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 transition-colors duration-200 ${
-            isDraggingFile ? 'border-[#C8A461]/70 bg-[#1B2A22]/70' : ''
+            isDraggingFile || isDraggingFiles ? 'border-[#C8A461]/70 bg-[#1B2A22]/70' : ''
           }`}
         >
           <div className="flex items-center gap-3.5">
@@ -1587,6 +1608,11 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
             </div>
         </LandscapeA4FitStage>
       </WorkspaceSplitLayout>
+      <FileDropOverlay
+        visible={isDraggingFiles}
+        title="Solte os arquivos para importar"
+        subtitle="PDF, Word, Excel, CSV ou texto serão adicionados em Arquivos"
+      />
     </>
   );
 };
