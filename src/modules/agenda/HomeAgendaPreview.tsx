@@ -8,7 +8,7 @@ import {
   type AgendaEvent,
   formatTimeShort,
   getEffectiveComsocScope,
-  parseEventDate,
+  resolveEventEffectiveRange,
 } from './agendaTypes';
 
 interface HomeAgendaPreviewProps {
@@ -94,11 +94,14 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
 
     const activeComsoc: ParsedPreviewEvent[] = events
       .filter((ev) => ev.status !== 'cancelado' && getEffectiveComsocScope(ev) === 'comsoc')
-      .map((event) => ({
-        event,
-        start: parseEventDate(event.startAt, event.allDay, false),
-        end: parseEventDate(event.endAt, event.allDay, true),
-      }));
+      .map((event) => {
+        const range = resolveEventEffectiveRange(event, now);
+        return {
+          event,
+          start: range.start,
+          end: range.end,
+        };
+      });
 
     const todayEvents = activeComsoc
       .filter(({ start, end }) => start <= todayEnd && end >= todayStart)

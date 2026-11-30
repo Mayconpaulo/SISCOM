@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { CARTAO_ASSET_RATIOS, CARTOES_ASSETS, type FittedBodyLine, type JustifiedWord } from '../shared/cartoesAssets';
 
-export type AniversarioAudience = 'batalhao' | 'eterno_comandante';
+export type AniversarioAudience = 'batalhao' | 'eterno_comandante' | 'comandantes_om';
 export type AniversarioInputMode = 'relacao' | 'individual';
 
 export const ANIV_W_PX = 1600;

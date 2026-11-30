@@ -419,17 +419,79 @@ export function getGoogleColorHex(colorId?: string): string | null {
   return found ? found.hex : null;
 }
 
+export function isYearlyRecurringRule(recurrenceRule?: string): boolean {
+  return Boolean(recurrenceRule && /FREQ=YEARLY/i.test(recurrenceRule));
+}
+
+function daysInCalendarMonth(year: number, monthIndex0: number): number {
+  return new Date(year, monthIndex0 + 1, 0).getDate();
+}
+
+/**
+ * Resolves the effective start/end range of an event relative to `now`.
+ * For non-recurring events returns the stored start/end dates.
+ * For `RRULE:FREQ=YEARLY` events whose stored date is in the past, projects the
+ * occurrence onto the current year (or next year if this year's occurrence already passed).
+ */
+export function resolveEventEffectiveRange(
+  event: Pick<AgendaEvent, 'startAt' | 'endAt' | 'allDay' | 'recurrenceRule'>,
+  now = new Date()
+): { start: Date; end: Date } {
+  const origStart = parseEventDate(event.startAt, event.allDay, false);
+  const origEnd = parseEventDate(event.endAt || event.startAt, event.allDay, true);
+
+  if (!isYearlyRecurringRule(event.recurrenceRule)) {
+    return { start: origStart, end: origEnd };
+  }
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  if (origEnd.getTime() >= startOfToday.getTime()) {
+    return { start: origStart, end: origEnd };
+  }
+
+  const durationMs = Math.max(0, origEnd.getTime() - origStart.getTime());
+  const origMonth = origStart.getMonth();
+  const origDay = origStart.getDate();
+
+  const buildForYear = (year: number) => {
+    const safeDay = Math.min(origDay, daysInCalendarMonth(year, origMonth));
+    const start = new Date(
+      year,
+      origMonth,
+      safeDay,
+      origStart.getHours(),
+      origStart.getMinutes(),
+      origStart.getSeconds(),
+      origStart.getMilliseconds()
+    );
+    const end = event.allDay
+      ? new Date(year, origMonth, safeDay, 23, 59, 59, 999)
+      : new Date(start.getTime() + durationMs);
+    return { start, end };
+  };
+
+  const thisYearRange = buildForYear(now.getFullYear());
+  if (thisYearRange.end.getTime() >= startOfToday.getTime()) {
+    return thisYearRange;
+  }
+  return buildForYear(now.getFullYear() + 1);
+}
+
 /**
  * Returns true if an event occurs today or in the future (ends at or after 00:00 of today).
- * Past events (that ended strictly before the start of today) return false.
+ * Yearly recurring events always remain active across years.
  */
 export function isTodayOrFutureEvent(
-  event: Pick<AgendaEvent, 'startAt' | 'endAt' | 'allDay'>,
+  event: Pick<AgendaEvent, 'startAt' | 'endAt' | 'allDay' | 'recurrenceRule'>,
   now = new Date()
 ): boolean {
+  if (isYearlyRecurringRule(event.recurrenceRule)) {
+    return true;
+  }
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
   const start = parseEventDate(event.startAt, event.allDay, false);
   const end = parseEventDate(event.endAt || event.startAt, event.allDay, true);
   return end.getTime() >= startOfToday.getTime() || start.getTime() >= startOfToday.getTime();
 }
+
 

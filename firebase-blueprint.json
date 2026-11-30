@@ -1382,6 +1382,143 @@
         "sectionScope",
         "createdAt"
       ]
+    },
+    "OmCommander": {
+      "title": "OmCommander",
+      "description": "Cadastro permanente de Comandante de Organização Militar (OM) com personalização individual de cartão de aniversário e vínculo automático com a Agenda.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador único do comandante de OM"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Nome completo do comandante"
+        },
+        "rank": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "description": "Posto ou graduação do comandante"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Arma, quadro ou serviço do comandante"
+        },
+        "birthDay": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 31,
+          "description": "Dia do nascimento/aniversário"
+        },
+        "birthMonth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "Mês do nascimento/aniversário (1 a 12)"
+        },
+        "birthYear": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2100,
+          "description": "Ano de nascimento opcional (0 quando não informado)"
+        },
+        "omName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Organização Militar (OM) que comanda"
+        },
+        "customCardConfigJson": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20000,
+          "description": "Configuração individual opcional de textos, fontes, cores, alinhamentos e posições do cartão"
+        },
+        "agendaEventId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]+$",
+          "description": "ID determinístico do evento anual de aniversário vinculado em agenda_events"
+        },
+        "agendaCardAttachmentId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]+$",
+          "description": "ID do anexo PNG do cartão vinculado em agenda_attachments"
+        },
+        "sectionScope": {
+          "type": "string",
+          "enum": ["comsoc"],
+          "description": "Escopo institucional da seção"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do usuário que cadastrou o comandante"
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de exibição do usuário criador"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do último usuário que atualizou o cadastro"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de exibição do último usuário que atualizou"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo de criação no servidor"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo da última atualização no servidor"
+        }
+      },
+      "required": [
+        "id",
+        "fullName",
+        "rank",
+        "branch",
+        "birthDay",
+        "birthMonth",
+        "birthYear",
+        "omName",
+        "customCardConfigJson",
+        "agendaEventId",
+        "agendaCardAttachmentId",
+        "sectionScope",
+        "createdByUid",
+        "createdByName",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1448,6 +1585,10 @@
     "/activity_logs/{logId}": {
       "schema": { "$ref": "#/entities/ActivityLog" },
       "description": "Histórico imutável de ações de todas as contas, visível apenas a administradores"
+    },
+    "/om_commanders/{commanderId}": {
+      "schema": { "$ref": "#/entities/OmCommander" },
+      "description": "Base permanente de Comandantes de OM integrada ao gerador de cartões de aniversário e à Agenda"
     }
   }
 }

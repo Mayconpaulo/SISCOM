@@ -44,6 +44,16 @@ function getReferenciaParseModule() {
   return referenciaParsePromise;
 }
 
+let commanderImportPromise:
+  | Promise<typeof import('./server/commanderImportService.ts')>
+  | null = null;
+function getCommanderImportModule() {
+  if (!commanderImportPromise) {
+    commanderImportPromise = import('./server/commanderImportService.ts');
+  }
+  return commanderImportPromise;
+}
+
 function resolveServerPort(): number {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -410,6 +420,33 @@ async function startServer() {
         const message =
           err instanceof Error ? err.message : 'Erro ao extrair o texto da Referência Elogiosa.';
         console.error('[Referencia Parse Error]', message);
+        res.status(502).json({ error: message });
+      }
+    }
+  );
+
+  app.post(
+    '/api/cartoes/extract-commanders',
+    verifyFirebaseAuthMiddleware,
+    biExtractRateLimitMiddleware,
+    async (req, res) => {
+      setNoStoreHeaders(res);
+      try {
+        const { validateExtractCommandersBody, extractCommandersWithGemini } =
+          await getCommanderImportModule();
+        const validation = validateExtractCommandersBody(req.body);
+        if (!validation.ok) {
+          res.status(validation.status).json({ error: validation.error });
+          return;
+        }
+        const result = await extractCommandersWithGemini(validation.payload);
+        res.json(result);
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Erro ao extrair a relação de comandantes de OM.';
+        console.error('[Commanders Extract Error]', message);
         res.status(502).json({ error: message });
       }
     }

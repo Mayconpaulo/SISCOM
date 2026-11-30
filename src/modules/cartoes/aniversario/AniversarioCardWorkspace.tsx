@@ -54,6 +54,7 @@ import {
 import { stepSlideVariants } from '../../../shared/motion';
 import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
+import { ComandantesOmWorkspace } from './ComandantesOmWorkspace';
 
 const ANIV_STORAGE_KEY = 'siscom_aniversario_state_v1';
 
@@ -123,7 +124,12 @@ function loadInitialAnivState(): StoredAnivState {
     const isAutoIndiv =
       typeof p.individual?.prefixAuto === 'boolean' ? p.individual.prefixAuto : true;
     return {
-      audience: p.audience === 'eterno_comandante' ? 'eterno_comandante' : 'batalhao',
+      audience:
+        p.audience === 'eterno_comandante'
+          ? 'eterno_comandante'
+          : p.audience === 'comandantes_om'
+            ? 'comandantes_om'
+            : 'batalhao',
       inputMode: p.inputMode === 'individual' ? 'individual' : 'relacao',
       customBodyText: typeof p.customBodyText === 'string' ? p.customBodyText : null,
       relationPrefix:
@@ -476,7 +482,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
   };
 
   useEffect(() => {
-    if (externalDownloadSignal > 0) {
+    if (externalDownloadSignal > 0 && audience !== 'comandantes_om') {
       void handleDownloadCurrentPng();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -883,7 +889,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
   })();
 
   const { isDraggingFiles } = useWindowFileDrop({
-    enabled: !parseProgress,
+    enabled: !parseProgress && audience !== 'comandantes_om',
     onDropFiles: (files) => {
       const pdfFile =
         files.find(
@@ -895,6 +901,17 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
       void handleUploadPdf(pdfFile);
     },
   });
+
+  if (audience === 'comandantes_om') {
+    return (
+      <ComandantesOmWorkspace
+        onSwitchToBoasVindas={onSwitchToBoasVindas}
+        onSwitchToPesames={onSwitchToPesames}
+        onChangeAudience={setAudience}
+        externalDownloadSignal={externalDownloadSignal}
+      />
+    );
+  }
 
   return (
     <>
@@ -946,6 +963,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
                 options={[
                   { value: 'batalhao', label: 'Militares' },
                   { value: 'eterno_comandante', label: 'Eterno Cmt' },
+                  { value: 'comandantes_om', label: 'Cmt OM' },
                 ]}
               />
 
@@ -1181,6 +1199,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
             options={[
               { value: 'batalhao', label: 'Militares' },
               { value: 'eterno_comandante', label: 'Eterno Cmt' },
+              { value: 'comandantes_om', label: 'Cmt OM' },
             ]}
           />
         </section>

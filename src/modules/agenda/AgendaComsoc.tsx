@@ -163,9 +163,23 @@ function buildWeekDays(anchor: Date): Date[] {
 function eventOverlapsDay(ev: AgendaEvent, day: Date): boolean {
   const dStart = startOfDay(day).getTime();
   const dEnd = endOfDay(day).getTime();
-  const evStart = parseEventDate(ev.startAt, ev.allDay, false).getTime();
-  const evEnd = parseEventDate(ev.endAt, ev.allDay, true).getTime();
-  return evStart <= dEnd && evEnd >= dStart;
+  const evStartDate = parseEventDate(ev.startAt, ev.allDay, false);
+  const evEndDate = parseEventDate(ev.endAt, ev.allDay, true);
+  if (evStartDate.getTime() <= dEnd && evEndDate.getTime() >= dStart) {
+    return true;
+  }
+
+  if (ev.recurrenceRule && /FREQ=YEARLY/i.test(ev.recurrenceRule)) {
+    const origMonth = evStartDate.getMonth();
+    const origDay = evStartDate.getDate();
+    if (day.getMonth() === origMonth) {
+      const maxDayInYear = new Date(day.getFullYear(), origMonth + 1, 0).getDate();
+      const targetDay = Math.min(origDay, maxDayInYear);
+      return day.getDate() === targetDay;
+    }
+  }
+
+  return false;
 }
 
 function formatMonthTitle(date: Date): string {
