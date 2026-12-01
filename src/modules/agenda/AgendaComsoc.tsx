@@ -59,7 +59,7 @@ import {
   ScopeBadge,
 } from './AgendaEventModal';
 import { AgendaAttachmentPreviewModal } from './AgendaAttachmentPreviewModal';
-import { isSiscomAttachmentUrl } from './agendaAttachments';
+import { hasSiscomOnlyAttachments, isSiscomAttachmentUrl } from './agendaAttachments';
 import { AgendaTriageDeck } from './AgendaTriageDeck';
 import {
   AgendaEventInput,
@@ -438,7 +438,12 @@ export function AgendaComsoc() {
   );
 
   const pendingPushEvents = useMemo(
-    () => events.filter((ev) => Boolean(ev.pendingGoogleSync)),
+    () =>
+      events.filter(
+        (ev) =>
+          Boolean(ev.pendingGoogleSync) ||
+          (Boolean(ev.googleEventId) && hasSiscomOnlyAttachments(ev.attachmentsJson))
+      ),
     [events]
   );
 
@@ -662,26 +667,34 @@ export function AgendaComsoc() {
         let pushed = 0;
         let failed = 0;
         try {
+          const attachmentIssues: string[] = [];
           for (const ev of pendingPushEvents) {
             try {
               const targetCal = ev.googleCalendarId || targetCalendarId;
               const targetSummary = ev.googleCalendarSummary || targetCalendarSummary;
               if (ev.googleEventId && ev.googleCalendarId) {
                 const res = await updateGoogleCalendarEvent(targetCal, ev.googleEventId, ev);
+                if (res.attachmentWarnings.length > 0) {
+                  attachmentIssues.push(...res.attachmentWarnings);
+                }
                 await updateAgendaEvent(
                   ev.id,
                   {
                     googleEventId: res.googleEventId,
                     googleHtmlLink: res.htmlLink,
                     meetLink: res.meetLink || ev.meetLink || '',
+                    attachmentsJson: res.attachmentsJson,
                     syncStatus: 'synced',
-                    pendingGoogleSync: false,
+                    pendingGoogleSync: res.attachmentWarnings.length > 0,
                     lastSyncedAt: new Date().toISOString(),
                   },
                   account
                 );
               } else {
                 const res = await createGoogleCalendarEvent(targetCal, ev);
+                if (res.attachmentWarnings.length > 0) {
+                  attachmentIssues.push(...res.attachmentWarnings);
+                }
                 await updateAgendaEvent(
                   ev.id,
                   {
@@ -690,8 +703,9 @@ export function AgendaComsoc() {
                     googleCalendarSummary: targetSummary,
                     googleHtmlLink: res.htmlLink,
                     meetLink: res.meetLink || ev.meetLink || '',
+                    attachmentsJson: res.attachmentsJson,
                     syncStatus: 'synced',
-                    pendingGoogleSync: false,
+                    pendingGoogleSync: res.attachmentWarnings.length > 0,
                     lastSyncedAt: new Date().toISOString(),
                   },
                   account
@@ -709,6 +723,11 @@ export function AgendaComsoc() {
               action: 'sync_push',
               summary: `Fila sincronizada com Google Calendar ("${targetCalendarSummary}"): ${pushed} enviada(s)${failed > 0 ? `, ${failed} com erro` : ''}.`,
             });
+          }
+          if (attachmentIssues.length > 0) {
+            setErrorMsg(
+              `Alguns anexos não puderam ser enviados ao Google Drive: ${attachmentIssues.join(' · ')}`
+            );
           }
           setNotice(
             failed > 0
@@ -941,8 +960,9 @@ export function AgendaComsoc() {
                 googleEventId: res.googleEventId,
                 googleHtmlLink: res.htmlLink,
                 meetLink: res.meetLink || mergedEvent.meetLink || '',
+                attachmentsJson: res.attachmentsJson,
                 syncStatus: 'synced',
-                pendingGoogleSync: false,
+                pendingGoogleSync: res.attachmentWarnings.length > 0,
                 lastSyncedAt: new Date().toISOString(),
               },
               account
@@ -953,7 +973,16 @@ export function AgendaComsoc() {
               eventId: editingEvent.id,
               summary: `Evento atualizado no Google Calendar ("${targetCalendarSummary}"): "${values.title.trim()}"`,
             });
-            setNotice(`Atividade salva e atualizada no Google Calendar ("${targetCalendarSummary}").`);
+            if (res.attachmentWarnings.length > 0) {
+              setErrorMsg(
+                `Evento atualizado no Google Calendar, mas houve falha ao enviar anexo(s) ao Google Drive: ${res.attachmentWarnings.join(' · ')}`
+              );
+            }
+            setNotice(
+              res.promotedAttachmentsCount > 0
+                ? `Atividade salva e atualizada no Google Calendar ("${targetCalendarSummary}") com ${res.promotedAttachmentsCount} anexo(s) enviado(s) ao Google Drive.`
+                : `Atividade salva e atualizada no Google Calendar ("${targetCalendarSummary}").`
+            );
           } else if (syncGoogleNow && targetCalendarId) {
             const res = await createGoogleCalendarEvent(targetCalendarId, mergedEvent);
             await updateAgendaEvent(
@@ -964,8 +993,9 @@ export function AgendaComsoc() {
                 googleCalendarSummary: targetCalendarSummary,
                 googleHtmlLink: res.htmlLink,
                 meetLink: res.meetLink || mergedEvent.meetLink || '',
+                attachmentsJson: res.attachmentsJson,
                 syncStatus: 'synced',
-                pendingGoogleSync: false,
+                pendingGoogleSync: res.attachmentWarnings.length > 0,
                 lastSyncedAt: new Date().toISOString(),
               },
               account
@@ -976,7 +1006,16 @@ export function AgendaComsoc() {
               eventId: editingEvent.id,
               summary: `Atividade enviada ao Google Calendar ("${targetCalendarSummary}"): "${values.title.trim()}"`,
             });
-            setNotice(`Atividade salva e enviada para "${targetCalendarSummary}".`);
+            if (res.attachmentWarnings.length > 0) {
+              setErrorMsg(
+                `Atividade enviada ao Google Calendar, mas houve falha ao enviar anexo(s) ao Google Drive: ${res.attachmentWarnings.join(' · ')}`
+              );
+            }
+            setNotice(
+              res.promotedAttachmentsCount > 0
+                ? `Atividade salva e enviada para "${targetCalendarSummary}" com ${res.promotedAttachmentsCount} anexo(s) no Google Drive.`
+                : `Atividade salva e enviada para "${targetCalendarSummary}".`
+            );
           } else if (shouldQueueForGoogle) {
             setNotice(
               'Alterações salvas no SISCOM e colocadas na fila para envio ao Google Calendar na próxima sincronização.'
@@ -1043,8 +1082,9 @@ export function AgendaComsoc() {
                 googleCalendarSummary: linkedCalendarSummary,
                 googleHtmlLink: remote.htmlLink,
                 meetLink: remote.meetLink || created.meetLink || '',
+                attachmentsJson: remote.attachmentsJson,
                 syncStatus: 'synced',
-                pendingGoogleSync: false,
+                pendingGoogleSync: remote.attachmentWarnings.length > 0,
                 lastSyncedAt: new Date().toISOString(),
               },
               account
@@ -1055,8 +1095,15 @@ export function AgendaComsoc() {
               eventId: created.id,
               summary: `Nova atividade enviada ao Google Calendar ("${linkedCalendarSummary}"): "${created.title}"`,
             });
+            if (remote.attachmentWarnings.length > 0) {
+              setErrorMsg(
+                `Atividade sincronizada no Google Calendar, mas houve falha ao enviar anexo(s) ao Google Drive: ${remote.attachmentWarnings.join(' · ')}`
+              );
+            }
             setNotice(
-              `Atividade cadastrada e sincronizada diretamente com "${linkedCalendarSummary}".`
+              remote.promotedAttachmentsCount > 0
+                ? `Atividade cadastrada e sincronizada com "${linkedCalendarSummary}" com ${remote.promotedAttachmentsCount} anexo(s) no Google Drive.`
+                : `Atividade cadastrada e sincronizada diretamente com "${linkedCalendarSummary}".`
             );
           } catch (googleErr) {
             await updateAgendaEvent(
@@ -1144,8 +1191,9 @@ export function AgendaComsoc() {
                 googleEventId: res.googleEventId,
                 googleHtmlLink: res.htmlLink,
                 meetLink: res.meetLink || ev.meetLink || '',
+                attachmentsJson: res.attachmentsJson,
                 syncStatus: 'synced',
-                pendingGoogleSync: false,
+                pendingGoogleSync: res.attachmentWarnings.length > 0,
                 lastSyncedAt: new Date().toISOString(),
               },
               account
@@ -1156,7 +1204,16 @@ export function AgendaComsoc() {
               eventId: ev.id,
               summary: `Atualização sincronizada no Google Calendar ("${targetCalendarSummary}"): "${ev.title}"`,
             });
-            setNotice(`"${ev.title}" atualizado no Google Calendar ("${targetCalendarSummary}").`);
+            if (res.attachmentWarnings.length > 0) {
+              setErrorMsg(
+                `Evento atualizado, mas houve falha ao enviar anexo(s) ao Google Drive: ${res.attachmentWarnings.join(' · ')}`
+              );
+            }
+            setNotice(
+              res.promotedAttachmentsCount > 0
+                ? `"${ev.title}" atualizado no Google Calendar com ${res.promotedAttachmentsCount} anexo(s) enviado(s) ao Google Drive.`
+                : `"${ev.title}" atualizado no Google Calendar ("${targetCalendarSummary}").`
+            );
           } else {
             const res = await createGoogleCalendarEvent(targetCalendarId, ev);
             await updateAgendaEvent(
@@ -1167,8 +1224,9 @@ export function AgendaComsoc() {
                 googleCalendarSummary: targetCalendarSummary,
                 googleHtmlLink: res.htmlLink,
                 meetLink: res.meetLink || ev.meetLink || '',
+                attachmentsJson: res.attachmentsJson,
                 syncStatus: 'synced',
-                pendingGoogleSync: false,
+                pendingGoogleSync: res.attachmentWarnings.length > 0,
                 lastSyncedAt: new Date().toISOString(),
               },
               account
@@ -1179,7 +1237,16 @@ export function AgendaComsoc() {
               eventId: ev.id,
               summary: `Atividade sincronizada no Google Calendar ("${targetCalendarSummary}"): "${ev.title}"`,
             });
-            setNotice(`"${ev.title}" sincronizado no calendário "${targetCalendarSummary}".`);
+            if (res.attachmentWarnings.length > 0) {
+              setErrorMsg(
+                `Evento sincronizado, mas houve falha ao enviar anexo(s) ao Google Drive: ${res.attachmentWarnings.join(' · ')}`
+              );
+            }
+            setNotice(
+              res.promotedAttachmentsCount > 0
+                ? `"${ev.title}" sincronizado no calendário "${targetCalendarSummary}" com ${res.promotedAttachmentsCount} anexo(s) no Google Drive.`
+                : `"${ev.title}" sincronizado no calendário "${targetCalendarSummary}".`
+            );
           }
           setPendingConfirm(null);
         } catch (err) {

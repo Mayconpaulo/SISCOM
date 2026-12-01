@@ -21,6 +21,7 @@ export interface LoadedSiscomAttachment {
   mimeType: string;
   sizeBytes: number;
   blobUrl: string;
+  blob?: Blob;
 }
 
 interface AttachmentMetaDoc {
@@ -53,6 +54,18 @@ export function extractSiscomAttachmentId(url?: string): string | null {
   const raw = url.slice(SISCOM_ATTACHMENT_SCHEME.length).trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(raw)) return null;
   return raw;
+}
+
+export function hasSiscomOnlyAttachments(attachmentsJson?: string): boolean {
+  if (!attachmentsJson || !attachmentsJson.includes(SISCOM_ATTACHMENT_SCHEME)) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(attachmentsJson) as Array<{ fileUrl?: string }>;
+    return Array.isArray(parsed) && parsed.some((att) => isSiscomAttachmentUrl(att?.fileUrl));
+  } catch {
+    return false;
+  }
 }
 
 export function formatAttachmentBytes(bytes: number): string {
@@ -268,6 +281,7 @@ export async function uploadAgendaAttachmentToFirestore(
     mimeType,
     sizeBytes: blob.size,
     blobUrl,
+    blob,
   });
 
   return {
@@ -319,10 +333,23 @@ export async function loadSiscomAttachmentBlob(
     mimeType,
     sizeBytes: meta.sizeBytes || bytes.byteLength,
     blobUrl,
+    blob,
   };
 
   attachmentBlobCache.set(attachmentId, loaded);
   return loaded;
+}
+
+export async function loadSiscomAttachmentFile(attachmentId: string): Promise<File> {
+  const loaded = await loadSiscomAttachmentBlob(attachmentId);
+  let blob = loaded.blob;
+  if (!blob) {
+    const resp = await fetch(loaded.blobUrl);
+    blob = await resp.blob();
+  }
+  return new File([blob], loaded.fileName || 'anexo', {
+    type: loaded.mimeType || blob.type || 'application/octet-stream',
+  });
 }
 
 export async function deleteSiscomAttachment(attachmentId: string): Promise<void> {

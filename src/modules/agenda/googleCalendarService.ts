@@ -24,6 +24,11 @@ import {
   parseAttendeesJson,
   parseRemindersJson,
 } from './agendaTypes';
+import {
+  extractSiscomAttachmentId,
+  isSiscomAttachmentUrl,
+  loadSiscomAttachmentFile,
+} from './agendaAttachments';
 
 import workspaceOAuthConfig from '../../../firebase-workspace-oauth-config.json';
 
@@ -82,6 +87,7 @@ export const GOOGLE_WORKSPACE_SCOPES = [
 
 const CALENDAR_API_BASE = 'https://www.googleapis.com/calendar/v3';
 const PEOPLE_API_BASE = 'https://people.googleapis.com/v1';
+const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
 
 export interface GoogleCalendarSession {
@@ -496,14 +502,59 @@ export async function fetchGoogleCalendarEvents(
     });
 }
 
-function buildGoogleEventPayload(event: AgendaEvent, requestNewMeet: boolean) {
+function isGoogleDriveAttachmentUrl(url?: string): boolean {
+  if (!url) return false;
+  return /^https:\/\/(drive|docs)\.google\.com\//i.test(url.trim());
+}
+
+export interface GoogleEventSyncResult {
+  googleEventId: string;
+  htmlLink: string;
+  meetLink: string;
+  attachmentsJson: string;
+  promotedAttachmentsCount: number;
+  attachmentWarnings: string[];
+}
+
+function buildGoogleEventPayload(
+  event: AgendaEvent,
+  requestNewMeet: boolean,
+  isUpdate: boolean
+) {
   const categoryLabel = AGENDA_CATEGORY_MAP[event.category]?.label || event.category;
   const localTimeZone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
 
+  const parsedAttachments = parseAttachmentsJson(event.attachmentsJson);
+  const driveAttachments = parsedAttachments
+    .filter((att) => isGoogleDriveAttachmentUrl(att.fileUrl))
+    .map((att) => ({
+      title: att.title || 'Anexo',
+      fileUrl: att.fileUrl,
+      mimeType: att.mimeType || undefined,
+    }));
+
+  // Google Calendar API's native `attachments` array only supports Google Drive URLs.
+  // Preserve any external web links cleanly inside the event description so they remain clickable.
+  const externalLinkAttachments = parsedAttachments.filter(
+    (att) => /^https?:\/\//i.test(att.fileUrl) && !isGoogleDriveAttachmentUrl(att.fileUrl)
+  );
+
   const descriptionParts: string[] = [];
   if (event.description.trim()) {
     descriptionParts.push(event.description.trim());
+  }
+  if (externalLinkAttachments.length > 0) {
+    const missingLinks = externalLinkAttachments.filter(
+      (att) => !event.description.includes(att.fileUrl)
+    );
+    if (missingLinks.length > 0) {
+      descriptionParts.push(
+        `Anexos (links):\n${missingLinks
+          .map((att) => `• ${att.title || 'Link'}: ${att.fileUrl}`)
+          .join('\n')}`
+      );
+    }
   }
   if (!event.description.includes('Origem: SISCOM')) {
     descriptionParts.push(`—\nCategoria COMSOC: ${categoryLabel}`);
@@ -527,14 +578,6 @@ function buildGoogleEventPayload(event: AgendaEvent, requestNewMeet: boolean) {
     optional: att.optional || undefined,
   }));
 
-  const attachments = parseAttachmentsJson(event.attachmentsJson)
-    .filter((att) => /^https?:\/\//i.test(att.fileUrl))
-    .map((att) => ({
-      title: att.title,
-      fileUrl: att.fileUrl,
-      mimeType: att.mimeType || undefined,
-    }));
-
   const remindersList = parseRemindersJson(event.remindersJson, event.reminderMinutes);
 
   const payload: Record<string, unknown> = {
@@ -551,7 +594,9 @@ function buildGoogleEventPayload(event: AgendaEvent, requestNewMeet: boolean) {
     guestsCanModify: Boolean(event.guestsCanModify),
     guestsCanInviteOthers: event.guestsCanInviteOthers !== false,
     guestsCanSeeOtherGuests: event.guestsCanSeeOtherGuests !== false,
-    attachments: attachments.length > 0 ? attachments : undefined,
+    // Always pass attachments array on updates (even empty) so removals sync cleanly; on create, pass when non-empty.
+    attachments:
+      driveAttachments.length > 0 ? driveAttachments : isUpdate ? [] : undefined,
     reminders:
       remindersList.length > 0
         ? {
@@ -580,16 +625,95 @@ function buildGoogleEventPayload(event: AgendaEvent, requestNewMeet: boolean) {
   return payload;
 }
 
+/**
+ * Ensures every SISCOM-stored attachment (`siscom-attachment://...`) on an event
+ * is uploaded to Google Drive and shared with calendar viewers before the event is
+ * created or updated in Google Calendar, so attachments appear natively inside Google Calendar.
+ */
+async function prepareEventAttachmentsForGoogle(
+  calendarId: string,
+  event: AgendaEvent
+): Promise<{
+  preparedEvent: AgendaEvent;
+  attachmentsJson: string;
+  promotedCount: number;
+  warnings: string[];
+}> {
+  const existingAttachments = parseAttachmentsJson(event.attachmentsJson);
+  if (existingAttachments.length === 0) {
+    return {
+      preparedEvent: event,
+      attachmentsJson: event.attachmentsJson || '[]',
+      promotedCount: 0,
+      warnings: [],
+    };
+  }
+
+  const attendeeEmails = parseAttendeesJson(event.attendeesJson).map((a) => a.email);
+  const resolvedAttachments: GoogleEventAttachment[] = [];
+  let promotedCount = 0;
+  const warnings: string[] = [];
+
+  for (const att of existingAttachments) {
+    if (isSiscomAttachmentUrl(att.fileUrl)) {
+      const siscomId = extractSiscomAttachmentId(att.fileUrl);
+      if (!siscomId) {
+        resolvedAttachments.push(att);
+        continue;
+      }
+      try {
+        const file = await loadSiscomAttachmentFile(siscomId);
+        const driveAtt = await uploadFileToGoogleDriveForEvent(file, {
+          calendarId,
+          attendeeEmails,
+        });
+        resolvedAttachments.push({
+          ...driveAtt,
+          title: att.title || driveAtt.title,
+        });
+        promotedCount += 1;
+      } catch (err) {
+        resolvedAttachments.push(att);
+        const reason = err instanceof Error ? err.message : 'erro desconhecido';
+        warnings.push(`"${att.title || 'Anexo'}": ${reason}`);
+      }
+    } else {
+      // Ensure existing Drive files created by SISCOM are readable by calendar viewers
+      if (att.fileId && isGoogleDriveAttachmentUrl(att.fileUrl)) {
+        void ensureDriveFileSharedForViewers(att.fileId, {
+          calendarId,
+          attendeeEmails,
+        });
+      }
+      resolvedAttachments.push(att);
+    }
+  }
+
+  const nextAttachmentsJson = JSON.stringify(resolvedAttachments).slice(0, 12000);
+  return {
+    preparedEvent: {
+      ...event,
+      attachmentsJson: nextAttachmentsJson,
+    },
+    attachmentsJson: nextAttachmentsJson,
+    promotedCount,
+    warnings,
+  };
+}
+
 export async function createGoogleCalendarEvent(
   calendarId: string,
   event: AgendaEvent
-): Promise<{ googleEventId: string; htmlLink: string; meetLink: string }> {
-  const wantMeet = Boolean(event.createMeet && !event.meetLink);
-  const payload = buildGoogleEventPayload(event, wantMeet);
+): Promise<GoogleEventSyncResult> {
+  const { preparedEvent, attachmentsJson, promotedCount, warnings } =
+    await prepareEventAttachmentsForGoogle(calendarId, event);
+
+  const wantMeet = Boolean(preparedEvent.createMeet && !preparedEvent.meetLink);
+  const payload = buildGoogleEventPayload(preparedEvent, wantMeet, false);
   const params = new URLSearchParams({
     supportsAttachments: 'true',
     conferenceDataVersion: wantMeet ? '1' : '0',
-    sendUpdates: event.sendUpdates === 'all' ? 'all' : 'none',
+    sendUpdates: preparedEvent.sendUpdates === 'all' ? 'all' : 'none',
   });
 
   const created = await googleApiFetch<RawGoogleEventItem>(
@@ -608,6 +732,9 @@ export async function createGoogleCalendarEvent(
     googleEventId: created.id,
     htmlLink: created.htmlLink || '',
     meetLink: extractMeetLink(created),
+    attachmentsJson,
+    promotedAttachmentsCount: promotedCount,
+    attachmentWarnings: warnings,
   };
 }
 
@@ -615,13 +742,16 @@ export async function updateGoogleCalendarEvent(
   calendarId: string,
   googleEventId: string,
   event: AgendaEvent
-): Promise<{ googleEventId: string; htmlLink: string; meetLink: string }> {
-  const wantMeet = Boolean(event.createMeet && !event.meetLink);
-  const payload = buildGoogleEventPayload(event, wantMeet);
+): Promise<GoogleEventSyncResult> {
+  const { preparedEvent, attachmentsJson, promotedCount, warnings } =
+    await prepareEventAttachmentsForGoogle(calendarId, event);
+
+  const wantMeet = Boolean(preparedEvent.createMeet && !preparedEvent.meetLink);
+  const payload = buildGoogleEventPayload(preparedEvent, wantMeet, true);
   const params = new URLSearchParams({
     supportsAttachments: 'true',
     conferenceDataVersion: wantMeet ? '1' : '0',
-    sendUpdates: event.sendUpdates === 'all' ? 'all' : 'none',
+    sendUpdates: preparedEvent.sendUpdates === 'all' ? 'all' : 'none',
   });
 
   const updated = await googleApiFetch<RawGoogleEventItem>(
@@ -636,6 +766,9 @@ export async function updateGoogleCalendarEvent(
     googleEventId: updated.id || googleEventId,
     htmlLink: updated.htmlLink || event.googleHtmlLink || '',
     meetLink: extractMeetLink(updated) || event.meetLink || '',
+    attachmentsJson,
+    promotedAttachmentsCount: promotedCount,
+    attachmentWarnings: warnings,
   };
 }
 
@@ -736,22 +869,126 @@ interface RawDriveFileResponse {
   iconLink?: string;
 }
 
+export interface DriveAttachmentShareOptions {
+  calendarId?: string;
+  attendeeEmails?: string[];
+}
+
+function inferUploadMimeType(file: File): string {
+  if (file.type && file.type.trim()) return file.type.trim();
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.doc')) return 'application/msword';
+  if (lower.endsWith('.docx')) {
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  }
+  if (lower.endsWith('.xls')) return 'application/vnd.ms-excel';
+  if (lower.endsWith('.xlsx')) {
+    return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  }
+  if (lower.endsWith('.ppt') || lower.endsWith('.pptx')) {
+    return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  }
+  if (lower.endsWith('.txt')) return 'text/plain';
+  return 'application/octet-stream';
+}
+
+/**
+ * Grants reader access on a SISCOM-uploaded Google Drive file so anyone viewing
+ * the institutional Google Calendar (such as the Commander) can open the attachment
+ * directly without hitting a "Request Access" screen.
+ */
+async function ensureDriveFileSharedForViewers(
+  fileId: string,
+  options?: DriveAttachmentShareOptions
+): Promise<void> {
+  if (!cachedAccessToken || !fileId) return;
+  const token = cachedAccessToken;
+
+  try {
+    const anyoneRes = await fetch(
+      `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}/permissions`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          role: 'reader',
+          type: 'anyone',
+        }),
+      }
+    );
+    if (anyoneRes.ok) {
+      return;
+    }
+  } catch {
+    // Fall back to explicit user shares below
+  }
+
+  // Fallback for restricted Workspace domains that disallow `type: 'anyone'`
+  const emails = new Set<string>();
+  if (options?.calendarId && options.calendarId.includes('@')) {
+    emails.add(options.calendarId.trim().toLowerCase());
+  }
+  (options?.attendeeEmails || []).forEach((em) => {
+    const clean = em.trim().toLowerCase();
+    if (clean && clean.includes('@')) emails.add(clean);
+  });
+
+  for (const email of emails) {
+    try {
+      await fetch(
+        `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=false`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            role: 'reader',
+            type: 'user',
+            emailAddress: email,
+          }),
+        }
+      );
+    } catch {
+      // Best-effort share per recipient
+    }
+  }
+}
+
 export async function uploadFileToGoogleDriveForEvent(
-  file: File
+  file: File,
+  shareOptions?: DriveAttachmentShareOptions
 ): Promise<GoogleEventAttachment> {
   const token = requireAccessToken();
+  const mimeType = inferUploadMimeType(file);
 
   const metadata = {
-    name: file.name,
-    mimeType: file.type || 'application/octet-stream',
+    name: file.name || 'anexo',
+    mimeType,
   };
 
-  const formData = new FormData();
-  formData.append(
-    'metadata',
-    new Blob([JSON.stringify(metadata)], { type: 'application/json' })
-  );
-  formData.append('file', file);
+  // Google Drive API v3 `uploadType=multipart` REQUIRES `multipart/related` (NOT `multipart/form-data`)
+  const boundary = `siscom_drive_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const metaHeader =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: ${mimeType}\r\n\r\n`;
+  const closingBoundary = `\r\n--${boundary}--`;
+
+  const bodyBlob = new Blob([metaHeader, file, closingBoundary], {
+    type: `multipart/related; boundary=${boundary}`,
+  });
 
   const response = await fetch(
     `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=id,name,mimeType,webViewLink,iconLink`,
@@ -759,8 +996,9 @@ export async function uploadFileToGoogleDriveForEvent(
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
       },
-      body: formData,
+      body: bodyBlob,
     }
   );
 
@@ -768,6 +1006,21 @@ export async function uploadFileToGoogleDriveForEvent(
     cachedAccessToken = null;
     notifyListeners();
     throw new Error('Sessão Google expirada. Reconecte antes de enviar anexos.');
+  }
+
+  if (response.status === 403) {
+    let detail = '';
+    try {
+      const errJson = (await response.json()) as { error?: { message?: string } };
+      detail = errJson?.error?.message || '';
+    } catch {
+      // Ignore
+    }
+    throw new Error(
+      detail
+        ? `Permissão do Google Drive necessária (${detail}). Desconecte e clique em "Sincronizar com Google" novamente para autorizar o Google Drive.`
+        : 'Permissão do Google Drive não autorizada nesta sessão. Desconecte e clique em "Sincronizar com Google" novamente.'
+    );
   }
 
   if (!response.ok) {
@@ -782,15 +1035,21 @@ export async function uploadFileToGoogleDriveForEvent(
   }
 
   const uploaded = (await response.json()) as RawDriveFileResponse;
-  if (!uploaded.id || !uploaded.webViewLink) {
-    throw new Error('O Google Drive não retornou o link do arquivo enviado.');
+  if (!uploaded.id) {
+    throw new Error('O Google Drive não retornou o identificador do arquivo enviado.');
   }
+
+  const fileUrl =
+    uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
+
+  // Make the file readable by everyone who has access to the Google Calendar event (e.g. Commander)
+  await ensureDriveFileSharedForViewers(uploaded.id, shareOptions);
 
   return {
     fileId: uploaded.id,
     title: uploaded.name || file.name,
-    fileUrl: uploaded.webViewLink,
-    mimeType: uploaded.mimeType || file.type || 'application/octet-stream',
+    fileUrl,
+    mimeType: uploaded.mimeType || mimeType,
     iconLink: uploaded.iconLink,
   };
 }

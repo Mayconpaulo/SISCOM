@@ -265,6 +265,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
   // Attachments upload & manual link state
   const [uploadingDrive, setUploadingDrive] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [dragOverAttachment, setDragOverAttachment] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<GoogleEventAttachment | null>(null);
   const [manualLinkTitle, setManualLinkTitle] = useState('');
@@ -279,6 +280,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
       setValidationError(null);
       setGuestQuery('');
       setUploadError(null);
+      setUploadNotice(null);
       setDragOverAttachment(false);
       setPreviewAttachment(null);
       setManualLinkTitle('');
@@ -343,6 +345,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
   const processSelectedAttachmentFiles = async (fileList: File[]) => {
     if (!fileList || fileList.length === 0) return;
     setUploadError(null);
+    setUploadNotice(null);
     setUploadingDrive(true);
     try {
       const resolvedActor = actor?.uid
@@ -355,14 +358,22 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
           : null;
 
       const uploaded: GoogleEventAttachment[] = [];
+      let driveFallbackReason: string | null = null;
+      const attendeeEmails = form.attendees.map((a) => a.email);
+
       for (const file of fileList) {
         let att: GoogleEventAttachment | null = null;
 
         if (googleConnected) {
           try {
-            att = await uploadFileToGoogleDriveForEvent(file);
+            att = await uploadFileToGoogleDriveForEvent(file, {
+              calendarId: linkedCalendarLabel.includes('@') ? linkedCalendarLabel : undefined,
+              attendeeEmails,
+            });
           } catch (driveErr) {
-            // Fall back to direct SISCOM Cloud storage if Drive upload fails and actor is signed in
+            driveFallbackReason =
+              driveErr instanceof Error ? driveErr.message : 'erro no Google Drive';
+            // Fall back to direct SISCOM Cloud storage so the user never loses the file
             if (resolvedActor) {
               att = await uploadAgendaAttachmentToFirestore(file, resolvedActor);
               if (att.fileId) sessionUploadedIdsRef.current.add(att.fileId);
@@ -382,6 +393,17 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
           uploaded.push(att);
         }
       }
+
+      if (driveFallbackReason) {
+        setUploadNotice(
+          `Anexo salvo no SISCOM, mas não foi possível enviar agora ao Google Drive (${driveFallbackReason}). Ele será enviado ao Google Calendar assim que a permissão do Drive estiver ativa na sincronização.`
+        );
+      } else if (!googleConnected && uploaded.length > 0) {
+        setUploadNotice(
+          'Anexo salvo no SISCOM. Ao sincronizar com o Google, ele será enviado automaticamente ao Google Drive e anexado ao evento na Agenda Google.'
+        );
+      }
+
       setForm((p) => ({
         ...p,
         attachments: [...p.attachments, ...uploaded],
@@ -1163,6 +1185,12 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
                       </SiscomAlert>
                     )}
 
+                    {uploadNotice && (
+                      <SiscomAlert tone="warning" onDismiss={() => setUploadNotice(null)}>
+                        {uploadNotice}
+                      </SiscomAlert>
+                    )}
+
                     {/* Manual Drive/Document Link */}
                     <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.4fr_auto] gap-2">
                       <input
@@ -1196,6 +1224,9 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
                         {form.attachments.map((att, idx) => {
                           const isImg = att.mimeType?.startsWith('image/');
                           const isSiscomFile = isSiscomAttachmentUrl(att.fileUrl);
+                          const isDriveFile = /^https:\/\/(drive|docs)\.google\.com\//i.test(
+                            att.fileUrl || ''
+                          );
                           return (
                             <div
                               key={`${att.fileUrl}-${idx}`}
@@ -1212,7 +1243,12 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
                                   ) : (
                                     <FileText className="w-4 h-4 text-[#83B499] shrink-0" />
                                   )}
-                                  <span className="truncate">{att.title}</span>
+                                  <div className="min-w-0">
+                                    <div className="truncate">{att.title}</div>
+                                    <div className="text-[10px] text-[#E5C17B]/85 truncate">
+                                      SISCOM · irá p/ Google ao sincronizar
+                                    </div>
+                                  </div>
                                 </button>
                               ) : (
                                 <a
@@ -1226,7 +1262,14 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
                                   ) : (
                                     <FileText className="w-4 h-4 text-[#83B499] shrink-0" />
                                   )}
-                                  <span className="truncate">{att.title}</span>
+                                  <div className="min-w-0">
+                                    <div className="truncate">{att.title}</div>
+                                    <div className="text-[10px] text-[#83B499] truncate">
+                                      {isDriveFile
+                                        ? 'Google Drive · visível na Agenda Google'
+                                        : 'Link externo · na descrição do Google'}
+                                    </div>
+                                  </div>
                                 </a>
                               )}
                               <button
