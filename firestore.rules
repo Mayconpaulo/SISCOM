@@ -206,6 +206,7 @@ service cloud.firestore {
           'permAlteracao',
           'permReferencia',
           'permRoteiros',
+          'permConversao',
           'permDocumentos',
           'permCartoes',
           'permRelatorio',
@@ -233,6 +234,7 @@ service cloud.firestore {
         && data.permAlteracao is bool
         && (!('permReferencia' in data) || data.permReferencia is bool)
         && (!('permRoteiros' in data) || data.permRoteiros is bool)
+        && (!('permConversao' in data) || data.permConversao is bool)
         && data.permDocumentos is bool
         && data.permCartoes is bool
         && (!('permRelatorio' in data) || data.permRelatorio is bool)
@@ -1049,6 +1051,7 @@ service cloud.firestore {
           'alteracao',
           'referencia',
           'roteiros',
+          'conversao',
           'documentos',
           'cartoes',
           'relatorio',
@@ -1201,6 +1204,7 @@ service cloud.firestore {
               'permAlteracao',
               'permReferencia',
               'permRoteiros',
+              'permConversao',
               'permDocumentos',
               'permCartoes',
               'permRelatorio',
@@ -1222,6 +1226,7 @@ service cloud.firestore {
               'permAlteracao',
               'permReferencia',
               'permRoteiros',
+              'permConversao',
               'permDocumentos',
               'permCartoes',
               'permRelatorio',

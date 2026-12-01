@@ -9,6 +9,7 @@ import {
   ArquivoInstitucional,
 } from './arquivo/ArquivoInstitucional';
 import { CartoesGenerator } from './cartoes/CartoesGenerator';
+import { ConversaoDocumentos } from './conversao/ConversaoDocumentos';
 import { CrachaGenerator } from './crachas/CrachaGenerator';
 import { DocumentosVault } from './documentos/DocumentosVault';
 import { PrismaGenerator } from './prismas/PrismaGenerator';
@@ -365,6 +366,61 @@ function RoteirosSymbol({ className = 'w-14 h-14' }: { className?: string }) {
   );
 }
 
+function ConversaoSymbol({ className = 'w-14 h-14' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <rect
+        x="10"
+        y="12"
+        width="22"
+        height="28"
+        rx="3.5"
+        fill="currentColor"
+        fillOpacity="0.12"
+        stroke="currentColor"
+        strokeWidth="2.1"
+      />
+      <path
+        d="M15 21H27M15 27H25M15 33H22"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <rect
+        x="32"
+        y="24"
+        width="22"
+        height="28"
+        rx="3.5"
+        fill="currentColor"
+        fillOpacity="0.1"
+        stroke="currentColor"
+        strokeWidth="2.1"
+      />
+      <path
+        d="M37 33H49M37 39H47M37 45H44"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <path
+        d="M36 14H46M46 14L42.5 10.5M46 14L42.5 17.5"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M28 50H18M18 50L21.5 46.5M18 50L21.5 53.5"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export interface FeatureModuleDefinition {
   id: ModuleKey;
   title: string;
@@ -444,6 +500,30 @@ export const FEATURE_MODULES: readonly FeatureModuleDefinition[] = [
     ],
     renderIcon: (className) => <RoteirosSymbol className={className} />,
     Component: RoteirosGenerator,
+  },
+  {
+    id: 'conversao',
+    title: 'Conversão',
+    description: 'Converta e edite qualquer arquivo',
+    keywords: [
+      'conversao',
+      'converter',
+      'conversor',
+      'pdf',
+      'word',
+      'docx',
+      'libreoffice',
+      'odt',
+      'excel',
+      'xlsx',
+      'csv',
+      'imagem',
+      'png',
+      'jpg',
+      'arquivo',
+    ],
+    renderIcon: (className) => <ConversaoSymbol className={className} />,
+    Component: ConversaoDocumentos,
   },
   {
     id: 'documentos',

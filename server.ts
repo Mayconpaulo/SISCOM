@@ -55,6 +55,16 @@ function getCommanderImportModule() {
   return commanderImportPromise;
 }
 
+let conversaoAiPromise:
+  | Promise<typeof import('./server/conversaoAiService.ts')>
+  | null = null;
+function getConversaoAiModule() {
+  if (!conversaoAiPromise) {
+    conversaoAiPromise = import('./server/conversaoAiService.ts');
+  }
+  return conversaoAiPromise;
+}
+
 function resolveServerPort(): number {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -451,6 +461,33 @@ async function startServer() {
             ? err.message
             : 'Erro ao extrair a relação de comandantes de OM.';
         console.error('[Commanders Extract Error]', message);
+        res.status(502).json({ error: message });
+      }
+    }
+  );
+
+  app.post(
+    '/api/conversao/reconstruct-page',
+    verifyFirebaseAuthMiddleware,
+    biExtractRateLimitMiddleware,
+    async (req, res) => {
+      setNoStoreHeaders(res);
+      try {
+        const { validateReconstructPageBody, reconstructDocumentPageWithGemini } =
+          await getConversaoAiModule();
+        const validation = validateReconstructPageBody(req.body);
+        if (!validation.ok) {
+          res.status(validation.status).json({ error: validation.error });
+          return;
+        }
+        const result = await reconstructDocumentPageWithGemini(validation.payload);
+        res.json(result);
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Erro ao reconstruir o texto editável da página.';
+        console.error('[Conversao Reconstruct Error]', message);
         res.status(502).json({ error: message });
       }
     }

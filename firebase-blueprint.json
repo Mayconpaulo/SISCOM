@@ -93,6 +93,10 @@
           "type": "boolean",
           "description": "Acesso ao módulo Roteiros de Solenidades"
         },
+        "permConversao": {
+          "type": "boolean",
+          "description": "Acesso ao módulo Conversão de Documentos"
+        },
         "permDocumentos": {
           "type": "boolean",
           "description": "Acesso ao módulo Documentos"
@@ -1334,6 +1338,7 @@
             "alteracao",
             "referencia",
             "roteiros",
+            "conversao",
             "documentos",
             "cartoes",
             "relatorio",

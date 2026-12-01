@@ -20,6 +20,7 @@ export type ActivityModule =
   | 'alteracao'
   | 'referencia'
   | 'roteiros'
+  | 'conversao'
   | 'documentos'
   | 'cartoes'
   | 'relatorio'
@@ -63,6 +64,7 @@ export const ACTIVITY_MODULE_LABELS: Record<ActivityModule, string> = {
   alteracao: 'Alterações',
   referencia: 'Ref. Elogiosa',
   roteiros: 'Roteiros',
+  conversao: 'Conversão',
   documentos: 'Documentos',
   cartoes: 'Cartões',
   relatorio: 'Relatório',
