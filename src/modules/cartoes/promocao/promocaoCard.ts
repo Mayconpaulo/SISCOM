@@ -1,3 +1,5 @@
+import JSZip from 'jszip';
+import { inferPortugueseRecipientPrefix } from '../../../shared/portugueseGender';
 import {
   A4_H_MM,
   A4_W_MM,
@@ -5,7 +7,6 @@ import {
   computeCartaoLayout,
   getMaxCardsPerPage,
 } from '../boasVindas/boasVindasPdf';
-import { formatAniversarianteRecipientLine } from '../aniversario/aniversariantesParser';
 import {
   CARTAO_ASSET_RATIOS,
   CARTOES_ASSETS,
@@ -40,59 +41,294 @@ const MONTHS_PT_CAPITALIZED = [
 
 export function formatTodayPromocaoDate(): string {
   const now = new Date();
-  return `Quartel na Vila Militar, RJ, ${now.getDate()} de ${
+  const day = now.getDate();
+  const dayStr = day === 1 ? '1º' : String(day);
+  return `Quartel na Vila Militar, RJ, ${dayStr} de ${
     MONTHS_PT_CAPITALIZED[now.getMonth()]
   } de ${now.getFullYear()}`;
 }
 
 export type PromocaoPrefixMode = 'AUTO' | 'AO' | 'À';
 
-export interface PromocaoConfig {
-  cardWidthMm: number;
-  cardHeightMm: number;
-  countPerPage: number;
+export interface PromocaoRecipientCard {
+  id: string;
   prefix: PromocaoPrefixMode;
   postoGraduacao: string;
   armaQuadro: string;
-  nome: string;
-  bodyText: string;
+  nomeCompleto: string;
+  nomeGuerra: string;
   dateText: string;
+}
+
+export interface PromocaoBatchConfig {
+  cardWidthMm: number;
+  cardHeightMm: number;
+  cardsPerPage: number;
+  bodyText: string;
   includeSignature: boolean;
   commanderName: string;
   commanderTitle: string;
+  cards: PromocaoRecipientCard[];
 }
 
-export const DEFAULT_PROMOCAO_CONFIG: PromocaoConfig = {
+export interface RecipientTextSegment {
+  text: string;
+  bold: boolean;
+}
+
+export interface PromocaoRecipientRenderInfo {
+  fullText: string;
+  segments: RecipientTextSegment[];
+  warNameMatched: boolean;
+}
+
+let cardIdCounter = 0;
+export function createPromocaoCardId(): string {
+  cardIdCounter += 1;
+  return `promo_${Date.now().toString(36)}_${cardIdCounter.toString(36)}_${Math.random()
+    .toString(36)
+    .slice(2, 6)}`;
+}
+
+export function createDefaultPromocaoCard(overrides?: Partial<PromocaoRecipientCard>): PromocaoRecipientCard {
+  return {
+    id: createPromocaoCardId(),
+    prefix: 'AUTO',
+    postoGraduacao: 'Cap',
+    armaQuadro: 'Inf',
+    nomeCompleto: 'Antônio Igor Ferreira da Silva',
+    nomeGuerra: 'Igor',
+    dateText: formatTodayPromocaoDate(),
+    ...overrides,
+  };
+}
+
+export const DEFAULT_PROMOCAO_BATCH_CONFIG: PromocaoBatchConfig = {
   cardWidthMm: 134,
   cardHeightMm: 95,
-  countPerPage: 4,
-  prefix: 'AUTO',
-  postoGraduacao: 'Cap',
-  armaQuadro: 'Inf',
-  nome: 'Antônio Igor Ferreira da Silva',
+  cardsPerPage: 4,
   bodyText: DEFAULT_PROMOCAO_BODY,
-  dateText: formatTodayPromocaoDate(),
   includeSignature: true,
   commanderName: PROMOCAO_DEFAULT_COMMANDER_NAME,
   commanderTitle: PROMOCAO_DEFAULT_COMMANDER_TITLE,
+  cards: [createDefaultPromocaoCard({ id: 'promo_initial_1' })],
 };
 
-export function buildPromocaoRecipientLine(config: PromocaoConfig): string {
-  const nome = config.nome.trim();
-  const posto = config.postoGraduacao.trim();
-  const arma = config.armaQuadro.trim();
-  if (!nome && !posto && !arma) return 'AO MILITAR';
-  return formatAniversarianteRecipientLine(posto, arma, nome, config.prefix);
+/**
+ * Strips Portuguese diacritics character-by-character so normalized string indices
+ * always match the exact character positions of the original uppercase string.
+ */
+function stripAccents1to1(upperText: string): string {
+  let out = '';
+  for (let i = 0; i < upperText.length; i++) {
+    const ch = upperText[i];
+    const base = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    out += base.length > 0 ? base[0] : ch;
+  }
+  return out;
+}
+
+interface WordSpan {
+  start: number;
+  end: number;
+  norm: string;
+}
+
+function getWordSpans(normText: string): WordSpan[] {
+  const spans: WordSpan[] = [];
+  const regex = /[A-Z0-9]+/g;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(normText)) !== null) {
+    spans.push({ start: m.index, end: m.index + m[0].length, norm: m[0] });
+  }
+  return spans;
 }
 
 /**
- * Exact proportional metrics matching the Aniversário card layout
- * (outer blue border #4A94FA directly touching inner red border #FC2902,
- *  Regimento Sampaio watermark, top-left 1º BI MEC patch, top-right FEB patch,
- *  wide-tracked serif recipient line, justified italic body, centered serif date,
- *  optional Commander digital signature, bold commander name + title),
- * scaled cleanly to any cardWidthMm × cardHeightMm.
+ * Builds the recipient line split into normal & bold segments so the military person's
+ * Nome de Guerra appears in bold inside their full name (e.g. "AO CB LUCAS **FERREIRA** DA SILVA"
+ * or non-contiguous "**JOÃO** CARLOS **SILVA**" or substring "U**BIRA**TAN").
  */
+export function buildPromocaoRecipientSegments(
+  card: PromocaoRecipientCard
+): PromocaoRecipientRenderInfo {
+  const posto = card.postoGraduacao.replace(/\s+/g, ' ').trim().toUpperCase();
+  const arma = card.armaQuadro.replace(/\s+/g, ' ').trim().toUpperCase();
+  const nomeCompleto = card.nomeCompleto.replace(/\s+/g, ' ').trim().toUpperCase();
+  const nomeGuerra = card.nomeGuerra.replace(/\s+/g, ' ').trim().toUpperCase();
+
+  const resolvedPrefix =
+    card.prefix === 'AUTO'
+      ? inferPortugueseRecipientPrefix(nomeCompleto || nomeGuerra) === 'A'
+        ? 'À'
+        : 'AO'
+      : card.prefix;
+
+  const headParts = [resolvedPrefix, posto, arma].filter(Boolean);
+  const headStr = headParts.join(' ');
+
+  if (!nomeCompleto && !nomeGuerra) {
+    const fallback = headStr ? `${headStr} MILITAR` : 'AO MILITAR';
+    return {
+      fullText: fallback,
+      segments: [{ text: fallback, bold: false }],
+      warNameMatched: false,
+    };
+  }
+
+  // If only Nome de Guerra is filled (no full name yet), display it bold
+  if (!nomeCompleto && nomeGuerra) {
+    const segments: RecipientTextSegment[] = [];
+    if (headStr) segments.push({ text: `${headStr} `, bold: false });
+    segments.push({ text: nomeGuerra, bold: true });
+    return {
+      fullText: segments.map((s) => s.text).join(''),
+      segments,
+      warNameMatched: true,
+    };
+  }
+
+  // Full name exists, no war name -> all regular weight
+  if (!nomeGuerra) {
+    const fullText = headStr ? `${headStr} ${nomeCompleto}` : nomeCompleto;
+    return {
+      fullText,
+      segments: [{ text: fullText, bold: false }],
+      warNameMatched: false,
+    };
+  }
+
+  const normFull = stripAccents1to1(nomeCompleto);
+  const normWar = stripAccents1to1(nomeGuerra);
+  const boldMask = new Array<boolean>(nomeCompleto.length).fill(false);
+  let matched = false;
+
+  // 1) Try whole-word / exact phrase match first
+  const escapedWar = normWar.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const wordBoundaryRegex = new RegExp(`(^|[^A-Z0-9])(${escapedWar})(?=$|[^A-Z0-9])`);
+  const exactWordMatch = wordBoundaryRegex.exec(normFull);
+  if (exactWordMatch) {
+    const start = exactWordMatch.index + exactWordMatch[1].length;
+    const end = start + exactWordMatch[2].length;
+    for (let i = start; i < end; i++) boldMask[i] = true;
+    matched = true;
+  }
+
+  // 2) Try matching individual tokens of multi-word Nome de Guerra (e.g. "JOÃO SILVA" or "F. SILVA")
+  if (!matched) {
+    const warTokens = normWar.split(/\s+/).filter(Boolean);
+    const fullWords = getWordSpans(normFull);
+    if (warTokens.length > 1 && fullWords.length > 0) {
+      const matchedSpans: Array<[number, number]> = [];
+      let searchFrom = 0;
+
+      for (const rawTok of warTokens) {
+        const cleanTok = rawTok.replace(/[^A-Z0-9]/g, '');
+        if (!cleanTok) continue;
+        const isInitial = rawTok.endsWith('.') && cleanTok.length === 1;
+
+        let foundIdx = -1;
+        // Exact word match first
+        for (let wi = searchFrom; wi < fullWords.length; wi++) {
+          if (isInitial ? fullWords[wi].norm.startsWith(cleanTok) : fullWords[wi].norm === cleanTok) {
+            foundIdx = wi;
+            break;
+          }
+        }
+        // Fallback: search anywhere in words (in case order differs)
+        if (foundIdx === -1) {
+          for (let wi = 0; wi < fullWords.length; wi++) {
+            if (isInitial ? fullWords[wi].norm.startsWith(cleanTok) : fullWords[wi].norm === cleanTok) {
+              foundIdx = wi;
+              break;
+            }
+          }
+        }
+        // Fallback: substring inside a word (e.g. "FER" in "FERREIRA")
+        if (foundIdx !== -1) {
+          const sp = fullWords[foundIdx];
+          if (isInitial) {
+            matchedSpans.push([sp.start, sp.start + 1]);
+          } else {
+            matchedSpans.push([sp.start, sp.end]);
+          }
+          searchFrom = Math.max(searchFrom, foundIdx + 1);
+        } else if (cleanTok.length >= 2) {
+          const subIdx = normFull.indexOf(cleanTok);
+          if (subIdx >= 0) {
+            matchedSpans.push([subIdx, subIdx + cleanTok.length]);
+          }
+        }
+      }
+
+      if (matchedSpans.length > 0) {
+        for (const [s, e] of matchedSpans) {
+          for (let i = s; i < e; i++) boldMask[i] = true;
+        }
+        matched = true;
+      }
+    }
+  }
+
+  // 3) Single-token substring match inside full name (e.g. "BIRA" inside "UBIRATAN", "NANDO" inside "FERNANDO")
+  if (!matched) {
+    const cleanSingle = normWar.replace(/[^A-Z0-9]/g, '');
+    if (cleanSingle.length >= 2) {
+      const subIdx = normFull.indexOf(cleanSingle);
+      if (subIdx >= 0) {
+        for (let i = subIdx; i < subIdx + cleanSingle.length; i++) boldMask[i] = true;
+        matched = true;
+      }
+    }
+  }
+
+  const segments: RecipientTextSegment[] = [];
+  if (headStr) {
+    segments.push({ text: `${headStr} `, bold: false });
+  }
+
+  let runStart = 0;
+  let runBold = boldMask[0] ?? false;
+  for (let i = 1; i <= nomeCompleto.length; i++) {
+    const nextBold = i < nomeCompleto.length ? boldMask[i] : !runBold;
+    if (i === nomeCompleto.length || nextBold !== runBold) {
+      const slice = nomeCompleto.slice(runStart, i);
+      if (slice) {
+        const prev = segments[segments.length - 1];
+        if (prev && prev.bold === runBold) {
+          prev.text += slice;
+        } else {
+          segments.push({ text: slice, bold: runBold });
+        }
+      }
+      runStart = i;
+      runBold = nextBold;
+    }
+  }
+
+  return {
+    fullText: segments.map((s) => s.text).join(''),
+    segments,
+    warNameMatched: matched,
+  };
+}
+
+export function chunkPromocaoPages(
+  cards: PromocaoRecipientCard[],
+  cardsPerPage: number,
+  cardWidthMm: number,
+  cardHeightMm: number
+): PromocaoRecipientCard[][] {
+  const maxPerPage = getMaxCardsPerPage(cardWidthMm, cardHeightMm).maxPerPage;
+  const effectivePerPage = Math.max(1, Math.min(maxPerPage, Math.floor(cardsPerPage) || 1));
+  if (cards.length === 0) return [];
+  const pages: PromocaoRecipientCard[][] = [];
+  for (let i = 0; i < cards.length; i += effectivePerPage) {
+    pages.push(cards.slice(i, i + effectivePerPage));
+  }
+  return pages;
+}
+
 export interface PromocaoCardMetrics {
   unit: number;
   blueBorder: number;
@@ -123,7 +359,6 @@ export interface PromocaoCardMetrics {
 }
 
 export function getPromocaoCardMetrics(cardW: number, cardH: number): PromocaoCardMetrics {
-  // Reference Aniversário canvas is 1600 × 1135 (aspect ~1.4097, virtually identical to 134 × 95 = 1.4105)
   const sx = cardW / 1600;
   const sy = cardH / 1135;
   const unit = Math.min(sx, sy);
@@ -329,43 +564,61 @@ function loadPromocaoAssets(): Promise<PromocaoLoadedAssets> {
   return cachedAssetsPromise;
 }
 
-function drawTrackedCenteredText(
+function drawTrackedCenteredSegments(
   ctx: CanvasRenderingContext2D,
-  text: string,
+  segments: RecipientTextSegment[],
   cx: number,
   y: number,
   maxW: number,
-  fontStr: (size: number) => string,
+  fontStr: (size: number, bold: boolean) => string,
   baseSize: number,
   baseTracking: number
 ) {
-  let size = baseSize;
-  let tracking = baseTracking;
-  const measureTotal = (s: string, tr: number) => {
+  const flatChars: { ch: string; bold: boolean }[] = [];
+  for (const seg of segments) {
+    for (let i = 0; i < seg.text.length; i++) {
+      flatChars.push({ ch: seg.text[i], bold: seg.bold });
+    }
+  }
+  if (flatChars.length === 0) return;
+
+  const measureTotal = (sz: number, tr: number): number => {
     let w = 0;
-    for (let i = 0; i < s.length; i++) {
-      w += ctx.measureText(s[i]).width;
-      if (i < s.length - 1) w += tr;
+    let lastBold: boolean | null = null;
+    for (let i = 0; i < flatChars.length; i++) {
+      const item = flatChars[i];
+      if (item.bold !== lastBold) {
+        ctx.font = fontStr(sz, item.bold);
+        lastBold = item.bold;
+      }
+      w += ctx.measureText(item.ch).width;
+      if (i < flatChars.length - 1) w += tr;
     }
     return w;
   };
 
-  ctx.font = fontStr(size);
-  let totalW = measureTotal(text, tracking);
+  let size = baseSize;
+  let tracking = baseTracking;
+  let totalW = measureTotal(size, tracking);
+
   if (totalW > maxW && totalW > 0) {
     const ratio = maxW / totalW;
-    size = Math.max(baseSize * 0.48, baseSize * ratio);
+    size = Math.max(baseSize * 0.46, baseSize * ratio);
     tracking = baseTracking * ratio;
-    ctx.font = fontStr(size);
-    totalW = measureTotal(text, tracking);
+    totalW = measureTotal(size, tracking);
   }
 
   let cursorX = cx - totalW / 2;
   ctx.textAlign = 'left';
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    ctx.fillText(ch, cursorX, y);
-    cursorX += ctx.measureText(ch).width + tracking;
+  let lastBold: boolean | null = null;
+  for (let i = 0; i < flatChars.length; i++) {
+    const item = flatChars[i];
+    if (item.bold !== lastBold) {
+      ctx.font = fontStr(size, item.bold);
+      lastBold = item.bold;
+    }
+    ctx.fillText(item.ch, cursorX, y);
+    cursorX += ctx.measureText(item.ch).width + tracking;
   }
 }
 
@@ -394,7 +647,8 @@ function drawSinglePromocaoCardOnCanvas(
   cardW: number,
   cardH: number,
   pxPerMm: number,
-  config: PromocaoConfig,
+  sharedConfig: Omit<PromocaoBatchConfig, 'cards'>,
+  card: PromocaoRecipientCard,
   assets: PromocaoLoadedAssets
 ) {
   const wPx = cardW * pxPerMm;
@@ -410,7 +664,7 @@ function drawSinglePromocaoCardOnCanvas(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, wPx, hPx);
 
-  // Outer blue border (#4A94FA) touching inner red border (#FC2902) directly (exact Aniversário look)
+  // Outer blue border (#4A94FA) directly touching inner red border (#FC2902)
   const bluePx = m.blueBorder * pxPerMm;
   const redPx = m.redBorder * pxPerMm;
 
@@ -455,23 +709,23 @@ function drawSinglePromocaoCardOnCanvas(
     m.rightPatch.h * pxPerMm
   );
 
-  // Recipient line (centered wide-tracked Times New Roman)
-  const recipientLine = buildPromocaoRecipientLine(config);
+  // Recipient line with bold Nome de Guerra
+  const { segments } = buildPromocaoRecipientSegments(card);
   ctx.fillStyle = '#111111';
   ctx.textBaseline = 'middle';
-  drawTrackedCenteredText(
+  drawTrackedCenteredSegments(
     ctx,
-    recipientLine,
+    segments,
     wPx / 2,
     m.recipientY * pxPerMm,
     m.recipientMaxW * pxPerMm,
-    (sz) => `400 ${sz}px "Times New Roman", Georgia, serif`,
+    (sz, bold) => `${bold ? 700 : 400} ${sz}px "Times New Roman", Georgia, serif`,
     m.recipientSize * pxPerMm,
     m.recipientTracking * pxPerMm
   );
 
   // Justified italic Open Sans body paragraph
-  const fitted = fitPromocaoBodyText(config.bodyText, m.bodyMaxW, m.bodyMaxH, m.unit);
+  const fitted = fitPromocaoBodyText(sharedConfig.bodyText, m.bodyMaxW, m.bodyMaxH, m.unit);
   ctx.fillStyle = '#111111';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
@@ -486,8 +740,8 @@ function drawSinglePromocaoCardOnCanvas(
     by += fitted.lineHeightMm * pxPerMm;
   }
 
-  // Centered serif Date line
-  const dateLine = config.dateText.trim();
+  // Per-card centered serif Date line
+  const dateLine = card.dateText.trim();
   if (dateLine) {
     ctx.fillStyle = '#111111';
     ctx.textBaseline = 'middle';
@@ -502,8 +756,8 @@ function drawSinglePromocaoCardOnCanvas(
     );
   }
 
-  // Optional Commander digital signature (controlled by user toggle!)
-  if (config.includeSignature) {
+  // Optional Commander digital signature
+  if (sharedConfig.includeSignature) {
     ctx.drawImage(
       assets.assinaturaCmt,
       m.sigBox.x * pxPerMm,
@@ -518,7 +772,7 @@ function drawSinglePromocaoCardOnCanvas(
   ctx.textBaseline = 'middle';
   drawFittedCenteredText(
     ctx,
-    config.commanderName.trim() || PROMOCAO_DEFAULT_COMMANDER_NAME,
+    sharedConfig.commanderName.trim() || PROMOCAO_DEFAULT_COMMANDER_NAME,
     wPx / 2,
     m.cmdNameY * pxPerMm,
     m.cmdMaxW * pxPerMm,
@@ -527,7 +781,7 @@ function drawSinglePromocaoCardOnCanvas(
   );
   drawFittedCenteredText(
     ctx,
-    config.commanderTitle.trim() || PROMOCAO_DEFAULT_COMMANDER_TITLE,
+    sharedConfig.commanderTitle.trim() || PROMOCAO_DEFAULT_COMMANDER_TITLE,
     wPx / 2,
     m.cmdTitleY * pxPerMm,
     m.cmdMaxW * pxPerMm,
@@ -539,7 +793,8 @@ function drawSinglePromocaoCardOnCanvas(
 }
 
 export async function renderPromocaoA4PageCanvas(
-  config: PromocaoConfig,
+  config: PromocaoBatchConfig,
+  pageCards: PromocaoRecipientCard[],
   dpi = 300
 ): Promise<HTMLCanvasElement> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -557,25 +812,27 @@ export async function renderPromocaoA4PageCanvas(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  const layout = computeCartaoLayout(config.cardWidthMm, config.cardHeightMm, config.countPerPage);
+  const safeCards = pageCards.length > 0 ? pageCards : [createDefaultPromocaoCard()];
+  const layout = computeCartaoLayout(config.cardWidthMm, config.cardHeightMm, safeCards.length);
   const assets = await loadPromocaoAssets();
 
   for (const unit of layout.placedCards) {
+    const card = safeCards[unit.index] || safeCards[0];
     ctx.save();
     const xPx = unit.xMm * pxPerMm;
     const yPx = unit.yMm * pxPerMm;
     if (unit.rotated90) {
       ctx.translate(xPx + unit.slotW * pxPerMm, yPx);
       ctx.rotate(Math.PI / 2);
-      drawSinglePromocaoCardOnCanvas(ctx, unit.cardW, unit.cardH, pxPerMm, config, assets);
+      drawSinglePromocaoCardOnCanvas(ctx, unit.cardW, unit.cardH, pxPerMm, config, card, assets);
     } else {
       ctx.translate(xPx, yPx);
-      drawSinglePromocaoCardOnCanvas(ctx, unit.cardW, unit.cardH, pxPerMm, config, assets);
+      drawSinglePromocaoCardOnCanvas(ctx, unit.cardW, unit.cardH, pxPerMm, config, card, assets);
     }
     ctx.restore();
   }
 
-  // External crop ticks & shared cut seams (identical to Boas-Vindas A4 sheet)
+  // External crop ticks & shared cut seams
   const tickLen = 2.6 * pxPerMm;
   const tickOffset = 0.6 * pxPerMm;
   const bx0 = layout.blockXMm * pxPerMm;
@@ -637,10 +894,29 @@ function base64ToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
-export async function generatePromocaoA4PdfBlob(config: PromocaoConfig): Promise<Blob> {
-  const canvas = await renderPromocaoA4PageCanvas(config, 300);
-  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.96);
-  const jpegBytes = base64ToBytes(jpegDataUrl.split(',')[1]);
+/**
+ * Generates a true multi-page A4 300 DPI PDF packing every unique promotion card
+ * cleanly across as many A4 pages as needed.
+ */
+export async function generatePromocaoMultiPagePdfBlob(
+  config: PromocaoBatchConfig,
+  onProgress?: (current: number, total: number) => void
+): Promise<Blob> {
+  const pages = chunkPromocaoPages(
+    config.cards.length > 0 ? config.cards : [createDefaultPromocaoCard()],
+    config.cardsPerPage,
+    config.cardWidthMm,
+    config.cardHeightMm
+  );
+
+  const pageImages: { width: number; height: number; jpegBytes: Uint8Array }[] = [];
+  for (let i = 0; i < pages.length; i++) {
+    onProgress?.(i + 1, pages.length);
+    const canvas = await renderPromocaoA4PageCanvas(config, pages[i], 300);
+    const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.96);
+    const jpegBytes = base64ToBytes(jpegDataUrl.split(',')[1]);
+    pageImages.push({ width: canvas.width, height: canvas.height, jpegBytes });
+  }
 
   const encoder = new TextEncoder();
   const chunks: Uint8Array[] = [];
@@ -658,24 +934,49 @@ export async function generatePromocaoA4PdfBlob(config: PromocaoConfig): Promise
   };
 
   pushStr('%PDF-1.4\n');
+
+  // Object 1: Catalog
   offsets.push(bytePos);
   pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
-  offsets.push(bytePos);
-  pushStr('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+
+  // Object 2: Pages tree (each page uses 3 objects: Page, Image XObject, Content stream)
+  const pageObjIds: number[] = [];
+  for (let i = 0; i < pageImages.length; i++) {
+    pageObjIds.push(3 + i * 3);
+  }
   offsets.push(bytePos);
   pushStr(
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.2756 841.8898] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n'
+    `2 0 obj\n<< /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageImages.length} >>\nendobj\n`
   );
-  offsets.push(bytePos);
-  pushStr(
-    `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
-  );
-  pushBytes(jpegBytes);
-  pushStr('\nendstream\nendobj\n');
 
   const contentStream = 'q\n595.2756 0 0 841.8898 0 0 cm\n/Im0 Do\nQ\n';
-  offsets.push(bytePos);
-  pushStr(`5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`);
+
+  for (let i = 0; i < pageImages.length; i++) {
+    const img = pageImages[i];
+    const pageObjId = 3 + i * 3;
+    const imgObjId = pageObjId + 1;
+    const contentObjId = pageObjId + 2;
+
+    // Page object
+    offsets.push(bytePos);
+    pushStr(
+      `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.2756 841.8898] /Resources << /XObject << /Im0 ${imgObjId} 0 R >> >> /Contents ${contentObjId} 0 R >>\nendobj\n`
+    );
+
+    // Image XObject
+    offsets.push(bytePos);
+    pushStr(
+      `${imgObjId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.jpegBytes.length} >>\nstream\n`
+    );
+    pushBytes(img.jpegBytes);
+    pushStr('\nendstream\nendobj\n');
+
+    // Content stream
+    offsets.push(bytePos);
+    pushStr(
+      `${contentObjId} 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`
+    );
+  }
 
   const xrefStart = bytePos;
   pushStr(`xref\n0 ${offsets.length}\n`);
@@ -688,8 +989,11 @@ export async function generatePromocaoA4PdfBlob(config: PromocaoConfig): Promise
   return new Blob(chunks as BlobPart[], { type: 'application/pdf' });
 }
 
-export async function generatePromocaoA4PngBlob(config: PromocaoConfig): Promise<Blob> {
-  const canvas = await renderPromocaoA4PageCanvas(config, 300);
+export async function generatePromocaoA4PngBlob(
+  config: PromocaoBatchConfig,
+  pageCards: PromocaoRecipientCard[]
+): Promise<Blob> {
+  const canvas = await renderPromocaoA4PageCanvas(config, pageCards, 300);
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
@@ -698,7 +1002,10 @@ export async function generatePromocaoA4PngBlob(config: PromocaoConfig): Promise
   });
 }
 
-export async function generatePromocaoSinglePngBlob(config: PromocaoConfig): Promise<Blob> {
+export async function generatePromocaoSinglePngBlob(
+  config: PromocaoBatchConfig,
+  card: PromocaoRecipientCard
+): Promise<Blob> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
   }
@@ -712,7 +1019,7 @@ export async function generatePromocaoSinglePngBlob(config: PromocaoConfig): Pro
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D indisponível.');
 
-  drawSinglePromocaoCardOnCanvas(ctx, cardW, cardH, pxPerMm, config, assets);
+  drawSinglePromocaoCardOnCanvas(ctx, cardW, cardH, pxPerMm, config, card, assets);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -720,4 +1027,41 @@ export async function generatePromocaoSinglePngBlob(config: PromocaoConfig): Pro
       else reject(new Error('Falha ao gerar PNG individual do cartão de promoção.'));
     }, 'image/png');
   });
+}
+
+function sanitizeFilenamePart(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}
+
+export async function generatePromocaoIndividualZipBlob(
+  config: PromocaoBatchConfig,
+  onProgress?: (current: number, total: number) => void
+): Promise<Blob> {
+  const zip = new JSZip();
+  const cards = config.cards;
+  const usedNames = new Set<string>();
+
+  for (let i = 0; i < cards.length; i++) {
+    onProgress?.(i + 1, cards.length);
+    const card = cards[i];
+    const blob = await generatePromocaoSinglePngBlob(config, card);
+    const { fullText } = buildPromocaoRecipientSegments(card);
+    const base = sanitizeFilenamePart(fullText) || `promocao-${i + 1}`;
+    let fileName = `${String(i + 1).padStart(2, '0')}-${base}.png`;
+    let suffix = 2;
+    while (usedNames.has(fileName)) {
+      fileName = `${String(i + 1).padStart(2, '0')}-${base}-${suffix}.png`;
+      suffix += 1;
+    }
+    usedNames.add(fileName);
+    zip.file(fileName, blob);
+  }
+
+  return zip.generateAsync({ type: 'blob' });
 }

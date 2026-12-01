@@ -55,14 +55,14 @@ function getCommanderImportModule() {
   return commanderImportPromise;
 }
 
-let conversaoAiPromise:
-  | Promise<typeof import('./server/conversaoAiService.ts')>
+let promocaoImportPromise:
+  | Promise<typeof import('./server/promocaoImportService.ts')>
   | null = null;
-function getConversaoAiModule() {
-  if (!conversaoAiPromise) {
-    conversaoAiPromise = import('./server/conversaoAiService.ts');
+function getPromocaoImportModule() {
+  if (!promocaoImportPromise) {
+    promocaoImportPromise = import('./server/promocaoImportService.ts');
   }
-  return conversaoAiPromise;
+  return promocaoImportPromise;
 }
 
 function resolveServerPort(): number {
@@ -467,27 +467,27 @@ async function startServer() {
   );
 
   app.post(
-    '/api/conversao/reconstruct-page',
+    '/api/cartoes/extract-promocoes',
     verifyFirebaseAuthMiddleware,
     biExtractRateLimitMiddleware,
     async (req, res) => {
       setNoStoreHeaders(res);
       try {
-        const { validateReconstructPageBody, reconstructDocumentPageWithGemini } =
-          await getConversaoAiModule();
-        const validation = validateReconstructPageBody(req.body);
+        const { validateExtractPromocoesBody, extractPromocoesWithGemini } =
+          await getPromocaoImportModule();
+        const validation = validateExtractPromocoesBody(req.body);
         if (!validation.ok) {
           res.status(validation.status).json({ error: validation.error });
           return;
         }
-        const result = await reconstructDocumentPageWithGemini(validation.payload);
+        const result = await extractPromocoesWithGemini(validation.payload);
         res.json(result);
       } catch (err) {
         const message =
           err instanceof Error
             ? err.message
-            : 'Erro ao reconstruir o texto editável da página.';
-        console.error('[Conversao Reconstruct Error]', message);
+            : 'Erro ao extrair a relação de militares promovidos.';
+        console.error('[Promocoes Extract Error]', message);
         res.status(502).json({ error: message });
       }
     }

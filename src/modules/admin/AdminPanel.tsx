@@ -60,7 +60,6 @@ const HISTORY_MODULES: ActivityModule[] = [
   'alteracao',
   'referencia',
   'roteiros',
-  'conversao',
   'documentos',
   'agenda',
   'arquivo',
@@ -93,7 +92,6 @@ const DEFAULT_NEW_USER_PERMS: ModulePermissions = {
   permAlteracao: false,
   permReferencia: true,
   permRoteiros: true,
-  permConversao: true,
   permDocumentos: false,
   permCartoes: false,
   permRelatorio: true,
@@ -706,7 +704,6 @@ export function AdminPanel() {
                               mod === 'arquivo' ||
                               mod === 'referencia' ||
                               mod === 'roteiros' ||
-                              mod === 'conversao' ||
                               u.role === 'admin'
                             : Boolean(u[field]);
                         return (
