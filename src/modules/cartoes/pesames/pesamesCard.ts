@@ -14,9 +14,24 @@ export const PESAMES_CIRCLE = {
   diam: 380,
 } as const;
 
+export const PESAMES_MESSAGE_MASK = {
+  y: 744,
+  height: 420,
+} as const;
+
+export const PESAMES_MESSAGE_BOX = {
+  centerY: 954,
+  maxWidth: 948,
+  maxHeight: 396,
+} as const;
+
+export const DEFAULT_PESAMES_MESSAGE =
+  'Receba nossos mais sinceros sentimentos pela sua perda. O 1° Batalhão de Infantaria Mecanizado (Escola) lamenta profundamente este momento difícil e se coloca à disposição para o que for necessário. Esperamos que encontre forças na união de seus familiares e amigos para atravessar este período de luto com serenidade. Conte com nosso apoio e respeito.';
+
 export interface PesamesCardData {
   prefix: PesamesPrefix;
   recipientName: string;
+  messageText: string;
   photoMode: PesamesPhotoMode;
   photoUrl: string | null;
   photoNaturalW: number;
@@ -162,6 +177,136 @@ export function fitPesamesRecipientText(recipientLine: string): FittedPesamesRec
   };
 }
 
+export interface FittedPesamesMessageLine {
+  text: string;
+  yPx: number;
+}
+
+export interface FittedPesamesMessage {
+  lines: FittedPesamesMessageLine[];
+  fontSizePx: number;
+  lineHeightPx: number;
+  shrunk: boolean;
+}
+
+const PESAMES_BASE_MESSAGE_FONT_PX = 40;
+
+/**
+ * Wraps and auto-fits the condolence message inside PESAMES_MESSAGE_BOX (between † and the crest).
+ * Preserves intentional line breaks and centers the block vertically.
+ */
+export function fitPesamesMessageText(rawMessage: string): FittedPesamesMessage {
+  const normalized = rawMessage.replace(/\r\n?/g, '\n');
+  if (!normalized.trim()) {
+    return {
+      lines: [],
+      fontSizePx: PESAMES_BASE_MESSAGE_FONT_PX,
+      lineHeightPx: PESAMES_BASE_MESSAGE_FONT_PX * 1.2,
+      shrunk: false,
+    };
+  }
+
+  const ctx = getMeasureCtx();
+  const paragraphs = normalized.split('\n');
+
+  const measureTextW = (text: string, fontSize: number): number => {
+    if (!ctx) return text.length * fontSize * 0.51;
+    ctx.font = `400 ${fontSize}px "Plus Jakarta Sans", "Manrope", Arial, sans-serif`;
+    return ctx.measureText(text).width;
+  };
+
+  const wrapForSize = (fontSize: number): { items: Array<{ text: string; isBlank: boolean }>; totalH: number; lineH: number } => {
+    const lineH = fontSize * 1.2;
+    const blankH = fontSize * 0.65;
+    const items: Array<{ text: string; isBlank: boolean }> = [];
+
+    for (const para of paragraphs) {
+      const trimmed = para.trim();
+      if (!trimmed) {
+        if (items.length > 0 && !items[items.length - 1].isBlank) {
+          items.push({ text: '', isBlank: true });
+        }
+        continue;
+      }
+
+      const words = trimmed.split(/\s+/);
+      let current = '';
+
+      for (const word of words) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (measureTextW(candidate, fontSize) <= PESAMES_MESSAGE_BOX.maxWidth) {
+          current = candidate;
+        } else {
+          if (current) {
+            items.push({ text: current, isBlank: false });
+          }
+          // Handle extraordinarily long single token by breaking characters
+          if (measureTextW(word, fontSize) > PESAMES_MESSAGE_BOX.maxWidth) {
+            let chunk = '';
+            for (const ch of word) {
+              if (measureTextW(chunk + ch, fontSize) <= PESAMES_MESSAGE_BOX.maxWidth) {
+                chunk += ch;
+              } else {
+                if (chunk) items.push({ text: chunk, isBlank: false });
+                chunk = ch;
+              }
+            }
+            current = chunk;
+          } else {
+            current = word;
+          }
+        }
+      }
+      if (current) {
+        items.push({ text: current, isBlank: false });
+      }
+    }
+
+    // Remove trailing blank lines
+    while (items.length > 0 && items[items.length - 1].isBlank) {
+      items.pop();
+    }
+
+    const totalH = items.reduce((acc, item) => acc + (item.isBlank ? blankH : lineH), 0);
+    return { items, totalH, lineH };
+  };
+
+  let chosenSize = 18;
+  let chosen = wrapForSize(18);
+
+  for (let size = PESAMES_BASE_MESSAGE_FONT_PX; size >= 18; size -= 1) {
+    const attempt = wrapForSize(size);
+    if (attempt.totalH <= PESAMES_MESSAGE_BOX.maxHeight) {
+      chosenSize = size;
+      chosen = attempt;
+      break;
+    }
+  }
+
+  const blankH = chosenSize * 0.65;
+  let cursorY = PESAMES_MESSAGE_BOX.centerY - chosen.totalH / 2;
+  const lines: FittedPesamesMessageLine[] = [];
+
+  for (const item of chosen.items) {
+    if (item.isBlank) {
+      cursorY += blankH;
+    } else {
+      lines.push({
+        text: item.text,
+        yPx: cursorY + chosen.lineH / 2,
+      });
+      cursorY += chosen.lineH;
+    }
+  }
+
+  return {
+    lines,
+    fontSizePx: chosenSize,
+    lineHeightPx: chosen.lineH,
+    shrunk: chosenSize < PESAMES_BASE_MESSAGE_FONT_PX,
+  };
+}
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -230,6 +375,10 @@ export async function renderPesamesCardCanvas(card: PesamesCardData): Promise<HT
   ctx.fillStyle = maskGrad;
   ctx.fillRect(0, 540, PESAMES_W_PX, 160);
 
+  // Clean pure black mask covering the baked-in condolence message band (between † and the crest)
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, PESAMES_MESSAGE_MASK.y, PESAMES_W_PX, PESAMES_MESSAGE_MASK.height);
+
   // Circular photo frame when "Com foto" is selected
   if (card.photoMode === 'com_foto' && photoImg) {
     ctx.save();
@@ -288,6 +437,18 @@ export async function renderPesamesCardCanvas(card: PesamesCardData): Promise<HT
           fitted.letterSpacingPx
         );
       });
+    }
+  }
+
+  // Editable condolence message body
+  const fittedMessage = fitPesamesMessageText(card.messageText);
+  if (fittedMessage.lines.length > 0) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `400 ${fittedMessage.fontSizePx}px "Plus Jakarta Sans", "Manrope", Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const line of fittedMessage.lines) {
+      ctx.fillText(line.text, PESAMES_W_PX / 2, line.yPx);
     }
   }
 

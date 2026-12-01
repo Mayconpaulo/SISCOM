@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { logActivity } from '../../../core/audit/activityLogger';
 import {
   Download,
+  MessageSquareText,
   Minus,
   Move,
   Plus,
@@ -11,14 +12,17 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  DEFAULT_PESAMES_MESSAGE,
   PESAMES_BG_ASSET,
   PESAMES_CIRCLE,
   PESAMES_H_PX,
+  PESAMES_MESSAGE_MASK,
   PESAMES_W_PX,
   type PesamesCardData,
   type PesamesPhotoMode,
   type PesamesPrefix,
   computeCircleImageGeometry,
+  fitPesamesMessageText,
   fitPesamesRecipientText,
   formatPesamesRecipientLine,
   generatePesamesPngBlob,
@@ -47,6 +51,7 @@ const PESAMES_STORAGE_KEY = 'siscom_pesames_state_v1';
 interface StoredPesamesPrefs {
   prefix: PesamesPrefix;
   recipientName: string;
+  messageText: string;
   photoMode: PesamesPhotoMode;
   photoScale: number;
   photoOffsetX: number;
@@ -58,6 +63,7 @@ function loadInitialPesamesPrefs(): StoredPesamesPrefs {
   const fallback: StoredPesamesPrefs = {
     prefix: 'À',
     recipientName: '',
+    messageText: DEFAULT_PESAMES_MESSAGE,
     photoMode: 'com_foto',
     photoScale: 1,
     photoOffsetX: 0,
@@ -74,6 +80,8 @@ function loadInitialPesamesPrefs(): StoredPesamesPrefs {
       prefix: p.prefix === 'AO' ? 'AO' : 'À',
       recipientName:
         !p.migratedRemetentePlaceholder && isOldDefault ? '' : savedName,
+      messageText:
+        typeof p.messageText === 'string' ? p.messageText : DEFAULT_PESAMES_MESSAGE,
       photoMode: p.photoMode === 'sem_foto' ? 'sem_foto' : 'com_foto',
       photoScale:
         typeof p.photoScale === 'number' && Number.isFinite(p.photoScale)
@@ -123,6 +131,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
   const [initial] = useState<StoredPesamesPrefs>(() => loadInitialPesamesPrefs());
   const [prefix, setPrefix] = useState<PesamesPrefix>(initial.prefix);
   const [recipientName, setRecipientName] = useState<string>(initial.recipientName);
+  const [messageText, setMessageText] = useState<string>(initial.messageText);
   const [photoMode, setPhotoMode] = useState<PesamesPhotoMode>(initial.photoMode);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoNaturalW, setPhotoNaturalW] = useState<number>(0);
@@ -134,7 +143,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
 
   const [isExportingPng, setIsExportingPng] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [tabletPhotoDrawerOpen, setTabletPhotoDrawerOpen] = useState(false);
+  const [tabletDrawer, setTabletDrawer] = useState<'photo' | 'message' | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cropAreaRef = useRef<HTMLDivElement>(null);
@@ -155,6 +164,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       const payload: StoredPesamesPrefs = {
         prefix,
         recipientName,
+        messageText,
         photoMode,
         photoScale,
         photoOffsetX,
@@ -165,7 +175,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
     } catch {
       // Ignore storage quota errors
     }
-  }, [prefix, recipientName, photoMode, photoScale, photoOffsetX, photoOffsetY]);
+  }, [prefix, recipientName, messageText, photoMode, photoScale, photoOffsetX, photoOffsetY]);
 
   useEffect(() => {
     const handlePurged = () => {
@@ -175,6 +185,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       }
       setPrefix('À');
       setRecipientName('');
+      setMessageText(DEFAULT_PESAMES_MESSAGE);
       setPhotoMode('com_foto');
       setPhotoUrl(null);
       setPhotoNaturalW(0);
@@ -308,6 +319,11 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
     [recipientLine]
   );
 
+  const fittedMessage = useMemo(
+    () => fitPesamesMessageText(messageText),
+    [messageText]
+  );
+
   const circlePhotoGeom = useMemo(() => {
     if (!photoUrl || photoNaturalW <= 0 || photoNaturalH <= 0) return null;
     return computeCircleImageGeometry(
@@ -341,6 +357,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
     () => ({
       prefix,
       recipientName,
+      messageText,
       photoMode,
       photoUrl,
       photoNaturalW,
@@ -352,6 +369,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
     [
       prefix,
       recipientName,
+      messageText,
       photoMode,
       photoUrl,
       photoNaturalW,
@@ -533,15 +551,67 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       </div>
     ) : null;
 
+  const isDefaultMessage = messageText === DEFAULT_PESAMES_MESSAGE;
+
+  const messageEditor = (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="siscom-field-label !text-[11px]">Mensagem de pêsames</span>
+        {!isDefaultMessage && (
+          <button
+            type="button"
+            onClick={() => setMessageText(DEFAULT_PESAMES_MESSAGE)}
+            className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#A8D6BC] transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Padrão</span>
+          </button>
+        )}
+      </div>
+
+      <textarea
+        rows={7}
+        aria-label="Mensagem de pêsames"
+        value={messageText}
+        onChange={(e) => setMessageText(e.target.value)}
+        placeholder="Digite a mensagem de pêsames..."
+        className="siscom-input !min-h-[152px] py-2.5 text-xs leading-relaxed resize-y"
+      />
+
+      {fittedMessage.shrunk && (
+        <p className="text-[11px] text-[#83B499]">
+          Tamanho da fonte ajustado automaticamente ({fittedMessage.lines.length} linhas).
+        </p>
+      )}
+    </div>
+  );
+
   const activeTabletDrawer: TabletWorkspaceDrawer | null =
-    tabletPhotoDrawerOpen && photoMode === 'com_foto' && photoCropEditor
+    tabletDrawer === 'photo' && photoMode === 'com_foto' && photoCropEditor
       ? {
           title: 'Ajustar Foto no Círculo',
           anchor: 'top',
-          onClose: () => setTabletPhotoDrawerOpen(false),
+          onClose: () => setTabletDrawer(null),
           content: photoCropEditor,
         }
-      : null;
+      : tabletDrawer === 'message'
+        ? {
+            title: 'Editar Mensagem de Pêsames',
+            anchor: 'bottom',
+            onClose: () => setTabletDrawer(null),
+            headerAction: !isDefaultMessage ? (
+              <button
+                type="button"
+                onClick={() => setMessageText(DEFAULT_PESAMES_MESSAGE)}
+                className="min-h-[30px] px-2.5 rounded-lg inline-flex items-center gap-1 text-xs text-[#83B499] bg-white/[0.05] border border-white/[0.1] cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Padrão</span>
+              </button>
+            ) : undefined,
+            content: messageEditor,
+          }
+        : null;
 
   const { isDraggingFiles } = useWindowFileDrop({
     enabled: true,
@@ -550,7 +620,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       if (!imageFile) return;
       setPhotoMode('com_foto');
       handleUploadPhoto(imageFile);
-      setTabletPhotoDrawerOpen(true);
+      setTabletDrawer('photo');
     },
   });
 
@@ -570,7 +640,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
           const file = e.target.files?.[0];
           if (file) {
             handleUploadPhoto(file);
-            setTabletPhotoDrawerOpen(true);
+            setTabletDrawer('photo');
           }
         }}
       />
@@ -605,7 +675,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                 value={photoMode}
                 onChange={(next) => {
                   setPhotoMode(next);
-                  if (next === 'sem_foto') setTabletPhotoDrawerOpen(false);
+                  if (next === 'sem_foto' && tabletDrawer === 'photo') setTabletDrawer(null);
                 }}
                 options={[
                   { value: 'sem_foto', label: 'Sem foto' },
@@ -627,8 +697,10 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                     <>
                       <TabletRibbonButton
                         chevron
-                        open={tabletPhotoDrawerOpen}
-                        onClick={() => setTabletPhotoDrawerOpen((v) => !v)}
+                        open={tabletDrawer === 'photo'}
+                        onClick={() =>
+                          setTabletDrawer((prev) => (prev === 'photo' ? null : 'photo'))
+                        }
                         icon={<Move className="w-3.5 h-3.5 text-[#83B499]" />}
                       >
                         Ajustar
@@ -636,7 +708,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
 
                       <TabletRibbonIconButton
                         onClick={() => {
-                          setTabletPhotoDrawerOpen(false);
+                          if (tabletDrawer === 'photo') setTabletDrawer(null);
                           handleRemovePhoto();
                         }}
                         aria-label="Remover foto"
@@ -694,7 +766,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
 
             <TabletRibbonDivider />
 
-            <div className="flex-1 min-w-[300px] flex items-center gap-2">
+            <div className="flex-1 min-w-[240px] flex items-center gap-2">
               <span className="text-[11px] font-medium text-[#A2B1A8] whitespace-nowrap shrink-0">
                 Nome completo
               </span>
@@ -707,6 +779,19 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                 className="siscom-input flex-1 !min-h-[40px] !rounded-xl text-xs sm:text-sm uppercase"
               />
             </div>
+
+            <TabletRibbonDivider />
+
+            <TabletRibbonButton
+              chevron
+              open={tabletDrawer === 'message'}
+              onClick={() =>
+                setTabletDrawer((prev) => (prev === 'message' ? null : 'message'))
+              }
+              icon={<MessageSquareText className="w-3.5 h-3.5 text-[#83B499]" />}
+            >
+              Mensagem
+            </TabletRibbonButton>
           </TabletRibbonRow>
         }
         sidebar={
@@ -840,7 +925,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
           </span>
         </div>
 
-        {/* Editable Recipient (ONLY text editable section: AO/À + Nome completo) */}
+        {/* Editable Recipient (AO/À + Nome completo) */}
         <section className="space-y-3.5">
           <span className="siscom-field-label">Destinatário</span>
 
@@ -869,6 +954,11 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
               className="siscom-input !min-h-[42px] text-xs sm:text-sm uppercase"
             />
           </label>
+        </section>
+
+        {/* Editable Condolence Message */}
+        <section className="border-t border-white/8 pt-4">
+          {messageEditor}
         </section>
 
         <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-[11px] text-[#98A89F]">
@@ -924,6 +1014,15 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                 width={PESAMES_W_PX}
                 height={159}
                 fill="url(#pesames-recipient-mask)"
+              />
+
+              {/* Clean black mask over baked-in condolence message band (between † and the crest) */}
+              <rect
+                x={0}
+                y={PESAMES_MESSAGE_MASK.y}
+                width={PESAMES_W_PX}
+                height={PESAMES_MESSAGE_MASK.height}
+                fill="#000000"
               />
 
               {/* Circular Photo Frame when "Com foto" */}
@@ -1000,6 +1099,23 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                   </text>
                 );
               })}
+
+              {/* Editable Condolence Message Body */}
+              {fittedMessage.lines.map((line, idx) => (
+                <text
+                  key={`msg-${idx}`}
+                  x={PESAMES_W_PX / 2}
+                  y={line.yPx}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#FFFFFF"
+                  fontFamily="'Plus Jakarta Sans', 'Manrope', Arial, sans-serif"
+                  fontWeight={400}
+                  fontSize={fittedMessage.fontSizePx}
+                >
+                  {line.text}
+                </text>
+              ))}
             </svg>
         </PinchZoomSheetFrame>
       </div>
