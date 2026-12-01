@@ -62,6 +62,7 @@ import {
   DespedidaMilitary,
   LOCAL_PRESETS,
   MONTHS_PT,
+  MilitaryGender,
   PaginatedBoxSlice,
   PaginatedRoteiroPage,
   PromocaoMilitary,
@@ -273,10 +274,21 @@ export const RoteirosGenerator: React.FC = () => {
             ? saved.aniversariantesList
             : defaults.aniversariantesList,
           apresentacaoList: Array.isArray(saved.apresentacaoList)
-            ? saved.apresentacaoList
+            ? saved.apresentacaoList.map((item) => ({
+                ...item,
+                gender: item.gender === 'F' ? 'F' : 'M',
+              }))
             : defaults.apresentacaoList,
           despedidaList: Array.isArray(saved.despedidaList)
-            ? saved.despedidaList
+            ? saved.despedidaList.map((item) => ({
+                ...item,
+                gender: item.gender === 'F' ? 'F' : 'M',
+                readerGender: item.readerGender === 'F' ? 'F' : 'M',
+                readerRank: item.readerRank ?? 'TENENTE-CORONEL',
+                readerWarName: item.readerWarName ?? 'FERREIRA GOMES',
+                readerRole: item.readerRole ?? 'COMANDANTE DO BATALHÃO',
+                giftPresenterOverride: item.giftPresenterOverride ?? '',
+              }))
             : defaults.despedidaList,
           promocaoList: Array.isArray(saved.promocaoList)
             ? saved.promocaoList
@@ -502,6 +514,7 @@ export const RoteirosGenerator: React.FC = () => {
   const addApresentacaoMilitary = () => {
     const nextItem: ApresentacaoMilitary = {
       id: createRoteiroId('apres'),
+      gender: 'M',
       rank: '',
       branch: 'DE INFANTARIA',
       fullName: '',
@@ -546,15 +559,46 @@ export const RoteirosGenerator: React.FC = () => {
     return copy;
   };
 
+  const getCommanderReaderDefaults = useCallback((): {
+    readerGender: MilitaryGender;
+    readerRank: string;
+    readerWarName: string;
+    readerRole: string;
+  } => {
+    const readerGender: MilitaryGender =
+      state.opening.tratamento === 'A SENHORA' ? 'F' : 'M';
+    const rank = state.opening.authorityRank.trim() || 'TENENTE-CORONEL';
+    const shortSpeaker = state.opening.authorityShortSpeaker
+      .trim()
+      .replace(/^(O|A)\s+/i, '');
+    let warName = shortSpeaker;
+    if (rank && warName.toUpperCase().startsWith(rank.toUpperCase())) {
+      warName = warName.slice(rank.length).trim();
+    }
+    if (!warName) {
+      warName = state.opening.authorityFullName.trim() || 'FERREIRA GOMES';
+    }
+    return {
+      readerGender,
+      readerRank: rank,
+      readerWarName: warName,
+      readerRole: 'COMANDANTE DO BATALHÃO',
+    };
+  }, [state.opening]);
+
   // Despedida helpers
   const addDespedidaMilitary = () => {
+    const readerDefaults = getCommanderReaderDefaults();
     const nextItem: DespedidaMilitary = {
       id: createRoteiroId('desp'),
+      gender: 'M',
       rank: '',
-      branch: 'DE INFANTARIA',
+      branch: '',
       fullName: '',
+      ...readerDefaults,
+      giftPresenterOverride: '',
       destinationOm: '',
-      reason: 'POR MOVIMENTAÇÃO POR NECESSIDADE DO SERVIÇO',
+      reason: '',
     };
     setState((prev) => ({
       ...prev,
@@ -652,6 +696,23 @@ export const RoteirosGenerator: React.FC = () => {
   const handleLoadTemplate = (tpl: SavedRoteiroTemplate) => {
     setState((prev) => ({
       ...tpl.state,
+      apresentacaoList: Array.isArray(tpl.state.apresentacaoList)
+        ? tpl.state.apresentacaoList.map((item) => ({
+            ...item,
+            gender: item.gender === 'F' ? 'F' : 'M',
+          }))
+        : [],
+      despedidaList: Array.isArray(tpl.state.despedidaList)
+        ? tpl.state.despedidaList.map((item) => ({
+            ...item,
+            gender: item.gender === 'F' ? 'F' : 'M',
+            readerGender: item.readerGender === 'F' ? 'F' : 'M',
+            readerRank: item.readerRank ?? 'TENENTE-CORONEL',
+            readerWarName: item.readerWarName ?? 'FERREIRA GOMES',
+            readerRole: item.readerRole ?? 'COMANDANTE DO BATALHÃO',
+            giftPresenterOverride: item.giftPresenterOverride ?? '',
+          }))
+        : [],
       savedTemplates: prev.savedTemplates,
     }));
     showStatus(`Roteiro "${tpl.name}" carregado.`);
@@ -1241,7 +1302,20 @@ export const RoteirosGenerator: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-[54px_1fr_1fr] gap-1.5">
+                        <select
+                          aria-label="Artigo do militar"
+                          value={m.gender === 'F' ? 'F' : 'M'}
+                          onChange={(e) =>
+                            updateApresentacaoMilitary(m.id, {
+                              gender: e.target.value as MilitaryGender,
+                            })
+                          }
+                          className="siscom-input text-xs !px-1.5"
+                        >
+                          <option value="M">O</option>
+                          <option value="F">A</option>
+                        </select>
                         <input
                           list="roteiro-rank-datalist"
                           type="text"
@@ -1249,7 +1323,7 @@ export const RoteirosGenerator: React.FC = () => {
                           onChange={(e) =>
                             updateApresentacaoMilitary(m.id, { rank: e.target.value })
                           }
-                          placeholder="Posto/Grad (ex.: 1º TEN)"
+                          placeholder="Posto/Grad"
                           className="siscom-input text-xs"
                         />
                         <input
@@ -1320,46 +1394,21 @@ export const RoteirosGenerator: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={state.despedidaSeparateBoxes}
-                      onChange={(e) =>
-                        setState((prev) => ({
-                          ...prev,
-                          despedidaSeparateBoxes: e.target.checked,
-                        }))
-                      }
-                      className="accent-[#3A7456]"
-                    />
-                    Um quadrado individual para cada militar
-                  </label>
-                  <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={state.despedidaIncludeTribute}
-                      onChange={(e) =>
-                        setState((prev) => ({
-                          ...prev,
-                          despedidaIncludeTribute: e.target.checked,
-                        }))
-                      }
-                      className="accent-[#3A7456]"
-                    />
-                    Incluir quadrado de Ref. Elogiosa / Lembrança
-                  </label>
-                </div>
+                <p className="text-[11px] text-[#9EB0A6] leading-snug">
+                  Cada militar gera os 5 quadrados em sequência (destaque, leitura da Ref.
+                  Elogiosa, palavra, entrega e retorno). Até 3 militares são citados nominalmente
+                  na finalidade da cerimônia.
+                </p>
 
                 <div className="space-y-2.5">
                   {state.despedidaList.map((m, idx) => (
                     <div
                       key={m.id}
-                      className="rounded-lg bg-black/30 border border-white/[0.1] p-2.5 space-y-2"
+                      className="rounded-lg bg-black/30 border border-white/[0.1] p-2.5 space-y-2.5"
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-semibold text-[#A7C7B5]">
-                          Militar {idx + 1}
+                          Militar {idx + 1} que se despede
                         </span>
                         <div className="flex items-center gap-1">
                           <button
@@ -1372,6 +1421,7 @@ export const RoteirosGenerator: React.FC = () => {
                               }))
                             }
                             className="p-1 text-[#9AA8A0] hover:text-white disabled:opacity-25 cursor-pointer"
+                            title="Subir na ordem"
                           >
                             <ArrowUp className="w-3.5 h-3.5" />
                           </button>
@@ -1385,6 +1435,7 @@ export const RoteirosGenerator: React.FC = () => {
                               }))
                             }
                             className="p-1 text-[#9AA8A0] hover:text-white disabled:opacity-25 cursor-pointer"
+                            title="Descer na ordem"
                           >
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
@@ -1399,7 +1450,21 @@ export const RoteirosGenerator: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-1.5">
+                      {/* Militar que se despede */}
+                      <div className="grid grid-cols-[54px_1fr] gap-1.5">
+                        <select
+                          aria-label="Artigo do militar que se despede"
+                          value={m.gender === 'F' ? 'F' : 'M'}
+                          onChange={(e) =>
+                            updateDespedidaMilitary(m.id, {
+                              gender: e.target.value as MilitaryGender,
+                            })
+                          }
+                          className="siscom-input text-xs !px-1.5"
+                        >
+                          <option value="M">O</option>
+                          <option value="F">A</option>
+                        </select>
                         <input
                           list="roteiro-rank-datalist"
                           type="text"
@@ -1407,16 +1472,7 @@ export const RoteirosGenerator: React.FC = () => {
                           onChange={(e) =>
                             updateDespedidaMilitary(m.id, { rank: e.target.value })
                           }
-                          placeholder="Posto/Grad"
-                          className="siscom-input text-xs"
-                        />
-                        <input
-                          type="text"
-                          value={m.branch}
-                          onChange={(e) =>
-                            updateDespedidaMilitary(m.id, { branch: e.target.value })
-                          }
-                          placeholder="Arma/Quadro"
+                          placeholder="Posto/Grad (ex.: 3º SARGENTO)"
                           className="siscom-input text-xs"
                         />
                       </div>
@@ -1427,29 +1483,91 @@ export const RoteirosGenerator: React.FC = () => {
                         onChange={(e) =>
                           updateDespedidaMilitary(m.id, { fullName: e.target.value })
                         }
-                        placeholder="Nome completo do militar"
+                        placeholder="Nome de guerra (ex.: PAULO SILVA)"
                         className="siscom-input w-full text-xs"
                       />
 
-                      <input
-                        type="text"
-                        value={m.destinationOm}
-                        onChange={(e) =>
-                          updateDespedidaMilitary(m.id, { destinationOm: e.target.value })
-                        }
-                        placeholder="OM de destino / Reserva"
-                        className="siscom-input w-full text-xs"
-                      />
+                      {/* Quem fará a leitura da Referência Elogiosa */}
+                      <div className="pt-2 border-t border-white/[0.08] space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#D8B870]">
+                            Quem lerá a Ref. Elogiosa
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateDespedidaMilitary(m.id, getCommanderReaderDefaults())
+                            }
+                            className="text-[10.5px] text-[#9BC9AE] hover:underline cursor-pointer"
+                          >
+                            Usar Cmt Btl
+                          </button>
+                        </div>
 
-                      <input
-                        type="text"
-                        value={m.reason}
-                        onChange={(e) =>
-                          updateDespedidaMilitary(m.id, { reason: e.target.value })
-                        }
-                        placeholder="Motivo da despedida"
-                        className="siscom-input w-full text-xs"
-                      />
+                        <div className="grid grid-cols-[54px_1fr] gap-1.5">
+                          <select
+                            aria-label="Artigo de quem lerá a referência elogiosa"
+                            value={m.readerGender === 'F' ? 'F' : 'M'}
+                            onChange={(e) =>
+                              updateDespedidaMilitary(m.id, {
+                                readerGender: e.target.value as MilitaryGender,
+                              })
+                            }
+                            className="siscom-input text-xs !px-1.5"
+                          >
+                            <option value="M">O</option>
+                            <option value="F">A</option>
+                          </select>
+                          <input
+                            list="roteiro-rank-datalist"
+                            type="text"
+                            value={m.readerRank ?? ''}
+                            onChange={(e) =>
+                              updateDespedidaMilitary(m.id, { readerRank: e.target.value })
+                            }
+                            placeholder="Posto/Grad (ex.: TENENTE-CORONEL)"
+                            className="siscom-input text-xs"
+                          />
+                        </div>
+
+                        <input
+                          type="text"
+                          value={m.readerWarName ?? ''}
+                          onChange={(e) =>
+                            updateDespedidaMilitary(m.id, { readerWarName: e.target.value })
+                          }
+                          placeholder="Nome de guerra (ex.: FERREIRA GOMES)"
+                          className="siscom-input w-full text-xs"
+                        />
+
+                        <input
+                          type="text"
+                          value={m.readerRole ?? ''}
+                          onChange={(e) =>
+                            updateDespedidaMilitary(m.id, { readerRole: e.target.value })
+                          }
+                          placeholder="Função (ex.: COMANDANTE DO BATALHÃO)"
+                          className="siscom-input w-full text-xs"
+                        />
+                      </div>
+
+                      {/* Entrega da Ref. Elogiosa e lembrança */}
+                      <div className="pt-2 border-t border-white/[0.08] space-y-1">
+                        <label className="text-[10.5px] font-medium text-[#9EB0A6] block">
+                          Quem entregará a Ref. Elogiosa e lembrança (opcional)
+                        </label>
+                        <input
+                          type="text"
+                          value={m.giftPresenterOverride ?? ''}
+                          onChange={(e) =>
+                            updateDespedidaMilitary(m.id, {
+                              giftPresenterOverride: e.target.value,
+                            })
+                          }
+                          placeholder={`Padrão: ${state.opening.authorityShortSpeaker.trim() || 'O TENENTE-CORONEL FERREIRA GOMES'}`}
+                          className="siscom-input w-full text-xs"
+                        />
+                      </div>
                     </div>
                   ))}
                 </div>

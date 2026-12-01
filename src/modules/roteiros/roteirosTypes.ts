@@ -28,8 +28,11 @@ export interface AniversarianteEntry {
   name: string;
 }
 
+export type MilitaryGender = 'M' | 'F';
+
 export interface ApresentacaoMilitary {
   id: string;
+  gender?: MilitaryGender;
   rank: string;
   branch: string;
   fullName: string;
@@ -39,11 +42,17 @@ export interface ApresentacaoMilitary {
 
 export interface DespedidaMilitary {
   id: string;
+  gender?: MilitaryGender;
   rank: string;
-  branch: string;
+  branch?: string;
   fullName: string;
-  destinationOm: string;
-  reason: string;
+  readerGender?: MilitaryGender;
+  readerRank?: string;
+  readerWarName?: string;
+  readerRole?: string;
+  giftPresenterOverride?: string;
+  destinationOm?: string;
+  reason?: string;
 }
 
 export interface PromocaoMilitary {
@@ -253,6 +262,7 @@ export function createDefaultRoteiroState(): RoteiroDocumentState {
     apresentacaoList: [
       {
         id: createRoteiroId('apres'),
+        gender: 'M',
         rank: '1º TENENTE',
         branch: 'DE INFANTARIA',
         fullName: 'JOÃO CARLOS MENDES',
@@ -264,14 +274,20 @@ export function createDefaultRoteiroState(): RoteiroDocumentState {
     despedidaList: [
       {
         id: createRoteiroId('desp'),
-        rank: '1º SARGENTO',
-        branch: 'DE INFANTARIA',
-        fullName: 'ROBSON DOS SANTOS BARBOSA',
-        destinationOm: 'CIA C 23ª BDA INF SL – MARABÁ-PA',
-        reason: 'POR MOVIMENTAÇÃO POR NECESSIDADE DO SERVIÇO',
+        gender: 'M',
+        rank: '3º SARGENTO',
+        branch: '',
+        fullName: 'PAULO SILVA',
+        readerGender: 'M',
+        readerRank: 'TENENTE-CORONEL',
+        readerWarName: 'FERREIRA GOMES',
+        readerRole: 'COMANDANTE DO BATALHÃO',
+        giftPresenterOverride: '',
+        destinationOm: '',
+        reason: '',
       },
     ],
-    despedidaSeparateBoxes: false,
+    despedidaSeparateBoxes: true,
     despedidaIncludeTribute: true,
     promocaoList: [
       {
@@ -371,6 +387,47 @@ function buildOpeningBoxHtml(opening: RoteiroOpeningData): string {
   return linesToBoxHtml(lines);
 }
 
+function getGenderArticles(gender?: MilitaryGender): {
+  art: 'O' | 'A';
+  prepDo: 'DO' | 'DA';
+  prepAo: 'AO' | 'À';
+} {
+  if (gender === 'F') {
+    return { art: 'A', prepDo: 'DA', prepAo: 'À' };
+  }
+  return { art: 'O', prepDo: 'DO', prepAo: 'AO' };
+}
+
+function formatShortMilitaryCall(rank: string, name: string): string {
+  return [rank.trim(), name.trim()].filter(Boolean).join(' ');
+}
+
+function getReturnLocationPhrase(opening: RoteiroOpeningData): string {
+  switch (opening.localPreset) {
+    case 'AUDITÓRIO':
+      return 'NO AUDITÓRIO';
+    case 'RANCHO':
+      return 'NO RANCHO';
+    case 'PÁTIO DE FORMATURAS':
+      return 'NO PÁTIO DE FORMATURAS';
+    case 'SALÃO DE HONRA':
+      return 'NO SALÃO DE HONRA';
+    case 'BATALHÃO':
+      return 'NO RECINTO';
+    case 'CUSTOM': {
+      const custom = opening.localCustom.trim();
+      if (!custom) return 'NO AUDITÓRIO';
+      if (/^(NO|NA|NOS|NAS|EM)\s+/i.test(custom)) return custom;
+      if (/^(QUADRA|SALA|PRAÇA|ESPLANADA|GARAGEM|COMPANHIA|CIA|SEÇÃO|SECAO)\b/i.test(custom)) {
+        return `NA ${custom}`;
+      }
+      return `NO ${custom}`;
+    }
+    default:
+      return 'NO AUDITÓRIO';
+  }
+}
+
 function buildPurposeBoxHtml(state: RoteiroDocumentState): string {
   const month = state.aniversariantesMonth.trim() || getCurrentMonthUpper();
   const ceremonies = state.enabledCeremonies;
@@ -388,10 +445,34 @@ function buildPurposeBoxHtml(state: RoteiroDocumentState): string {
     ]);
   }
 
+  const validApresentacao = state.apresentacaoList.filter(
+    (m) => m.rank.trim() || m.fullName.trim()
+  );
+  const apresentacaoPhrase =
+    validApresentacao.length >= 1 && validApresentacao.length <= 3
+      ? `A APRESENTAÇÃO ${joinPortugueseList(
+          validApresentacao.map(
+            (m) => `${getGenderArticles(m.gender).prepDo} ${formatShortMilitaryCall(m.rank, m.fullName)}`
+          )
+        )}`
+      : 'A APRESENTAÇÃO DE MILITARES RECÉM-CHEGADOS À ORGANIZAÇÃO MILITAR';
+
+  const validDespedida = state.despedidaList.filter(
+    (m) => m.rank.trim() || m.fullName.trim()
+  );
+  const despedidaPhrase =
+    validDespedida.length >= 1 && validDespedida.length <= 3
+      ? `A DESPEDIDA ${joinPortugueseList(
+          validDespedida.map(
+            (m) => `${getGenderArticles(m.gender).prepDo} ${formatShortMilitaryCall(m.rank, m.fullName)}`
+          )
+        )}`
+      : 'A DESPEDIDA DE MILITARES QUE SE DESLIGAM DESTA ORGANIZAÇÃO MILITAR';
+
   const phrases: Record<CeremonyKind, string> = {
     aniversariantes: `A COMEMORAÇÃO DOS ANIVERSARIANTES MILITARES REFERENTE AO MÊS DE ${month}`,
-    apresentacao: 'A APRESENTAÇÃO DE MILITARES RECÉM-CHEGADOS À ORGANIZAÇÃO MILITAR',
-    despedida: 'A DESPEDIDA DE MILITARES QUE SE DESLIGAM DESTA ORGANIZAÇÃO MILITAR',
+    apresentacao: apresentacaoPhrase,
+    despedida: despedidaPhrase,
     promocao: 'A PROMOÇÃO DE MILITARES DESTA ORGANIZAÇÃO MILITAR',
   };
 
@@ -487,55 +568,28 @@ function buildApresentacaoBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[
   ];
 }
 
-function formatDespedidaSentence(m: DespedidaMilitary): string {
-  const identity = formatMilitaryIdentity(m.rank, m.branch, m.fullName);
-  const parts: string[] = [];
-  if (identity) parts.push(identity);
-  if (m.reason.trim()) parts.push(m.reason.trim());
-  if (m.destinationOm.trim()) parts.push(`COM DESTINO AO(À) ${m.destinationOm.trim()}`);
-  const text = parts.join(', ');
-  if (!text) return '';
-  return text.endsWith('.') ? text : `${text}.`;
+function getDefaultAuthoritySpeaker(opening: RoteiroOpeningData): string {
+  const shortSpeaker = opening.authorityShortSpeaker.trim();
+  if (shortSpeaker) return shortSpeaker;
+  const art = opening.tratamento === 'A SENHORA' ? 'A' : 'O';
+  const identity = [opening.authorityRank.trim(), opening.authorityFullName.trim()]
+    .filter(Boolean)
+    .join(' ');
+  return identity ? `${art} ${identity}` : 'O COMANDANTE DO BATALHÃO';
 }
 
 function buildDespedidaBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[] {
   const valid = state.despedidaList.filter(
-    (m) => m.fullName.trim() || m.rank.trim() || m.destinationOm.trim()
+    (m) => m.fullName.trim() || m.rank.trim()
   );
   const boxes: LogicalRoteiroBox[] = [];
 
-  if (state.despedidaSeparateBoxes && valid.length > 0) {
-    valid.forEach((m, idx) => {
-      const id = `ceremony_despedida_${m.id}`;
-      const prefix =
-        idx === 0
-          ? valid.length === 1
-            ? 'DESPEDE-SE DESTA ORGANIZAÇÃO MILITAR O SEGUINTE MILITAR:'
-            : 'DESPEDEM-SE DESTA ORGANIZAÇÃO MILITAR OS SEGUINTES MILITARES:'
-          : '';
-      const lines = [prefix, formatDespedidaSentence(m)].filter(Boolean);
-      const autoHtml = linesToBoxHtml(lines);
-      const override = state.manualBoxOverrides[id];
-      boxes.push({
-        id,
-        label: `Despedida (${idx + 1}/${valid.length})`,
-        kind: 'despedida',
-        autoHtml,
-        html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
-        isManualOverride: override !== undefined,
-      });
-    });
-  } else {
-    const id = 'ceremony_despedida';
-    const heading =
-      valid.length === 1
-        ? 'DESPEDE-SE DESTA ORGANIZAÇÃO MILITAR O SEGUINTE MILITAR:'
-        : 'DESPEDEM-SE DESTA ORGANIZAÇÃO MILITAR OS SEGUINTES MILITARES:';
-    const lines =
-      valid.length === 0
-        ? [heading, '(ADICIONE OS MILITARES QUE SE DESPEDEM NO PAINEL LATERAL)']
-        : [heading, ...valid.map(formatDespedidaSentence).filter(Boolean)];
-    const autoHtml = linesToBoxHtml(lines);
+  if (valid.length === 0) {
+    const id = 'ceremony_despedida_empty';
+    const autoHtml = linesToBoxHtml([
+      'DESPEDIDA DE MILITARES',
+      '(ADICIONE OS MILITARES QUE SE DESPEDEM NO PAINEL LATERAL)',
+    ]);
     const override = state.manualBoxOverrides[id];
     boxes.push({
       id,
@@ -545,26 +599,102 @@ function buildDespedidaBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[] {
       html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
       isManualOverride: override !== undefined,
     });
+    return boxes;
   }
 
-  if (state.despedidaIncludeTribute) {
-    const tributeId = 'ceremony_despedida_tribute';
-    const singular = valid.length === 1;
-    const autoHtml = linesToBoxHtml([
-      singular
-        ? 'SERÁ REALIZADA, NESTE MOMENTO, A LEITURA DA REFERÊNCIA ELOGIOSA E A ENTREGA DA LEMBRANÇA INSTITUCIONAL AO MILITAR QUE SE DESPEDE.'
-        : 'SERÁ REALIZADA, NESTE MOMENTO, A LEITURA DAS REFERÊNCIAS ELOGIOSAS E A ENTREGA DAS LEMBRANÇAS INSTITUCIONAIS AOS MILITARES QUE SE DESPEDEM.',
+  const returnLocation = getReturnLocationPhrase(state.opening);
+  const defaultPresenter = getDefaultAuthoritySpeaker(state.opening);
+
+  valid.forEach((m, idx) => {
+    const milLabel = formatShortMilitaryCall(m.rank, m.fullName);
+    const milArt = getGenderArticles(m.gender);
+    const prefixLabel = valid.length > 1 ? `Despedida ${idx + 1}/${valid.length}` : 'Despedida';
+
+    // 1. Posição de destaque
+    const destaqueId = `despedida_${m.id}_destaque`;
+    const destaqueAuto = linesToBoxHtml([
+      `CONVIDAMOS ${milArt.art} ${milLabel} A OCUPAR POSIÇÃO DE DESTAQUE.`,
     ]);
-    const override = state.manualBoxOverrides[tributeId];
+    const destaqueOverride = state.manualBoxOverrides[destaqueId];
     boxes.push({
-      id: tributeId,
-      label: 'Homenagem / Ref. Elogiosa',
-      kind: 'tribute',
-      autoHtml,
-      html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
-      isManualOverride: override !== undefined,
+      id: destaqueId,
+      label: `${prefixLabel} — Posição de destaque`,
+      kind: 'despedida',
+      autoHtml: destaqueAuto,
+      html:
+        destaqueOverride !== undefined ? sanitizeAlteracaoHtml(destaqueOverride) : destaqueAuto,
+      isManualOverride: destaqueOverride !== undefined,
     });
-  }
+
+    // 2. Leitura da Referência Elogiosa (posto/graduação, nome de guerra e função em aberto)
+    const readerArt = getGenderArticles(m.readerGender);
+    const readerIdentity = [m.readerRank?.trim() || '', m.readerWarName?.trim() || '']
+      .filter(Boolean)
+      .join(' ');
+    const readerRole = (m.readerRole || '').trim();
+    const readerSubject = readerIdentity
+      ? `${readerArt.art} ${readerIdentity}`
+      : defaultPresenter;
+    const leituraSentence = readerRole
+      ? `${readerSubject}, ${readerRole}, FARÁ A LEITURA DA REFERÊNCIA ELOGIOSA.`
+      : `${readerSubject} FARÁ A LEITURA DA REFERÊNCIA ELOGIOSA.`;
+
+    const leituraId = `despedida_${m.id}_leitura`;
+    const leituraAuto = linesToBoxHtml([leituraSentence]);
+    const leituraOverride = state.manualBoxOverrides[leituraId];
+    boxes.push({
+      id: leituraId,
+      label: `${prefixLabel} — Leitura da Ref. Elogiosa`,
+      kind: 'tribute',
+      autoHtml: leituraAuto,
+      html: leituraOverride !== undefined ? sanitizeAlteracaoHtml(leituraOverride) : leituraAuto,
+      isManualOverride: leituraOverride !== undefined,
+    });
+
+    // 3. Uso da palavra pelo militar que se despede
+    const palavraId = `despedida_${m.id}_palavra`;
+    const palavraAuto = linesToBoxHtml([`${milArt.art} ${milLabel} FARÁ USO DA PALAVRA.`]);
+    const palavraOverride = state.manualBoxOverrides[palavraId];
+    boxes.push({
+      id: palavraId,
+      label: `${prefixLabel} — Uso da palavra`,
+      kind: 'despedida',
+      autoHtml: palavraAuto,
+      html: palavraOverride !== undefined ? sanitizeAlteracaoHtml(palavraOverride) : palavraAuto,
+      isManualOverride: palavraOverride !== undefined,
+    });
+
+    // 4. Entrega da Referência Elogiosa juntamente com uma lembrança
+    const presenter = (m.giftPresenterOverride || '').trim() || defaultPresenter;
+    const entregaId = `despedida_${m.id}_entrega`;
+    const entregaAuto = linesToBoxHtml([
+      `${presenter} FARÁ A ENTREGA DA REFERÊNCIA ELOGIOSA JUNTAMENTE COM UMA LEMBRANÇA ${milArt.prepAo} ${milLabel}.`,
+    ]);
+    const entregaOverride = state.manualBoxOverrides[entregaId];
+    boxes.push({
+      id: entregaId,
+      label: `${prefixLabel} — Entrega da Ref. e Lembrança`,
+      kind: 'tribute',
+      autoHtml: entregaAuto,
+      html: entregaOverride !== undefined ? sanitizeAlteracaoHtml(entregaOverride) : entregaAuto,
+      isManualOverride: entregaOverride !== undefined,
+    });
+
+    // 5. Retorno ao lugar no recinto/auditório
+    const retornoId = `despedida_${m.id}_retorno`;
+    const retornoAuto = linesToBoxHtml([
+      `CONVIDAMOS ${milArt.art} ${milLabel} A RETORNAR AO SEU LUGAR ${returnLocation}.`,
+    ]);
+    const retornoOverride = state.manualBoxOverrides[retornoId];
+    boxes.push({
+      id: retornoId,
+      label: `${prefixLabel} — Retorno ao lugar`,
+      kind: 'despedida',
+      autoHtml: retornoAuto,
+      html: retornoOverride !== undefined ? sanitizeAlteracaoHtml(retornoOverride) : retornoAuto,
+      isManualOverride: retornoOverride !== undefined,
+    });
+  });
 
   return boxes;
 }
@@ -685,14 +815,32 @@ function buildClosingBoxHtml(state: RoteiroDocumentState): string {
       '1º BATALHÃO DE INFANTARIA MECANIZADO (ESCOLA) – REGIMENTO SAMPAIO';
     const ceremonies = state.enabledCeremonies;
     let subject = 'OS MILITARES HOMENAGEADOS';
+    let verb = 'ESTARÃO';
     if (ceremonies.length === 1) {
-      if (ceremonies[0] === 'apresentacao') subject = 'OS MILITARES QUE SE APRESENTAM';
-      else if (ceremonies[0] === 'despedida') subject = 'OS MILITARES QUE SE DESPEDEM';
-      else if (ceremonies[0] === 'promocao') subject = 'OS MILITARES RECÉM-PROMOVIDOS';
-      else if (ceremonies[0] === 'aniversariantes') subject = 'OS ANIVERSARIANTES DO MÊS';
+      if (ceremonies[0] === 'apresentacao') {
+        const validA = state.apresentacaoList.filter((m) => m.rank.trim() || m.fullName.trim());
+        if (validA.length === 1) {
+          subject = `${getGenderArticles(validA[0].gender).art} MILITAR QUE SE APRESENTA`;
+          verb = 'ESTARÁ';
+        } else {
+          subject = 'OS MILITARES QUE SE APRESENTAM';
+        }
+      } else if (ceremonies[0] === 'despedida') {
+        const validD = state.despedidaList.filter((m) => m.rank.trim() || m.fullName.trim());
+        if (validD.length === 1) {
+          subject = `${getGenderArticles(validD[0].gender).art} MILITAR QUE SE DESPEDE`;
+          verb = 'ESTARÁ';
+        } else {
+          subject = 'OS MILITARES QUE SE DESPEDEM';
+        }
+      } else if (ceremonies[0] === 'promocao') {
+        subject = 'OS MILITARES RECÉM-PROMOVIDOS';
+      } else if (ceremonies[0] === 'aniversariantes') {
+        subject = 'OS ANIVERSARIANTES DO MÊS';
+      }
     }
     lines.push(
-      `${subject}, ESTARÃO À PORTA DO RECINTO PARA RECEBER OS CUMPRIMENTOS DOS INTEGRANTES DO ${omName}.`
+      `${subject}, ${verb} À PORTA DO RECINTO PARA RECEBER OS CUMPRIMENTOS DOS INTEGRANTES DO ${omName}.`
     );
   }
   return linesToBoxHtml(lines);
