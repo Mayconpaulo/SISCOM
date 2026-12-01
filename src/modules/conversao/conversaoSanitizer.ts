@@ -94,6 +94,7 @@ const ALLOWED_CSS_PROPS = new Set([
   'min-width',
   'max-width',
   'height',
+  'min-height',
   'max-height',
   'table-layout',
   'border',

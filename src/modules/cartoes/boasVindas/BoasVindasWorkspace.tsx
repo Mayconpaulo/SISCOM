@@ -335,12 +335,14 @@ const BoasVindasCardSvgContent: React.FC<{
 interface BoasVindasWorkspaceProps {
   onSwitchToAniversario: () => void;
   onSwitchToPesames: () => void;
+  onSwitchToPromocao: () => void;
   externalDownloadSignal?: number;
 }
 
 export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
   onSwitchToAniversario,
   onSwitchToPesames,
+  onSwitchToPromocao,
   externalDownloadSignal = 0,
 }) => {
   const [config, setConfig] = useState<BoasVindasConfig>(() => loadInitialBoasVindasConfig());
@@ -660,11 +662,13 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
               onChange={(val) => {
                 if (val === 'aniversario') onSwitchToAniversario();
                 if (val === 'pesames') onSwitchToPesames();
+                if (val === 'promocao') onSwitchToPromocao();
               }}
               options={[
                 { value: 'boas_vindas', label: 'Boas-Vindas' },
                 { value: 'aniversario', label: 'Aniversário' },
                 { value: 'pesames', label: 'Pêsames' },
+                { value: 'promocao', label: 'Promoção' },
               ]}
             />
 
@@ -790,27 +794,34 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
         <div className="space-y-2">
           <span className="siscom-field-label">Modelo</span>
 
-          <div className="siscom-tab-track grid grid-cols-3 gap-1">
+          <div className="siscom-tab-track grid grid-cols-2 gap-1">
             <button
               type="button"
               aria-current="page"
-              className="min-h-[40px] rounded-[7px] text-xs font-medium transition-all px-1.5 bg-[#2D5A43] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_8px_-2px_rgba(0,0,0,0.5)] whitespace-nowrap"
+              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-all px-1.5 bg-[#2D5A43] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_8px_-2px_rgba(0,0,0,0.5)] whitespace-nowrap"
             >
               Boas-Vindas
             </button>
             <button
               type="button"
               onClick={onSwitchToAniversario}
-              className="min-h-[40px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap"
+              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
             >
               Aniversário
             </button>
             <button
               type="button"
               onClick={onSwitchToPesames}
-              className="min-h-[40px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap"
+              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
             >
               Pêsames
+            </button>
+            <button
+              type="button"
+              onClick={onSwitchToPromocao}
+              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
+            >
+              Promoção
             </button>
           </div>
         </div>

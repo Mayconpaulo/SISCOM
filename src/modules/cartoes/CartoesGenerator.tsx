@@ -6,6 +6,7 @@ import { fadeSlideVariants } from '../../shared/motion';
 import { AniversarioCardWorkspace } from './aniversario/AniversarioCardWorkspace';
 import { BoasVindasWorkspace } from './boasVindas/BoasVindasWorkspace';
 import { PesamesCardWorkspace } from './pesames/PesamesCardWorkspace';
+import { PromocaoCardWorkspace } from './promocao/PromocaoCardWorkspace';
 import type { CartaoModel } from './shared/cartoesAssets';
 
 const STORAGE_KEY = 'siscom_cartoes_state_v1';
@@ -15,7 +16,11 @@ function loadInitialModel(): CartaoModel {
     const raw = getSecureVaultItem(STORAGE_KEY);
     if (!raw) return 'boas_vindas';
     const parsed = JSON.parse(raw) as { model?: unknown };
-    if (parsed.model === 'aniversario' || parsed.model === 'pesames') {
+    if (
+      parsed.model === 'aniversario' ||
+      parsed.model === 'pesames' ||
+      parsed.model === 'promocao'
+    ) {
       return parsed.model;
     }
   } catch {
@@ -45,6 +50,7 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
   const [boasVindasDownloadSignal, setBoasVindasDownloadSignal] = useState<number>(0);
   const [anivDownloadSignal, setAnivDownloadSignal] = useState<number>(0);
   const [pesamesDownloadSignal, setPesamesDownloadSignal] = useState<number>(0);
+  const [promocaoDownloadSignal, setPromocaoDownloadSignal] = useState<number>(0);
 
   useEffect(() => {
     persistSelectedModel(model);
@@ -64,6 +70,8 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
       setBoasVindasDownloadSignal((prev) => prev + 1);
     } else if (model === 'aniversario') {
       setAnivDownloadSignal((prev) => prev + 1);
+    } else if (model === 'promocao') {
+      setPromocaoDownloadSignal((prev) => prev + 1);
     } else {
       setPesamesDownloadSignal((prev) => prev + 1);
     }
@@ -84,6 +92,7 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
             <AniversarioCardWorkspace
               onSwitchToBoasVindas={() => setModel('boas_vindas')}
               onSwitchToPesames={() => setModel('pesames')}
+              onSwitchToPromocao={() => setModel('promocao')}
               externalDownloadSignal={anivDownloadSignal}
             />
           </ErrorBoundary>
@@ -101,7 +110,26 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
             <PesamesCardWorkspace
               onSwitchToBoasVindas={() => setModel('boas_vindas')}
               onSwitchToAniversario={() => setModel('aniversario')}
+              onSwitchToPromocao={() => setModel('promocao')}
               externalDownloadSignal={pesamesDownloadSignal}
+            />
+          </ErrorBoundary>
+        </motion.div>
+      ) : model === 'promocao' ? (
+        <motion.div
+          key="cartao-promocao"
+          variants={fadeSlideVariants}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          className="workspace-split-container flex-1 min-h-0 lg:h-full lg:overflow-hidden flex flex-col"
+        >
+          <ErrorBoundary inline scopeLabel="Cartão de Promoção">
+            <PromocaoCardWorkspace
+              onSwitchToBoasVindas={() => setModel('boas_vindas')}
+              onSwitchToAniversario={() => setModel('aniversario')}
+              onSwitchToPesames={() => setModel('pesames')}
+              externalDownloadSignal={promocaoDownloadSignal}
             />
           </ErrorBoundary>
         </motion.div>
@@ -118,6 +146,7 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
             <BoasVindasWorkspace
               onSwitchToAniversario={() => setModel('aniversario')}
               onSwitchToPesames={() => setModel('pesames')}
+              onSwitchToPromocao={() => setModel('promocao')}
               externalDownloadSignal={boasVindasDownloadSignal}
             />
           </ErrorBoundary>

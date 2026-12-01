@@ -184,17 +184,212 @@ export function detectInputFormat(file: File): SupportedInputFormat {
   return 'unknown';
 }
 
+// ── 0. Exact DOM Auto-Paginator (prevents clipped overflow on multi-page docs) ─
+
+export function autoPaginatePages(
+  pages: ConvertedPage[],
+  layout: PageLayoutSettings
+): ConvertedPage[] {
+  if (typeof document === 'undefined' || pages.length === 0) return pages;
+
+  const { widthPx, heightPx } = getEffectivePageDimensionsPx(layout);
+  const padTop = mmToPx(layout.marginTopMm);
+  const padRight = mmToPx(layout.marginRightMm);
+  const padBottom = mmToPx(layout.marginBottomMm);
+  const padLeft = mmToPx(layout.marginLeftMm);
+  const borderPadPx = layout.pageBorderPaddingMm ? mmToPx(layout.pageBorderPaddingMm) : 0;
+
+  const innerWidthPx = Math.max(160, widthPx - padLeft - padRight - borderPadPx * 2);
+  const innerHeightPx = Math.max(180, heightPx - padTop - padBottom - borderPadPx * 2);
+
+  const probe = document.createElement('div');
+  probe.className = 'conv-editor';
+  probe.style.position = 'fixed';
+  probe.style.left = '-99999px';
+  probe.style.top = '0';
+  probe.style.width = `${innerWidthPx}px`;
+  probe.style.fontFamily = `${layout.defaultFontFamily}, Arial, sans-serif`;
+  probe.style.fontSize = layout.defaultFontSizePt;
+  probe.style.lineHeight = layout.defaultLineHeight;
+  probe.style.color = '#111111';
+  probe.style.boxSizing = 'border-box';
+  probe.style.visibility = 'hidden';
+  probe.style.pointerEvents = 'none';
+  document.body.appendChild(probe);
+
+  const measureBlockHeight = (el: HTMLElement): number => {
+    probe.innerHTML = '';
+    const clone = el.cloneNode(true) as HTMLElement;
+    probe.appendChild(clone);
+    const rect = clone.getBoundingClientRect();
+    const cs = window.getComputedStyle(clone);
+    const mt = parseFloat(cs.marginTop || '0') || 0;
+    const mb = parseFloat(cs.marginBottom || '0') || 0;
+    return rect.height + mt + mb;
+  };
+
+  const resultPages: ConvertedPage[] = [];
+
+  try {
+    for (const srcPage of pages) {
+      // Skip auto-splitting pages that carry a full-page scanned background snapshot
+      if (srcPage.showBackground && srcPage.backgroundImageUrl) {
+        resultPages.push(srcPage);
+        continue;
+      }
+
+      const cleanHtml = sanitizeConverterHtml(srcPage.html || '<p><br></p>');
+      probe.innerHTML = cleanHtml;
+      if (probe.scrollHeight <= innerHeightPx + 10) {
+        resultPages.push({ ...srcPage, html: cleanHtml });
+        continue;
+      }
+
+      // Split overflowing blocks across pages cleanly
+      const children = Array.from(probe.children) as HTMLElement[];
+      if (children.length === 0) {
+        resultPages.push({ ...srcPage, html: cleanHtml });
+        continue;
+      }
+
+      let currentBlocks: string[] = [];
+      let currentHeight = 0;
+      let isFirstChunk = true;
+
+      const flushChunk = () => {
+        resultPages.push({
+          id: isFirstChunk ? srcPage.id : createConversaoId('pg'),
+          pageNumber: resultPages.length + 1,
+          html: sanitizeConverterHtml(currentBlocks.join('') || '<p><br></p>'),
+          floatingElements: isFirstChunk ? srcPage.floatingElements : [],
+          headerHtml: srcPage.headerHtml,
+          footerHtml: srcPage.footerHtml,
+        });
+        currentBlocks = [];
+        currentHeight = 0;
+        isFirstChunk = false;
+      };
+
+      const pushTableWithRowSplit = (tblEl: HTMLElement) => {
+        const colgroup = tblEl.querySelector(':scope > colgroup')?.outerHTML || '';
+        const tblStyle = tblEl.getAttribute('style') || '';
+        const thead = tblEl.querySelector(':scope > thead');
+        const theadHtml = thead ? thead.outerHTML : '';
+        const bodyRows = Array.from(
+          tblEl.querySelectorAll(':scope > tbody > tr, :scope > tr')
+        ) as HTMLElement[];
+
+        if (bodyRows.length <= 1) {
+          const h = measureBlockHeight(tblEl);
+          if (currentBlocks.length > 0 && currentHeight + h > innerHeightPx + 4) {
+            flushChunk();
+          }
+          currentBlocks.push(tblEl.outerHTML);
+          currentHeight += h;
+          return;
+        }
+
+        const firstRowHasTh =
+          !theadHtml &&
+          bodyRows[0] &&
+          Array.from(bodyRows[0].children).every((c) => c.tagName.toUpperCase() === 'TH');
+        const repeatedHeaderRowHtml = firstRowHasTh ? bodyRows[0].outerHTML : '';
+
+        let pendingRows: string[] = [];
+        const wrapRows = (rows: string[]) =>
+          `<table${tblStyle ? ` style="${tblStyle}"` : ''}>${colgroup}${theadHtml}<tbody>${rows.join('')}</tbody></table>`;
+
+        for (let rIdx = 0; rIdx < bodyRows.length; rIdx++) {
+          const rowEl = bodyRows[rIdx];
+          const rowOuter = rowEl.outerHTML;
+          const candidateRows = [...pendingRows, rowOuter];
+          probe.innerHTML = wrapRows(candidateRows);
+          const candidateHeight = probe.scrollHeight;
+
+          if (
+            currentHeight + candidateHeight > innerHeightPx + 4 &&
+            (pendingRows.length > 0 || currentBlocks.length > 0)
+          ) {
+            if (pendingRows.length > 0) {
+              currentBlocks.push(wrapRows(pendingRows));
+              pendingRows = [];
+            }
+            flushChunk();
+            if (repeatedHeaderRowHtml && rIdx > 0) {
+              pendingRows.push(repeatedHeaderRowHtml);
+            }
+            pendingRows.push(rowOuter);
+          } else {
+            pendingRows.push(rowOuter);
+          }
+        }
+
+        if (pendingRows.length > 0) {
+          const finalTbl = wrapRows(pendingRows);
+          probe.innerHTML = finalTbl;
+          currentBlocks.push(finalTbl);
+          currentHeight += probe.scrollHeight;
+        }
+      };
+
+      for (const child of children) {
+        const tag = child.tagName.toUpperCase();
+        const blockH = measureBlockHeight(child);
+
+        if (tag === 'TABLE' && blockH > innerHeightPx - currentHeight && blockH > innerHeightPx * 0.45) {
+          pushTableWithRowSplit(child);
+          continue;
+        }
+
+        if (currentBlocks.length > 0 && currentHeight + blockH > innerHeightPx + 4) {
+          flushChunk();
+        }
+        currentBlocks.push(child.outerHTML);
+        currentHeight += blockH;
+      }
+
+      if (currentBlocks.length > 0 || isFirstChunk) {
+        flushChunk();
+      }
+    }
+  } finally {
+    document.body.removeChild(probe);
+  }
+
+  return resultPages.map((p, idx) => ({ ...p, pageNumber: idx + 1 }));
+}
+
 // ── 1. LibreOffice Writer (.odt) High-Fidelity Native Parser ─────────────────
 
 interface OdtStyleDef {
   parentName?: string;
   family?: string;
+  masterPageName?: string;
   textCss: Record<string, string>;
+  fontSizePct?: number;
   paraCss: Record<string, string>;
   tableCss: Record<string, string>;
+  tableAlign?: string;
   colWidth?: string;
+  relColWidth?: number;
+  rowHeight?: string;
   cellCss: Record<string, string>;
   graphicAlign?: 'left' | 'center' | 'right';
+  graphicHPos?: string;
+  graphicHRel?: string;
+  graphicVPos?: string;
+  graphicVRel?: string;
+  graphicWrap?: string;
+  graphicRunThrough?: string;
+  graphicFillColor?: string;
+  graphicStrokeColor?: string;
+  graphicBorder?: string;
+  graphicPadding?: string;
+  graphicOpacity?: number;
+  graphicMarginLeft?: string;
+  graphicMarginRight?: string;
+  graphicMarginTop?: string;
+  graphicMarginBottom?: string;
   breakBeforePage?: boolean;
   breakAfterPage?: boolean;
 }
@@ -236,35 +431,112 @@ function cssRecordToString(rec: Record<string, string>): string {
     .join(';');
 }
 
-function parseOdtStylesXml(xmlDoc: Document | null, map: Map<string, OdtStyleDef>): void {
+function normalizeOdtBorder(raw: string | null): string | null {
+  if (!raw) return null;
+  const clean = raw.trim();
+  if (!clean) return null;
+  if (clean.toLowerCase() === 'none') return 'none';
+  // LibreOffice uses hairline widths like "0.06pt solid #000000" or "0.002cm solid #000000"
+  // which browsers round down to 0px unless snapped to at least 1px.
+  const parts = clean.split(/\s+/);
+  if (parts.length >= 2) {
+    const widthMm = parseCssLengthToMm(parts[0]);
+    if (widthMm !== null) {
+      const px = widthMm * MM_TO_PX;
+      const snappedWidth = px > 0 && px < 1 ? '1px' : `${Math.round(px * 10) / 10}px`;
+      return [snappedWidth, ...parts.slice(1)].join(' ');
+    }
+  }
+  return clean;
+}
+
+function parseOdtFontFaces(xmlDoc: Document | null, fontMap: Map<string, string>): void {
+  if (!xmlDoc) return;
+  const all = xmlDoc.getElementsByTagName('*');
+  for (let i = 0; i < all.length; i++) {
+    const el = all[i];
+    if (el.localName !== 'font-face') continue;
+    const name = attrLocal(el, 'name');
+    const fam = attrLocal(el, 'font-family');
+    if (name && fam) {
+      fontMap.set(name, fam.replace(/^['"]|['"]$/g, '').trim());
+    }
+  }
+}
+
+function parseOdtListStyles(xmlDoc: Document | null, listOrderedMap: Map<string, boolean>): void {
+  if (!xmlDoc) return;
+  const all = xmlDoc.getElementsByTagName('*');
+  for (let i = 0; i < all.length; i++) {
+    const el = all[i];
+    if (el.localName !== 'list-style') continue;
+    const name = attrLocal(el, 'name');
+    if (!name) continue;
+    const hasNumber = firstDescendantByLocal(el, 'list-level-style-number') !== null;
+    listOrderedMap.set(name, hasNumber);
+  }
+}
+
+function odtStyleKey(family: string, name: string): string {
+  return family ? `${family}:${name}` : name;
+}
+
+function parseOdtStylesXml(
+  xmlDoc: Document | null,
+  map: Map<string, OdtStyleDef>,
+  fontMap: Map<string, string>
+): void {
   if (!xmlDoc) return;
   const all = xmlDoc.getElementsByTagName('*');
   for (let i = 0; i < all.length; i++) {
     const el = all[i];
     if (el.localName !== 'style' && el.localName !== 'default-style') continue;
     const family = attrLocal(el, 'family') || '';
-    const name =
-      el.localName === 'default-style' ? `__default__${family}` : attrLocal(el, 'name') || '';
-    if (!name) continue;
+    const isDefault = el.localName === 'default-style';
+    const rawName = isDefault ? '__default__' : attrLocal(el, 'name') || '';
+    if (!rawName) continue;
 
-    const def: OdtStyleDef = map.get(name) || {
+    const key = odtStyleKey(family, rawName);
+    const parentRaw = attrLocal(el, 'parent-style-name');
+    const def: OdtStyleDef = map.get(key) || {
       family,
-      parentName: attrLocal(el, 'parent-style-name') || (family ? `__default__${family}` : undefined),
+      parentName: isDefault
+        ? undefined
+        : parentRaw || (family ? '__default__' : undefined),
       textCss: {},
       paraCss: {},
       tableCss: {},
       cellCss: {},
     };
-    if (attrLocal(el, 'parent-style-name')) {
-      def.parentName = attrLocal(el, 'parent-style-name') || def.parentName;
+    if (parentRaw) {
+      def.parentName = parentRaw;
+    }
+    const masterPage = attrLocal(el, 'master-page-name');
+    if (masterPage) {
+      def.masterPageName = masterPage;
     }
 
     const textProps = childElementsByLocal(el, 'text-properties')[0];
     if (textProps) {
-      const fontFamily = attrLocal(textProps, 'font-family') || attrLocal(textProps, 'font-name');
-      if (fontFamily) def.textCss['font-family'] = fontFamily.replace(/^['"]|['"]$/g, '');
+      const rawFontName = attrLocal(textProps, 'font-name');
+      const rawFontFamily = attrLocal(textProps, 'font-family');
+      const resolvedFont =
+        (rawFontName && fontMap.get(rawFontName)) ||
+        rawFontFamily ||
+        rawFontName;
+      if (resolvedFont) {
+        def.textCss['font-family'] = resolvedFont.replace(/^['"]|['"]$/g, '').trim();
+      }
+
       const fontSize = attrLocal(textProps, 'font-size');
-      if (fontSize && !fontSize.endsWith('%')) def.textCss['font-size'] = fontSize;
+      if (fontSize) {
+        const pctMatch = fontSize.trim().match(/^(\d+(?:\.\d+)?)%$/);
+        if (pctMatch) {
+          def.fontSizePct = parseFloat(pctMatch[1]) / 100;
+        } else {
+          def.textCss['font-size'] = fontSize;
+        }
+      }
       const fontWeight = attrLocal(textProps, 'font-weight');
       if (fontWeight) def.textCss['font-weight'] = fontWeight;
       const fontStyle = attrLocal(textProps, 'font-style');
@@ -273,14 +545,32 @@ function parseOdtStylesXml(xmlDoc: Document | null, map: Map<string, OdtStyleDef
       if (color && color !== 'transparent') def.textCss['color'] = color;
       const bg = attrLocal(textProps, 'background-color');
       if (bg && bg !== 'transparent') def.textCss['background-color'] = bg;
+
       const underline = attrLocal(textProps, 'text-underline-style');
       const strike = attrLocal(textProps, 'text-line-through-style');
       const decs: string[] = [];
       if (underline && underline !== 'none') decs.push('underline');
       if (strike && strike !== 'none') decs.push('line-through');
       if (decs.length > 0) def.textCss['text-decoration'] = decs.join(' ');
+      else if (underline === 'none' || strike === 'none') def.textCss['text-decoration'] = 'none';
+
       const transform = attrLocal(textProps, 'text-transform');
       if (transform && transform !== 'none') def.textCss['text-transform'] = transform;
+      const letterSpacing = attrLocal(textProps, 'letter-spacing');
+      if (letterSpacing && letterSpacing !== 'normal') {
+        def.textCss['letter-spacing'] = letterSpacing;
+      }
+      const textPos = attrLocal(textProps, 'text-position');
+      if (textPos) {
+        const lowerPos = textPos.toLowerCase();
+        if (lowerPos.startsWith('super') || /^\+?\d/.test(lowerPos)) {
+          def.textCss['vertical-align'] = 'super';
+          def.textCss['font-size'] = def.textCss['font-size'] || '0.72em';
+        } else if (lowerPos.startsWith('sub') || /^-\d/.test(lowerPos)) {
+          def.textCss['vertical-align'] = 'sub';
+          def.textCss['font-size'] = def.textCss['font-size'] || '0.72em';
+        }
+      }
     }
 
     const paraProps = childElementsByLocal(el, 'paragraph-properties')[0];
@@ -297,26 +587,41 @@ function parseOdtStylesXml(xmlDoc: Document | null, map: Map<string, OdtStyleDef
                 : align;
         def.paraCss['text-align'] = mapped;
       }
+      const mShorthand = attrLocal(paraProps, 'margin');
+      if (mShorthand) def.paraCss['margin'] = mShorthand;
       const mt = attrLocal(paraProps, 'margin-top');
-      if (mt) def.paraCss['margin-top'] = mt;
+      if (mt !== null) def.paraCss['margin-top'] = mt;
       const mb = attrLocal(paraProps, 'margin-bottom');
-      if (mb) def.paraCss['margin-bottom'] = mb;
+      if (mb !== null) def.paraCss['margin-bottom'] = mb;
       const ml = attrLocal(paraProps, 'margin-left');
-      if (ml) def.paraCss['margin-left'] = ml;
+      if (ml !== null) def.paraCss['margin-left'] = ml;
       const mr = attrLocal(paraProps, 'margin-right');
-      if (mr) def.paraCss['margin-right'] = mr;
+      if (mr !== null) def.paraCss['margin-right'] = mr;
       const indent = attrLocal(paraProps, 'text-indent');
-      if (indent) def.paraCss['text-indent'] = indent;
+      if (indent !== null) def.paraCss['text-indent'] = indent;
+
       const lh = attrLocal(paraProps, 'line-height');
-      if (lh && lh !== 'normal') def.paraCss['line-height'] = lh;
+      if (lh && lh !== 'normal') {
+        const pct = lh.trim().match(/^(\d+(?:\.\d+)?)%$/);
+        if (pct) {
+          // LibreOffice 100% single spacing ≈ CSS 1.18 line-height
+          const factor = Math.max(0.85, Math.min(3.5, (parseFloat(pct[1]) / 100) * 1.15));
+          def.paraCss['line-height'] = String(Math.round(factor * 100) / 100);
+        } else {
+          def.paraCss['line-height'] = lh;
+        }
+      }
+
       const bg = attrLocal(paraProps, 'background-color');
       if (bg && bg !== 'transparent') def.paraCss['background-color'] = bg;
       for (const side of ['border', 'border-top', 'border-right', 'border-bottom', 'border-left']) {
-        const b = attrLocal(paraProps, side);
-        if (b && b !== 'none') def.paraCss[side] = b;
+        const b = normalizeOdtBorder(attrLocal(paraProps, side));
+        if (b) def.paraCss[side] = b;
       }
-      const pad = attrLocal(paraProps, 'padding');
-      if (pad) def.paraCss['padding'] = pad;
+      for (const side of ['padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left']) {
+        const p = attrLocal(paraProps, side);
+        if (p !== null) def.paraCss[side] = p;
+      }
       if (attrLocal(paraProps, 'break-before') === 'page') def.breakBeforePage = true;
       if (attrLocal(paraProps, 'break-after') === 'page') def.breakAfterPage = true;
     }
@@ -324,61 +629,182 @@ function parseOdtStylesXml(xmlDoc: Document | null, map: Map<string, OdtStyleDef
     const tblProps = childElementsByLocal(el, 'table-properties')[0];
     if (tblProps) {
       const width = attrLocal(tblProps, 'width');
+      const relWidth = attrLocal(tblProps, 'rel-width');
       if (width) def.tableCss['width'] = width;
+      else if (relWidth) def.tableCss['width'] = relWidth;
+      const align = attrLocal(tblProps, 'align');
+      if (align) def.tableAlign = align;
+      const mt = attrLocal(tblProps, 'margin-top');
+      if (mt !== null) def.tableCss['margin-top'] = mt;
+      const mb = attrLocal(tblProps, 'margin-bottom');
+      if (mb !== null) def.tableCss['margin-bottom'] = mb;
+      const ml = attrLocal(tblProps, 'margin-left');
+      if (ml !== null) def.tableCss['margin-left'] = ml;
+      const mr = attrLocal(tblProps, 'margin-right');
+      if (mr !== null) def.tableCss['margin-right'] = mr;
+      const bg = attrLocal(tblProps, 'background-color');
+      if (bg && bg !== 'transparent') def.tableCss['background-color'] = bg;
     }
 
     const colProps = childElementsByLocal(el, 'table-column-properties')[0];
     if (colProps) {
       const cw = attrLocal(colProps, 'column-width');
       if (cw) def.colWidth = cw;
+      const rcw = attrLocal(colProps, 'rel-column-width');
+      if (rcw) {
+        const num = parseFloat(rcw.replace('*', ''));
+        if (Number.isFinite(num) && num > 0) def.relColWidth = num;
+      }
+    }
+
+    const rowProps = childElementsByLocal(el, 'table-row-properties')[0];
+    if (rowProps) {
+      const rh = attrLocal(rowProps, 'row-height') || attrLocal(rowProps, 'min-row-height');
+      if (rh) def.rowHeight = rh;
+      if (attrLocal(rowProps, 'break-before') === 'page') def.breakBeforePage = true;
+      if (attrLocal(rowProps, 'break-after') === 'page') def.breakAfterPage = true;
     }
 
     const cellProps = childElementsByLocal(el, 'table-cell-properties')[0];
     if (cellProps) {
       for (const side of ['border', 'border-top', 'border-right', 'border-bottom', 'border-left']) {
-        const b = attrLocal(cellProps, side);
+        const b = normalizeOdtBorder(attrLocal(cellProps, side));
         if (b) def.cellCss[side] = b;
       }
       const bg = attrLocal(cellProps, 'background-color');
       if (bg && bg !== 'transparent') def.cellCss['background-color'] = bg;
-      const pad = attrLocal(cellProps, 'padding');
-      if (pad) def.cellCss['padding'] = pad;
+      for (const side of ['padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left']) {
+        const pad = attrLocal(cellProps, side);
+        if (pad !== null) def.cellCss[side] = pad;
+      }
       const va = attrLocal(cellProps, 'vertical-align');
-      if (va) def.cellCss['vertical-align'] = va;
+      if (va) {
+        def.cellCss['vertical-align'] = va === 'automatic' ? 'top' : va;
+      }
     }
 
     const graphicProps = childElementsByLocal(el, 'graphic-properties')[0];
     if (graphicProps) {
       const hpos = attrLocal(graphicProps, 'horizontal-pos');
-      if (hpos === 'center') def.graphicAlign = 'center';
-      else if (hpos === 'right' || hpos === 'outside') def.graphicAlign = 'right';
-      else if (hpos === 'left' || hpos === 'inside') def.graphicAlign = 'left';
+      if (hpos) {
+        def.graphicHPos = hpos;
+        if (hpos === 'center') def.graphicAlign = 'center';
+        else if (hpos === 'right' || hpos === 'outside') def.graphicAlign = 'right';
+        else if (hpos === 'left' || hpos === 'inside') def.graphicAlign = 'left';
+      }
+      const hrel = attrLocal(graphicProps, 'horizontal-rel');
+      if (hrel) def.graphicHRel = hrel;
+      const vpos = attrLocal(graphicProps, 'vertical-pos');
+      if (vpos) def.graphicVPos = vpos;
+      const vrel = attrLocal(graphicProps, 'vertical-rel');
+      if (vrel) def.graphicVRel = vrel;
+      const wrap = attrLocal(graphicProps, 'wrap');
+      if (wrap) def.graphicWrap = wrap;
+      const runThrough = attrLocal(graphicProps, 'run-through');
+      if (runThrough) def.graphicRunThrough = runThrough;
+
+      const fill = attrLocal(graphicProps, 'fill');
+      const fillColor = attrLocal(graphicProps, 'fill-color') || attrLocal(graphicProps, 'background-color');
+      if (fill === 'none') {
+        def.graphicFillColor = 'transparent';
+      } else if (fillColor && fillColor !== 'transparent') {
+        def.graphicFillColor = fillColor;
+      }
+
+      const stroke = attrLocal(graphicProps, 'stroke');
+      const strokeColor = attrLocal(graphicProps, 'stroke-color');
+      if (stroke === 'none') {
+        def.graphicStrokeColor = 'transparent';
+      } else if (strokeColor) {
+        def.graphicStrokeColor = strokeColor;
+      }
+      const gBorder = normalizeOdtBorder(attrLocal(graphicProps, 'border'));
+      if (gBorder) def.graphicBorder = gBorder;
+      const gPad = attrLocal(graphicProps, 'padding');
+      if (gPad) def.graphicPadding = gPad;
+
+      const opacityRaw = attrLocal(graphicProps, 'opacity') || attrLocal(graphicProps, 'image-opacity');
+      if (opacityRaw) {
+        const pct = opacityRaw.trim().match(/^(\d+(?:\.\d+)?)%$/);
+        if (pct) {
+          def.graphicOpacity = Math.max(0.05, Math.min(1, parseFloat(pct[1]) / 100));
+        }
+      }
+      const gml = attrLocal(graphicProps, 'margin-left');
+      if (gml) def.graphicMarginLeft = gml;
+      const gmr = attrLocal(graphicProps, 'margin-right');
+      if (gmr) def.graphicMarginRight = gmr;
+      const gmt = attrLocal(graphicProps, 'margin-top');
+      if (gmt) def.graphicMarginTop = gmt;
+      const gmb = attrLocal(graphicProps, 'margin-bottom');
+      if (gmb) def.graphicMarginBottom = gmb;
     }
 
-    map.set(name, def);
+    map.set(key, def);
+    // Keep bare fallback when not conflicting
+    if (!isDefault && !map.has(rawName)) {
+      map.set(rawName, def);
+    }
   }
 }
 
 function resolveOdtStyle(
   name: string | null,
+  family: string,
   map: Map<string, OdtStyleDef>,
   depth = 0
 ): OdtStyleDef {
   const empty: OdtStyleDef = { textCss: {}, paraCss: {}, tableCss: {}, cellCss: {} };
-  if (!name || depth > 8) return empty;
-  const current = map.get(name);
-  if (!current) return empty;
+  if (!name || depth > 10) return empty;
+  const current = map.get(odtStyleKey(family, name)) || map.get(name);
+  if (!current) {
+    if (name !== '__default__' && family) {
+      return resolveOdtStyle('__default__', family, map, depth + 1);
+    }
+    return empty;
+  }
   const parent = current.parentName
-    ? resolveOdtStyle(current.parentName, map, depth + 1)
+    ? resolveOdtStyle(current.parentName, current.family || family, map, depth + 1)
     : empty;
+
+  const mergedTextCss: Record<string, string> = { ...parent.textCss, ...current.textCss };
+  // Resolve relative percentage font-size against parent font-size
+  if (current.fontSizePct && !current.textCss['font-size']) {
+    const parentSize = parent.textCss['font-size'] || '12pt';
+    const m = parentSize.match(/^(\d+(?:\.\d+)?)(pt|px|mm|cm)$/i);
+    if (m) {
+      const computed = Math.round(parseFloat(m[1]) * current.fontSizePct * 10) / 10;
+      mergedTextCss['font-size'] = `${computed}${m[2]}`;
+    }
+  }
+
   return {
     family: current.family || parent.family,
-    textCss: { ...parent.textCss, ...current.textCss },
+    masterPageName: current.masterPageName || parent.masterPageName,
+    textCss: mergedTextCss,
     paraCss: { ...parent.paraCss, ...current.paraCss },
     tableCss: { ...parent.tableCss, ...current.tableCss },
+    tableAlign: current.tableAlign || parent.tableAlign,
     colWidth: current.colWidth || parent.colWidth,
+    relColWidth: current.relColWidth ?? parent.relColWidth,
+    rowHeight: current.rowHeight || parent.rowHeight,
     cellCss: { ...parent.cellCss, ...current.cellCss },
     graphicAlign: current.graphicAlign || parent.graphicAlign,
+    graphicHPos: current.graphicHPos || parent.graphicHPos,
+    graphicHRel: current.graphicHRel || parent.graphicHRel,
+    graphicVPos: current.graphicVPos || parent.graphicVPos,
+    graphicVRel: current.graphicVRel || parent.graphicVRel,
+    graphicWrap: current.graphicWrap || parent.graphicWrap,
+    graphicRunThrough: current.graphicRunThrough || parent.graphicRunThrough,
+    graphicFillColor: current.graphicFillColor || parent.graphicFillColor,
+    graphicStrokeColor: current.graphicStrokeColor || parent.graphicStrokeColor,
+    graphicBorder: current.graphicBorder || parent.graphicBorder,
+    graphicPadding: current.graphicPadding || parent.graphicPadding,
+    graphicOpacity: current.graphicOpacity ?? parent.graphicOpacity,
+    graphicMarginLeft: current.graphicMarginLeft || parent.graphicMarginLeft,
+    graphicMarginRight: current.graphicMarginRight || parent.graphicMarginRight,
+    graphicMarginTop: current.graphicMarginTop || parent.graphicMarginTop,
+    graphicMarginBottom: current.graphicMarginBottom || parent.graphicMarginBottom,
     breakBeforePage: Boolean(current.breakBeforePage),
     breakAfterPage: Boolean(current.breakAfterPage),
   };
@@ -397,44 +823,7 @@ async function parseOdtFile(file: File): Promise<ParsedDocumentBundle> {
   const contentDoc = parser.parseFromString(contentStr, 'application/xml');
   const stylesDoc = stylesStr ? parser.parseFromString(stylesStr, 'application/xml') : null;
 
-  const layout = createDefaultPageLayout();
-
-  // Extract exact LibreOffice page layout properties (size, orientation, margins)
-  const pageLayoutProps =
-    (stylesDoc && firstDescendantByLocal(stylesDoc, 'page-layout-properties')) ||
-    firstDescendantByLocal(contentDoc, 'page-layout-properties');
-  if (pageLayoutProps) {
-    const pw = parseCssLengthToMm(attrLocal(pageLayoutProps, 'page-width'));
-    const ph = parseCssLengthToMm(attrLocal(pageLayoutProps, 'page-height'));
-    if (pw && pw > 80 && pw < 600) layout.widthMm = Math.round(pw * 10) / 10;
-    if (ph && ph > 80 && ph < 600) layout.heightMm = Math.round(ph * 10) / 10;
-    const orient = attrLocal(pageLayoutProps, 'print-orientation');
-    if (orient === 'landscape' || (pw && ph && pw > ph)) {
-      layout.orientation = 'landscape';
-    }
-    const mt = parseCssLengthToMm(attrLocal(pageLayoutProps, 'margin-top'));
-    const mr = parseCssLengthToMm(attrLocal(pageLayoutProps, 'margin-right'));
-    const mb = parseCssLengthToMm(attrLocal(pageLayoutProps, 'margin-bottom'));
-    const ml = parseCssLengthToMm(attrLocal(pageLayoutProps, 'margin-left'));
-    if (mt !== null && mt >= 0 && mt <= 80) layout.marginTopMm = Math.round(mt * 10) / 10;
-    if (mr !== null && mr >= 0 && mr <= 80) layout.marginRightMm = Math.round(mr * 10) / 10;
-    if (mb !== null && mb >= 0 && mb <= 80) layout.marginBottomMm = Math.round(mb * 10) / 10;
-    if (ml !== null && ml >= 0 && ml <= 80) layout.marginLeftMm = Math.round(ml * 10) / 10;
-  }
-
-  const styleMap = new Map<string, OdtStyleDef>();
-  parseOdtStylesXml(stylesDoc, styleMap);
-  parseOdtStylesXml(contentDoc, styleMap);
-
-  const defaultPara = resolveOdtStyle('__default__paragraph', styleMap);
-  if (defaultPara.textCss['font-family']) {
-    layout.defaultFontFamily = defaultPara.textCss['font-family'].split(',')[0].trim();
-  }
-  if (defaultPara.textCss['font-size'] && defaultPara.textCss['font-size'].endsWith('pt')) {
-    layout.defaultFontSizePt = defaultPara.textCss['font-size'];
-  }
-
-  // Preload all Pictures/* images safely
+  // Preload all embedded Pictures/* (and any image paths) safely first so page backgrounds can resolve too
   const imageCache = new Map<string, string>();
   let loadedImgCount = 0;
   for (const name of Object.keys(zip.files)) {
@@ -449,9 +838,133 @@ async function parseOdtFile(file: File): Promise<ParsedDocumentBundle> {
     }
   }
 
+  const resolveImageHref = (href: string | null): string | null => {
+    if (!href) return null;
+    const clean = href.replace(/^\.?\//, '');
+    return imageCache.get(clean) || imageCache.get(clean.toLowerCase()) || null;
+  };
+
+  const layout = createDefaultPageLayout();
+  layout.defaultFontFamily = 'Liberation Serif';
+  layout.defaultFontSizePt = '12pt';
+  layout.defaultLineHeight = '1.18';
+
+  // Resolve active Master Page ("Standard" or first master page) -> exact Page Layout
+  let activeMasterPage: Element | null = null;
+  let pageLayoutProps: Element | null = null;
+
+  if (stylesDoc) {
+    const allStylesNodes = stylesDoc.getElementsByTagName('*');
+    const masterPages: Element[] = [];
+    const pageLayouts = new Map<string, Element>();
+    for (let i = 0; i < allStylesNodes.length; i++) {
+      const n = allStylesNodes[i];
+      if (n.localName === 'master-page') masterPages.push(n);
+      if (n.localName === 'page-layout') {
+        const plName = attrLocal(n, 'name');
+        if (plName) pageLayouts.set(plName, n);
+      }
+    }
+    activeMasterPage =
+      masterPages.find((mp) => attrLocal(mp, 'name') === 'Standard') || masterPages[0] || null;
+    const targetPlName = activeMasterPage ? attrLocal(activeMasterPage, 'page-layout-name') : null;
+    const matchedPl = (targetPlName && pageLayouts.get(targetPlName)) || null;
+    pageLayoutProps =
+      (matchedPl && childElementsByLocal(matchedPl, 'page-layout-properties')[0]) ||
+      firstDescendantByLocal(stylesDoc, 'page-layout-properties');
+  }
+  if (!pageLayoutProps) {
+    pageLayoutProps = firstDescendantByLocal(contentDoc, 'page-layout-properties');
+  }
+
+  if (pageLayoutProps) {
+    const pw = parseCssLengthToMm(attrLocal(pageLayoutProps, 'page-width'));
+    const ph = parseCssLengthToMm(attrLocal(pageLayoutProps, 'page-height'));
+    if (pw && pw > 60 && pw < 600) layout.widthMm = Math.round(pw * 10) / 10;
+    if (ph && ph > 60 && ph < 600) layout.heightMm = Math.round(ph * 10) / 10;
+    const orient = attrLocal(pageLayoutProps, 'print-orientation');
+    if (orient === 'landscape' || (pw && ph && pw > ph)) {
+      layout.orientation = 'landscape';
+    }
+    const mt = parseCssLengthToMm(attrLocal(pageLayoutProps, 'margin-top'));
+    const mr = parseCssLengthToMm(attrLocal(pageLayoutProps, 'margin-right'));
+    const mb = parseCssLengthToMm(attrLocal(pageLayoutProps, 'margin-bottom'));
+    const ml = parseCssLengthToMm(attrLocal(pageLayoutProps, 'margin-left'));
+    if (mt !== null && mt >= 0 && mt <= 80) layout.marginTopMm = Math.round(mt * 10) / 10;
+    if (mr !== null && mr >= 0 && mr <= 80) layout.marginRightMm = Math.round(mr * 10) / 10;
+    if (mb !== null && mb >= 0 && mb <= 80) layout.marginBottomMm = Math.round(mb * 10) / 10;
+    if (ml !== null && ml >= 0 && ml <= 80) layout.marginLeftMm = Math.round(ml * 10) / 10;
+
+    // Extract page-level background color, page background image, and page borders
+    const pageBg = attrLocal(pageLayoutProps, 'background-color');
+    if (pageBg && pageBg !== 'transparent') {
+      layout.pageBackgroundColor = pageBg;
+    }
+    const bgImgEl = childElementsByLocal(pageLayoutProps, 'background-image')[0];
+    if (bgImgEl) {
+      const bgImgUrl = resolveImageHref(attrLocal(bgImgEl, 'href'));
+      if (bgImgUrl) layout.pageBackgroundImageUrl = bgImgUrl;
+    }
+    const bAll = normalizeOdtBorder(attrLocal(pageLayoutProps, 'border'));
+    const bTop = normalizeOdtBorder(attrLocal(pageLayoutProps, 'border-top')) || bAll;
+    const bRight = normalizeOdtBorder(attrLocal(pageLayoutProps, 'border-right')) || bAll;
+    const bBottom = normalizeOdtBorder(attrLocal(pageLayoutProps, 'border-bottom')) || bAll;
+    const bLeft = normalizeOdtBorder(attrLocal(pageLayoutProps, 'border-left')) || bAll;
+    if (bTop && bTop !== 'none') layout.pageBorderTop = bTop;
+    if (bRight && bRight !== 'none') layout.pageBorderRight = bRight;
+    if (bBottom && bBottom !== 'none') layout.pageBorderBottom = bBottom;
+    if (bLeft && bLeft !== 'none') layout.pageBorderLeft = bLeft;
+    const bPad = parseCssLengthToMm(attrLocal(pageLayoutProps, 'padding'));
+    if (bPad !== null && bPad >= 0 && bPad <= 30) {
+      layout.pageBorderPaddingMm = Math.round(bPad * 10) / 10;
+    }
+  }
+
+  // Parse font-face declarations, list styles, and family-scoped styles
+  const fontFaceMap = new Map<string, string>();
+  parseOdtFontFaces(stylesDoc, fontFaceMap);
+  parseOdtFontFaces(contentDoc, fontFaceMap);
+
+  const listOrderedMap = new Map<string, boolean>();
+  parseOdtListStyles(stylesDoc, listOrderedMap);
+  parseOdtListStyles(contentDoc, listOrderedMap);
+
+  const styleMap = new Map<string, OdtStyleDef>();
+  parseOdtStylesXml(stylesDoc, styleMap, fontFaceMap);
+  parseOdtStylesXml(contentDoc, styleMap, fontFaceMap);
+
+  const defaultPara = resolveOdtStyle('Standard', 'paragraph', styleMap);
+  const rootDefaultPara = resolveOdtStyle('__default__', 'paragraph', styleMap);
+  const chosenFont = defaultPara.textCss['font-family'] || rootDefaultPara.textCss['font-family'];
+  const chosenSize = defaultPara.textCss['font-size'] || rootDefaultPara.textCss['font-size'];
+  const chosenLh = defaultPara.paraCss['line-height'] || rootDefaultPara.paraCss['line-height'];
+  if (chosenFont) {
+    layout.defaultFontFamily = chosenFont.split(',')[0].replace(/^['"]|['"]$/g, '').trim();
+  }
+  if (chosenSize && /pt$/i.test(chosenSize)) {
+    layout.defaultFontSizePt = chosenSize;
+  }
+  if (chosenLh && /^\d+(?:\.\d+)?$/.test(chosenLh)) {
+    layout.defaultLineHeight = chosenLh;
+  }
+
+  const pageDimsPx = getEffectivePageDimensionsPx(layout);
+  const marginLeftPx = mmToPx(layout.marginLeftMm);
+  const marginTopPx = mmToPx(layout.marginTopMm);
+  const marginRightPx = mmToPx(layout.marginRightMm);
+  const contentWidthPx = Math.max(120, pageDimsPx.widthPx - marginLeftPx - marginRightPx);
+
   const pagesData: { blocks: string[]; floating: FloatingElement[] }[] = [
     { blocks: [], floating: [] },
   ];
+
+  const ensurePageAtIndex = (pageIndex: number): { blocks: string[]; floating: FloatingElement[] } => {
+    const safeIdx = Math.max(0, Math.min(80, pageIndex));
+    while (pagesData.length <= safeIdx) {
+      pagesData.push({ blocks: [], floating: [] });
+    }
+    return pagesData[safeIdx];
+  };
 
   const ensureNewPage = () => {
     const cur = pagesData[pagesData.length - 1];
@@ -460,8 +973,231 @@ async function parseOdtFile(file: File): Promise<ParsedDocumentBundle> {
     }
   };
 
-  const renderInlineNodes = (parent: Element, currentFloating: FloatingElement[]): string => {
+  const computeFramePositionPx = (
+    el: Element,
+    frameStyle: OdtStyleDef,
+    wPx: number
+  ): { xPx: number; yPx: number } => {
+    const rawX = parseCssLengthToPx(attrLocal(el, 'x'));
+    const rawY = parseCssLengthToPx(attrLocal(el, 'y'));
+    const anchorType = attrLocal(el, 'anchor-type') || 'paragraph';
+    const hRel = frameStyle.graphicHRel || (anchorType === 'page' ? 'page' : 'paragraph');
+    const vRel = frameStyle.graphicVRel || (anchorType === 'page' ? 'page' : 'paragraph');
+    const hPos = frameStyle.graphicHPos || 'from-left';
+
+    const baseX = hRel === 'page' ? 0 : marginLeftPx;
+    const areaW = hRel === 'page' ? pageDimsPx.widthPx : contentWidthPx;
+
+    let xPx = rawX !== null ? baseX + rawX : baseX;
+    if (hPos === 'center') {
+      xPx = Math.round(baseX + (areaW - wPx) / 2);
+    } else if (hPos === 'right' || hPos === 'outside') {
+      xPx = Math.round(baseX + areaW - wPx);
+    } else if (hPos === 'left' || hPos === 'inside') {
+      xPx = baseX;
+    }
+
+    const baseY = vRel === 'page' ? 0 : marginTopPx;
+    const yPx = rawY !== null ? baseY + rawY : baseY;
+    return {
+      xPx: Math.max(0, Math.min(pageDimsPx.widthPx - 16, xPx)),
+      yPx: Math.max(0, Math.min(pageDimsPx.heightPx - 16, yPx)),
+    };
+  };
+
+  const renderDrawingNode = (
+    el: Element,
+    currentFloating: FloatingElement[],
+    inTableCell: boolean
+  ): string => {
+    const ln = el.localName;
+
+    // Recurse into grouped shapes <draw:g>
+    if (ln === 'g') {
+      return Array.from(el.children)
+        .map((ch) => renderDrawingNode(ch, currentFloating, inTableCell))
+        .join('');
+    }
+
+    const frameStyle = resolveOdtStyle(
+      attrLocal(el, 'style-name') || attrLocal(el, 'text-style-name'),
+      'graphic',
+      styleMap
+    );
+    const anchorType = attrLocal(el, 'anchor-type') || 'as-char';
+    const anchorPageRaw = parseInt(attrLocal(el, 'anchor-page-number') || '0', 10);
+    const targetFloating =
+      anchorType === 'page' && anchorPageRaw >= 1
+        ? ensurePageAtIndex(anchorPageRaw - 1).floating
+        : currentFloating;
+
+    const rawW = parseCssLengthToPx(attrLocal(el, 'width'));
+    const rawH = parseCssLengthToPx(attrLocal(el, 'height'));
+    const isBackground = frameStyle.graphicRunThrough === 'background';
+    const isRunThrough = frameStyle.graphicWrap === 'run-through' || isBackground;
+    const hasCoords = attrLocal(el, 'x') !== null || attrLocal(el, 'y') !== null;
+
+    // Handle decorative shapes (<draw:rect>, <draw:custom-shape>, <draw:line>)
+    if (ln === 'rect' || ln === 'custom-shape') {
+      const innerParas = Array.from(el.children)
+        .map((ch) => renderBlockElement(ch, targetFloating, true))
+        .join('');
+      const hasVisual =
+        Boolean(innerParas.trim()) ||
+        (frameStyle.graphicFillColor && frameStyle.graphicFillColor !== 'transparent') ||
+        (frameStyle.graphicStrokeColor && frameStyle.graphicStrokeColor !== 'transparent');
+      if (!hasVisual) return '';
+
+      const wPx = Math.max(24, Math.min(pageDimsPx.widthPx, rawW || 180));
+      const hPx = Math.max(16, Math.min(pageDimsPx.heightPx, rawH || 60));
+      if (!inTableCell && (anchorType === 'page' || isRunThrough || hasCoords)) {
+        const pos = computeFramePositionPx(el, frameStyle, wPx);
+        targetFloating.push({
+          id: createConversaoId('shp'),
+          kind: 'textbox',
+          xPx: pos.xPx,
+          yPx: pos.yPx,
+          widthPx: wPx,
+          heightPx: hPx,
+          rotationDeg: 0,
+          opacity: frameStyle.graphicOpacity ?? 1,
+          layer: isBackground ? 'behind' : 'front',
+          textHtml: sanitizeConverterHtml(innerParas || '<p><br></p>'),
+          bgColor: frameStyle.graphicFillColor || 'transparent',
+          borderColor: frameStyle.graphicStrokeColor || 'transparent',
+        });
+        return '';
+      }
+      if (innerParas.trim()) {
+        const boxCss: Record<string, string> = {};
+        if (frameStyle.graphicFillColor && frameStyle.graphicFillColor !== 'transparent') {
+          boxCss['background-color'] = frameStyle.graphicFillColor;
+        }
+        if (frameStyle.graphicStrokeColor && frameStyle.graphicStrokeColor !== 'transparent') {
+          boxCss['border'] = `1px solid ${frameStyle.graphicStrokeColor}`;
+        }
+        if (frameStyle.graphicPadding) boxCss['padding'] = frameStyle.graphicPadding;
+        return `<div style="${cssRecordToString(boxCss)}">${innerParas}</div>`;
+      }
+      return '';
+    }
+
+    if (ln !== 'frame') return '';
+
+    // 1) Embedded image inside <draw:frame>
+    const imgEl = firstDescendantByLocal(el, 'image');
+    const src = imgEl ? resolveImageHref(attrLocal(imgEl, 'href')) : null;
+    if (src) {
+      const wPx = Math.max(16, Math.min(pageDimsPx.widthPx, rawW || 220));
+      const hPx = Math.max(16, Math.min(pageDimsPx.heightPx, rawH || 160));
+      const alt = attrLocal(el, 'name') || 'Imagem do documento';
+
+      // Page-anchored, background watermarks, or run-through overlays -> FloatingElement
+      if (anchorType === 'page' || (!inTableCell && isRunThrough)) {
+        const pos = computeFramePositionPx(el, frameStyle, wPx);
+        targetFloating.push({
+          id: createConversaoId('img'),
+          kind: 'image',
+          xPx: pos.xPx,
+          yPx: pos.yPx,
+          widthPx: wPx,
+          heightPx: hPx,
+          rotationDeg: 0,
+          opacity: frameStyle.graphicOpacity ?? 1,
+          layer: isBackground ? 'behind' : 'front',
+          src,
+          alt,
+          objectFit: 'contain',
+          borderRadiusPx: 0,
+        });
+        return '';
+      }
+
+      // Paragraph/char anchored side-wrapped images (LibreOffice left/right wrap)
+      const imgId = createConversaoId('inimg');
+      if (
+        !inTableCell &&
+        anchorType !== 'as-char' &&
+        (frameStyle.graphicWrap === 'right' ||
+          frameStyle.graphicWrap === 'left' ||
+          frameStyle.graphicWrap === 'parallel' ||
+          frameStyle.graphicWrap === 'dynamic') &&
+        (frameStyle.graphicAlign === 'left' || frameStyle.graphicAlign === 'right')
+      ) {
+        const floatSide = frameStyle.graphicAlign === 'right' ? 'right' : 'left';
+        const mStyle =
+          floatSide === 'left'
+            ? `float:left;margin:0 ${frameStyle.graphicMarginRight || '10px'} ${frameStyle.graphicMarginBottom || '6px'} 0;`
+            : `float:right;margin:0 0 ${frameStyle.graphicMarginBottom || '6px'} ${frameStyle.graphicMarginLeft || '10px'};`;
+        return `<img data-conv-img-id="${imgId}" src="${src}" alt="${escapeConverterHtmlText(alt)}" width="${wPx}" height="${hPx}" style="${mStyle}width:${wPx}px;max-width:100%;height:auto;" />`;
+      }
+
+      // Inline or block-aligned image
+      const alignCss =
+        anchorType === 'as-char'
+          ? 'display:inline-block;vertical-align:middle;'
+          : frameStyle.graphicAlign === 'center'
+            ? 'display:block;margin:2px auto;'
+            : frameStyle.graphicAlign === 'right'
+              ? 'display:block;margin:2px 0 2px auto;'
+              : 'display:inline-block;vertical-align:middle;';
+      return `<img data-conv-img-id="${imgId}" src="${src}" alt="${escapeConverterHtmlText(alt)}" width="${wPx}" height="${hPx}" style="${alignCss}width:${wPx}px;max-width:100%;height:auto;" />`;
+    }
+
+    // 2) Text-box inside <draw:frame>
+    const tb = firstDescendantByLocal(el, 'text-box');
+    if (tb) {
+      const tbBlocks = Array.from(tb.children)
+        .map((ch) => renderBlockElement(ch, targetFloating, true))
+        .join('');
+      const wPx = Math.max(48, Math.min(pageDimsPx.widthPx, rawW || 240));
+      const hPx = Math.max(24, Math.min(pageDimsPx.heightPx, rawH || 80));
+
+      if (!inTableCell && (anchorType === 'page' || isRunThrough || (anchorType !== 'as-char' && hasCoords))) {
+        const pos = computeFramePositionPx(el, frameStyle, wPx);
+        const borderColor =
+          frameStyle.graphicBorder && frameStyle.graphicBorder !== 'none'
+            ? frameStyle.graphicBorder.split(/\s+/).pop() || '#333333'
+            : frameStyle.graphicStrokeColor || 'transparent';
+        targetFloating.push({
+          id: createConversaoId('tb'),
+          kind: 'textbox',
+          xPx: pos.xPx,
+          yPx: pos.yPx,
+          widthPx: wPx,
+          heightPx: hPx,
+          rotationDeg: 0,
+          opacity: frameStyle.graphicOpacity ?? 1,
+          layer: isBackground ? 'behind' : 'front',
+          textHtml: sanitizeConverterHtml(tbBlocks || '<p><br></p>'),
+          bgColor: frameStyle.graphicFillColor || 'transparent',
+          borderColor,
+        });
+        return '';
+      }
+
+      const boxCss: Record<string, string> = {};
+      if (frameStyle.graphicFillColor && frameStyle.graphicFillColor !== 'transparent') {
+        boxCss['background-color'] = frameStyle.graphicFillColor;
+      }
+      if (frameStyle.graphicBorder && frameStyle.graphicBorder !== 'none') {
+        boxCss['border'] = frameStyle.graphicBorder;
+      }
+      if (frameStyle.graphicPadding) boxCss['padding'] = frameStyle.graphicPadding;
+      const styleStr = cssRecordToString(boxCss);
+      return styleStr ? `<div style="${styleStr}">${tbBlocks}</div>` : tbBlocks;
+    }
+
+    return '';
+  };
+
+  const renderInlineNodes = (
+    parent: Element,
+    currentFloating: FloatingElement[],
+    inTableCell: boolean
+  ): { html: string; hasSoftPageBreak: boolean } => {
     let html = '';
+    let hasSoftPageBreak = false;
     for (let i = 0; i < parent.childNodes.length; i++) {
       const node = parent.childNodes[i];
       if (node.nodeType === Node.TEXT_NODE) {
@@ -470,203 +1206,262 @@ async function parseOdtFile(file: File): Promise<ParsedDocumentBundle> {
         const el = node as Element;
         const ln = el.localName;
         if (ln === 'span') {
-          const st = resolveOdtStyle(attrLocal(el, 'style-name'), styleMap);
+          const st = resolveOdtStyle(attrLocal(el, 'style-name'), 'text', styleMap);
           const css = cssRecordToString(st.textCss);
-          const inner = renderInlineNodes(el, currentFloating);
-          html += css ? `<span style="${css}">${inner}</span>` : inner;
+          const inner = renderInlineNodes(el, currentFloating, inTableCell);
+          if (inner.hasSoftPageBreak) hasSoftPageBreak = true;
+          html += css ? `<span style="${css}">${inner.html}</span>` : inner.html;
         } else if (ln === 's') {
-          const count = Math.min(40, Math.max(1, parseInt(attrLocal(el, 'c') || '1', 10) || 1));
+          const count = Math.min(60, Math.max(1, parseInt(attrLocal(el, 'c') || '1', 10) || 1));
           html += '&nbsp;'.repeat(count);
         } else if (ln === 'tab') {
-          html += '&nbsp;&nbsp;&nbsp;&nbsp;';
+          html += '<span style="display:inline-block;width:32px;">&nbsp;</span>';
         } else if (ln === 'line-break') {
           html += '<br>';
         } else if (ln === 'soft-page-break') {
-          // Handled softly by flow or page boundary
+          hasSoftPageBreak = true;
         } else if (ln === 'a') {
-          html += renderInlineNodes(el, currentFloating);
-        } else if (ln === 'frame') {
-          const imgEl = firstDescendantByLocal(el, 'image');
-          const href = imgEl ? attrLocal(imgEl, 'href') : null;
-          const cleanHref = href ? href.replace(/^\.?\//, '') : '';
-          const src = cleanHref
-            ? imageCache.get(cleanHref) || imageCache.get(cleanHref.toLowerCase()) || null
-            : null;
-          if (src) {
-            const wPx = Math.max(24, Math.min(760, parseCssLengthToPx(attrLocal(el, 'width')) || 220));
-            const hPx = Math.max(24, Math.min(980, parseCssLengthToPx(attrLocal(el, 'height')) || 160));
-            const anchorType = attrLocal(el, 'anchor-type') || 'as-char';
-            const xPx = parseCssLengthToPx(attrLocal(el, 'x'));
-            const yPx = parseCssLengthToPx(attrLocal(el, 'y'));
-            const frameStyle = resolveOdtStyle(attrLocal(el, 'style-name'), styleMap);
-
-            if (anchorType === 'page' && xPx !== null && yPx !== null) {
-              currentFloating.push({
-                id: createConversaoId('img'),
-                kind: 'image',
-                xPx: Math.max(0, xPx),
-                yPx: Math.max(0, yPx),
-                widthPx: wPx,
-                heightPx: hPx,
-                rotationDeg: 0,
-                opacity: 1,
-                layer: 'front',
-                src,
-                alt: attrLocal(el, 'name') || 'Imagem do documento',
-                objectFit: 'contain',
-                borderRadiusPx: 0,
-              });
-            } else {
-              const imgId = createConversaoId('inimg');
-              const alignCss =
-                frameStyle.graphicAlign === 'center'
-                  ? 'display:block;margin:6px auto;'
-                  : frameStyle.graphicAlign === 'right'
-                    ? 'display:block;margin:6px 0 6px auto;'
-                    : 'display:inline-block;vertical-align:middle;';
-              html += `<img data-conv-img-id="${imgId}" src="${src}" alt="${escapeConverterHtmlText(attrLocal(el, 'name') || 'Imagem')}" width="${wPx}" height="${hPx}" style="${alignCss}width:${wPx}px;max-width:100%;height:auto;" />`;
-            }
-          } else {
-            // Check for text-box inside draw:frame
-            const tb = firstDescendantByLocal(el, 'text-box');
-            if (tb) {
-              const tbBlocks: string[] = [];
-              for (const child of Array.from(tb.children)) {
-                tbBlocks.push(renderBlockElement(child, currentFloating));
-              }
-              const xPx = parseCssLengthToPx(attrLocal(el, 'x'));
-              const yPx = parseCssLengthToPx(attrLocal(el, 'y'));
-              const wPx = parseCssLengthToPx(attrLocal(el, 'width')) || 240;
-              const hPx = parseCssLengthToPx(attrLocal(el, 'height')) || 80;
-              if (attrLocal(el, 'anchor-type') === 'page' && xPx !== null && yPx !== null) {
-                currentFloating.push({
-                  id: createConversaoId('tb'),
-                  kind: 'textbox',
-                  xPx: Math.max(0, xPx),
-                  yPx: Math.max(0, yPx),
-                  widthPx: Math.max(60, wPx),
-                  heightPx: Math.max(36, hPx),
-                  rotationDeg: 0,
-                  opacity: 1,
-                  layer: 'front',
-                  textHtml: sanitizeConverterHtml(tbBlocks.join('')),
-                  bgColor: 'transparent',
-                  borderColor: 'transparent',
-                });
-              } else {
-                html += tbBlocks.join('');
-              }
-            }
-          }
+          const inner = renderInlineNodes(el, currentFloating, inTableCell);
+          if (inner.hasSoftPageBreak) hasSoftPageBreak = true;
+          html += inner.html;
+        } else if (ln === 'frame' || ln === 'g' || ln === 'rect' || ln === 'custom-shape') {
+          html += renderDrawingNode(el, currentFloating, inTableCell);
+        } else if (
+          ln === 'bookmark' ||
+          ln === 'bookmark-start' ||
+          ln === 'bookmark-end' ||
+          ln === 'reference-mark' ||
+          ln === 'reference-mark-start' ||
+          ln === 'reference-mark-end' ||
+          ln === 'note'
+        ) {
+          // Skip invisible XML markers & footnote metadata blocks from inline flow
         } else {
-          html += renderInlineNodes(el, currentFloating);
+          const inner = renderInlineNodes(el, currentFloating, inTableCell);
+          if (inner.hasSoftPageBreak) hasSoftPageBreak = true;
+          html += inner.html;
         }
       }
     }
-    return html;
+    return { html, hasSoftPageBreak };
   };
 
-  const renderTableElement = (tblEl: Element, currentFloating: FloatingElement[]): string => {
-    const tblStyle = resolveOdtStyle(attrLocal(tblEl, 'style-name'), styleMap);
-    const colWidths: string[] = [];
-    for (const colEl of childElementsByLocal(tblEl, 'table-column')) {
-      const repeat = Math.min(30, parseInt(attrLocal(colEl, 'number-columns-repeated') || '1', 10) || 1);
-      const colSt = resolveOdtStyle(attrLocal(colEl, 'style-name'), styleMap);
-      for (let r = 0; r < repeat; r++) {
-        colWidths.push(colSt.colWidth || '');
-      }
-    }
+  const renderTableElement = (
+    tblEl: Element,
+    currentFloating: FloatingElement[]
+  ): string => {
+    const tblStyle = resolveOdtStyle(attrLocal(tblEl, 'style-name'), 'table', styleMap);
 
-    const colGroupHtml =
-      colWidths.some(Boolean)
-        ? `<colgroup>${colWidths.map((w) => (w ? `<col style="width:${w}">` : '<col>')).join('')}</colgroup>`
-        : '';
+    // Collect table columns with exact width or relative weight (e.g. 2000*)
+    const colSpecs: { width?: string; rel?: number }[] = [];
+    const collectCols = (container: Element) => {
+      for (const ch of Array.from(container.children)) {
+        if (ch.localName === 'table-columns' || ch.localName === 'table-header-columns') {
+          collectCols(ch);
+        } else if (ch.localName === 'table-column') {
+          const repeat = Math.min(
+            40,
+            Math.max(1, parseInt(attrLocal(ch, 'number-columns-repeated') || '1', 10) || 1)
+          );
+          const colSt = resolveOdtStyle(attrLocal(ch, 'style-name'), 'table-column', styleMap);
+          for (let r = 0; r < repeat; r++) {
+            colSpecs.push({ width: colSt.colWidth, rel: colSt.relColWidth });
+          }
+        }
+      }
+    };
+    collectCols(tblEl);
+
+    const totalRel = colSpecs.reduce((sum, c) => sum + (c.rel || 0), 0);
+    const totalFixedMm = colSpecs.reduce((sum, c) => sum + (parseCssLengthToMm(c.width) || 0), 0);
+
+    const colWidthsCss = colSpecs.map((c) => {
+      if (c.width && totalFixedMm > 0) {
+        const wMm = parseCssLengthToMm(c.width);
+        if (wMm && wMm > 0) {
+          return `${Math.round((wMm / totalFixedMm) * 10000) / 100}%`;
+        }
+      }
+      if (c.rel && totalRel > 0) {
+        return `${Math.round((c.rel / totalRel) * 10000) / 100}%`;
+      }
+      return '';
+    });
+
+    const maxExpectedCols = Math.max(1, colSpecs.length || 30);
+    const colGroupHtml = colWidthsCss.some(Boolean)
+      ? `<colgroup>${colWidthsCss.map((w) => (w ? `<col style="width:${w}">` : '<col>')).join('')}</colgroup>`
+      : '';
 
     const rowsHtml: string[] = [];
     const collectRows = (container: Element, isHeader: boolean) => {
       for (const child of Array.from(container.children)) {
-        if (child.localName === 'table-header-rows') {
+        const cln = child.localName;
+        if (cln === 'table-header-rows') {
           collectRows(child, true);
           continue;
         }
-        if (child.localName !== 'table-row') continue;
+        if (cln === 'table-rows' || cln === 'table-row-group') {
+          collectRows(child, isHeader);
+          continue;
+        }
+        if (cln !== 'table-row') continue;
+
+        const rowStyle = resolveOdtStyle(attrLocal(child, 'style-name'), 'table-row', styleMap);
+        const rowRepeatRaw = parseInt(attrLocal(child, 'number-rows-repeated') || '1', 10) || 1;
         const cellsHtml: string[] = [];
+        let colCursor = 0;
+
         for (const cell of Array.from(child.children)) {
+          if (cell.localName === 'covered-table-cell') {
+            const covRep = Math.max(
+              1,
+              parseInt(attrLocal(cell, 'number-columns-repeated') || '1', 10) || 1
+            );
+            colCursor += covRep;
+            continue;
+          }
           if (cell.localName !== 'table-cell') continue;
-          const cellStyle = resolveOdtStyle(attrLocal(cell, 'style-name'), styleMap);
-          const colspan = parseInt(attrLocal(cell, 'number-columns-spanned') || '1', 10) || 1;
-          const rowspan = parseInt(attrLocal(cell, 'number-rows-spanned') || '1', 10) || 1;
+
+          const cellRepeatRaw = parseInt(attrLocal(cell, 'number-columns-repeated') || '1', 10) || 1;
+          const isTrailingEmpty =
+            cellRepeatRaw > 1 &&
+            cell.children.length === 0 &&
+            !(cell.textContent || '').trim();
+          const remainingCols = Math.max(0, maxExpectedCols - colCursor);
+          const safeRepeat = isTrailingEmpty
+            ? Math.min(cellRepeatRaw, remainingCols)
+            : Math.min(cellRepeatRaw, 30);
+          if (safeRepeat <= 0) continue;
+
+          const cellStyle = resolveOdtStyle(attrLocal(cell, 'style-name'), 'table-cell', styleMap);
+          const colspan = Math.max(
+            1,
+            parseInt(attrLocal(cell, 'number-columns-spanned') || '1', 10) || 1
+          );
+          const rowspan = Math.max(
+            1,
+            parseInt(attrLocal(cell, 'number-rows-spanned') || '1', 10) || 1
+          );
+
+          // NEVER force fake borders on borderless LibreOffice layout tables!
           const mergedCellCss: Record<string, string> = {
-            border: '1px solid #333333',
-            padding: '4px 6px',
+            padding: '2px 4px',
             'vertical-align': 'top',
             ...cellStyle.cellCss,
           };
+          if (rowStyle.rowHeight) {
+            mergedCellCss['height'] = rowStyle.rowHeight;
+          }
+
           const innerBlocks = Array.from(cell.children)
-            .map((ch) => renderBlockElement(ch, currentFloating))
+            .map((ch) => renderBlockElement(ch, currentFloating, true))
             .join('');
           const tag = isHeader ? 'th' : 'td';
           const spanAttrs = `${colspan > 1 ? ` colspan="${colspan}"` : ''}${rowspan > 1 ? ` rowspan="${rowspan}"` : ''}`;
-          cellsHtml.push(
-            `<${tag}${spanAttrs} style="${cssRecordToString(mergedCellCss)}">${innerBlocks || '&nbsp;'}</${tag}>`
-          );
+          const cellMarkup = `<${tag}${spanAttrs} style="${cssRecordToString(mergedCellCss)}">${innerBlocks || '&nbsp;'}</${tag}>`;
+
+          for (let r = 0; r < safeRepeat; r++) {
+            cellsHtml.push(cellMarkup);
+            colCursor += colspan;
+          }
         }
+
         if (cellsHtml.length > 0) {
-          rowsHtml.push(`<tr>${cellsHtml.join('')}</tr>`);
+          const rowTextEmpty = !(child.textContent || '').trim();
+          const safeRowRepeat =
+            rowRepeatRaw > 1 && rowTextEmpty ? Math.min(rowRepeatRaw, 4) : Math.min(rowRepeatRaw, 20);
+          const trStyle = rowStyle.rowHeight ? ` style="height:${rowStyle.rowHeight}"` : '';
+          const rowMarkup = `<tr${trStyle}>${cellsHtml.join('')}</tr>`;
+          for (let rr = 0; rr < safeRowRepeat; rr++) {
+            rowsHtml.push(rowMarkup);
+          }
         }
       }
     };
     collectRows(tblEl, false);
 
-    const tblCss = cssRecordToString({
+    const tblCssObj: Record<string, string> = {
       width: '100%',
       'border-collapse': 'collapse',
-      'margin-top': '6px',
-      'margin-bottom': '8px',
+      'table-layout': colWidthsCss.some(Boolean) ? 'fixed' : 'auto',
       ...tblStyle.tableCss,
-    });
-    return `<table style="${tblCss}">${colGroupHtml}<tbody>${rowsHtml.join('')}</tbody></table>`;
+    };
+    if (tblStyle.tableAlign === 'center') {
+      tblCssObj['margin-left'] = 'auto';
+      tblCssObj['margin-right'] = 'auto';
+    } else if (tblStyle.tableAlign === 'right') {
+      tblCssObj['margin-left'] = 'auto';
+      tblCssObj['margin-right'] = '0';
+    } else if (tblStyle.tableAlign === 'margins') {
+      tblCssObj['width'] = '100%';
+    }
+
+    return `<table style="${cssRecordToString(tblCssObj)}">${colGroupHtml}<tbody>${rowsHtml.join('')}</tbody></table>`;
   };
 
-  const renderBlockElement = (el: Element, currentFloating: FloatingElement[]): string => {
+  const renderBlockElement = (
+    el: Element,
+    currentFloating: FloatingElement[],
+    inTableCell = false
+  ): string => {
     const ln = el.localName;
     if (ln === 'p' || ln === 'h') {
       const styleName = attrLocal(el, 'style-name');
-      const st = resolveOdtStyle(styleName, styleMap);
+      const st = resolveOdtStyle(styleName, 'paragraph', styleMap);
       const mergedCss: Record<string, string> = {
         ...st.paraCss,
         ...st.textCss,
       };
-      if (!mergedCss['margin-top']) mergedCss['margin-top'] = '0';
-      if (!mergedCss['margin-bottom']) mergedCss['margin-bottom'] = '4pt';
-      const inner = renderInlineNodes(el, currentFloating);
-      const level = ln === 'h' ? Math.min(6, Math.max(1, parseInt(attrLocal(el, 'outline-level') || '1', 10) || 1)) : 0;
+      if (inTableCell) {
+        if (!st.paraCss['margin-top'] && !st.paraCss['margin']) mergedCss['margin-top'] = '0';
+        if (!st.paraCss['margin-bottom'] && !st.paraCss['margin']) mergedCss['margin-bottom'] = '0';
+      } else {
+        if (!mergedCss['margin-top'] && !mergedCss['margin']) mergedCss['margin-top'] = '0';
+        if (!mergedCss['margin-bottom'] && !mergedCss['margin']) mergedCss['margin-bottom'] = '0';
+      }
+
+      const inlineRes = renderInlineNodes(el, currentFloating, inTableCell);
+      const level =
+        ln === 'h'
+          ? Math.min(6, Math.max(1, parseInt(attrLocal(el, 'outline-level') || '1', 10) || 1))
+          : 0;
       const tag = ln === 'h' ? `h${level}` : 'p';
       if (ln === 'h' && !mergedCss['font-weight']) mergedCss['font-weight'] = '700';
-      return `<${tag} style="${cssRecordToString(mergedCss)}">${inner || '<br>'}</${tag}>`;
+
+      const content = inlineRes.html || '<br>';
+      return `<${tag} style="${cssRecordToString(mergedCss)}">${content}</${tag}>`;
     }
     if (ln === 'list') {
+      const listStyleName = attrLocal(el, 'style-name') || '';
+      const isOrdered = listOrderedMap.get(listStyleName) === true;
+      const listTag = isOrdered ? 'ol' : 'ul';
       const itemsHtml: string[] = [];
       for (const li of childElementsByLocal(el, 'list-item')) {
         const inner = Array.from(li.children)
-          .map((ch) => renderBlockElement(ch, currentFloating))
+          .map((ch) => renderBlockElement(ch, currentFloating, inTableCell))
           .join('');
         itemsHtml.push(`<li>${inner}</li>`);
       }
-      return `<ul style="margin:4px 0 8px 20px;padding-left:14px;">${itemsHtml.join('')}</ul>`;
+      return `<${listTag} style="margin:2pt 0 4pt 0;padding-left:18pt;">${itemsHtml.join('')}</${listTag}>`;
     }
     if (ln === 'table') {
       return renderTableElement(el, currentFloating);
     }
     if (ln === 'section') {
       return Array.from(el.children)
-        .map((ch) => renderBlockElement(ch, currentFloating))
+        .map((ch) => renderBlockElement(ch, currentFloating, inTableCell))
         .join('');
+    }
+    if (ln === 'frame' || ln === 'g' || ln === 'rect' || ln === 'custom-shape') {
+      return renderDrawingNode(el, currentFloating, inTableCell);
     }
     return '';
   };
 
   const officeText = firstDescendantByLocal(contentDoc, 'text');
+  let explicitBreakCount = 0;
+
   if (officeText) {
     for (const child of Array.from(officeText.children)) {
       const ln = child.localName;
@@ -674,71 +1469,112 @@ async function parseOdtFile(file: File): Promise<ParsedDocumentBundle> {
         ln === 'sequence-decls' ||
         ln === 'variable-decls' ||
         ln === 'user-field-decls' ||
-        ln === 'forms'
+        ln === 'forms' ||
+        ln === 'tracked-changes'
       ) {
         continue;
       }
-      const st = resolveOdtStyle(attrLocal(child, 'style-name'), styleMap);
+
+      // Direct page-anchored frames/shapes at top level of <office:text>
+      if (ln === 'frame' || ln === 'g' || ln === 'rect' || ln === 'custom-shape') {
+        const curPage = pagesData[pagesData.length - 1];
+        const rendered = renderDrawingNode(child, curPage.floating, false);
+        if (rendered) curPage.blocks.push(rendered);
+        continue;
+      }
+
+      const styleFamily = ln === 'table' ? 'table' : 'paragraph';
+      const st = resolveOdtStyle(attrLocal(child, 'style-name'), styleFamily, styleMap);
       if (st.breakBeforePage) {
         ensureNewPage();
+        explicitBreakCount++;
       }
-      // Also detect soft-page-break right at start of paragraph
-      const hasLeadingPageBreak =
+
+      const hasLeadingSoftBreak =
         child.firstElementChild && child.firstElementChild.localName === 'soft-page-break';
-      if (hasLeadingPageBreak) {
+      if (hasLeadingSoftBreak) {
         ensureNewPage();
+        explicitBreakCount++;
       }
+
       const curPage = pagesData[pagesData.length - 1];
-      const rendered = renderBlockElement(child, curPage.floating);
+      const rendered = renderBlockElement(child, curPage.floating, false);
       if (rendered) {
         curPage.blocks.push(rendered);
       }
+
+      // Detect soft-page-break inside non-leading position of a paragraph/section
+      if (
+        !hasLeadingSoftBreak &&
+        ln !== 'table' &&
+        firstDescendantByLocal(child, 'soft-page-break') !== null
+      ) {
+        ensureNewPage();
+        explicitBreakCount++;
+      }
+
       if (st.breakAfterPage) {
         ensureNewPage();
+        explicitBreakCount++;
       }
     }
   }
 
-  // Extract optional header/footer from styles.xml
+  // Extract header/footer specifically from the active master-page
   let headerHtml = '';
   let footerHtml = '';
-  if (stylesDoc) {
-    const headerEl = firstDescendantByLocal(stylesDoc, 'header');
+  const headerSourceRoot = activeMasterPage || stylesDoc;
+  if (headerSourceRoot) {
+    const headerEl = childElementsByLocal(headerSourceRoot as Element, 'header')[0] ||
+      (headerSourceRoot === stylesDoc ? firstDescendantByLocal(stylesDoc, 'header') : null);
     if (headerEl) {
       const tmpFloat: FloatingElement[] = [];
-      headerHtml = sanitizeConverterHtml(
-        Array.from(headerEl.children)
-          .map((ch) => renderBlockElement(ch, tmpFloat))
-          .join('')
-      );
+      const rawHeader = Array.from(headerEl.children)
+        .map((ch) => renderBlockElement(ch, tmpFloat, true))
+        .join('');
+      const cleanedHeader = sanitizeConverterHtml(rawHeader);
+      if (cleanedHeader && cleanedHeader !== '<p><br></p>') {
+        headerHtml = cleanedHeader;
+      }
     }
-    const footerEl = firstDescendantByLocal(stylesDoc, 'footer');
+    const footerEl = childElementsByLocal(headerSourceRoot as Element, 'footer')[0] ||
+      (headerSourceRoot === stylesDoc ? firstDescendantByLocal(stylesDoc, 'footer') : null);
     if (footerEl) {
       const tmpFloat: FloatingElement[] = [];
-      footerHtml = sanitizeConverterHtml(
-        Array.from(footerEl.children)
-          .map((ch) => renderBlockElement(ch, tmpFloat))
-          .join('')
-      );
+      const rawFooter = Array.from(footerEl.children)
+        .map((ch) => renderBlockElement(ch, tmpFloat, true))
+        .join('');
+      const cleanedFooter = sanitizeConverterHtml(rawFooter);
+      if (cleanedFooter && cleanedFooter !== '<p><br></p>') {
+        footerHtml = cleanedFooter;
+      }
     }
   }
 
-  const pages: ConvertedPage[] = pagesData.map((p, idx) => ({
+  const rawPages: ConvertedPage[] = pagesData.map((p, idx) => ({
     id: createConversaoId('pg'),
     pageNumber: idx + 1,
     html: sanitizeConverterHtml(p.blocks.join('') || '<p><br></p>'),
     floatingElements: p.floating,
-    headerHtml: headerHtml && headerHtml !== '<p><br></p>' ? headerHtml : undefined,
-    footerHtml: footerHtml && footerHtml !== '<p><br></p>' ? footerHtml : undefined,
+    headerHtml: headerHtml || undefined,
+    footerHtml: footerHtml || undefined,
   }));
+
+  // Automatically paginate any overflowing pages so content never clips off the bottom
+  const pages = autoPaginatePages(rawPages, layout);
 
   const stats = countStatsFromPages(pages);
   const notes: string[] = [
-    'Margens, tamanho da folha, tipografia, tabelas e imagens do LibreOffice (.odt) foram lidos diretamente do XML original.',
+    'Folha, margens, bordas de página, fontes, tabelas (inclusive tabelas sem borda de timbre) e imagens do LibreOffice (.odt) foram preservados com fidelidade.',
   ];
+  if (pages.length > rawPages.length && explicitBreakCount === 0) {
+    notes.push(
+      `Paginação automática aplicada em ${pages.length} página(s) conforme a altura útil exata da folha.`
+    );
+  }
   if (stats.imageCount > 0) {
     notes.push(
-      `${stats.imageCount} imagem(ns) incorporada(s) preservada(s). Clique em qualquer imagem na folha para redimensionar ou mover livremente.`
+      `${stats.imageCount} imagem(ns) preservada(s). Clique em qualquer imagem na folha para mover ou redimensionar.`
     );
   }
 
@@ -761,7 +1597,7 @@ async function parseOdtFile(file: File): Promise<ParsedDocumentBundle> {
       detectedLayoutSummary: buildLayoutSummary(layout),
       notes,
       needsOcrRecommended: false,
-      engineUsed: 'Motor Nativo LibreOffice ODT (XML + Estilos + Imagens)',
+      engineUsed: 'Motor Nativo LibreOffice ODT (Layout Fiel + Estilos + Paginação)',
     },
   };
 }
@@ -1122,12 +1958,13 @@ async function parseDocxFile(file: File): Promise<ParsedDocumentBundle> {
     }
   }
 
-  const pages: ConvertedPage[] = pagesData.map((p, idx) => ({
+  const rawPages: ConvertedPage[] = pagesData.map((p, idx) => ({
     id: createConversaoId('pg'),
     pageNumber: idx + 1,
     html: sanitizeConverterHtml(p.blocks.join('') || '<p><br></p>'),
     floatingElements: p.floating,
   }));
+  const pages = autoPaginatePages(rawPages, layout);
 
   const stats = countStatsFromPages(pages);
   return {
@@ -2113,7 +2950,7 @@ async function parseGenericOrTextFile(
     notes.push('Texto lido preservando parágrafos e quebras de linha originais.');
   }
 
-  const pages: ConvertedPage[] = [
+  const rawPages: ConvertedPage[] = [
     {
       id: createConversaoId('pg'),
       pageNumber: 1,
@@ -2121,6 +2958,7 @@ async function parseGenericOrTextFile(
       floatingElements: [],
     },
   ];
+  const pages = autoPaginatePages(rawPages, layout);
   const stats = countStatsFromPages(pages);
 
   return {

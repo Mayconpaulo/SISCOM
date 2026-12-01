@@ -83,7 +83,7 @@ import {
   pxToMm,
   suggestDefaultTargetFormat,
 } from './conversaoTypes';
-import { parseUploadedDocument } from './conversaoParsers';
+import { autoPaginatePages, parseUploadedDocument } from './conversaoParsers';
 import { executeDocumentConversionExport } from './conversaoExporters';
 import { sanitizeConverterHtml } from './conversaoSanitizer';
 
@@ -968,6 +968,29 @@ export const ConversaoDocumentos: React.FC = () => {
     }
   };
 
+  const handleAutoRepaginate = () => {
+    if (!layout || pages.length === 0) return;
+    const flushed: ConvertedPage[] = pages.map((p) => {
+      const ed = pageEditorRefs.current.get(p.id);
+      return ed ? { ...p, html: sanitizeConverterHtml(ed.innerHTML) } : p;
+    });
+    const repaginated = autoPaginatePages(flushed, layout);
+    setPages(repaginated);
+    setPageSyncVersions((prev) => {
+      const next = { ...prev };
+      for (const p of repaginated) {
+        next[p.id] = (next[p.id] || 1) + 1;
+      }
+      return next;
+    });
+    setActivePageId(repaginated[0]?.id || '');
+    setNoticeMsg(
+      `Documento repaginado automaticamente (${repaginated.length} página${
+        repaginated.length === 1 ? '' : 's'
+      }).`
+    );
+  };
+
   // ── AI / OCR Reconstruction for Scanned PDFs & Photos ───────────────────────
 
   const handleReconstructActivePageWithAi = async () => {
@@ -1722,14 +1745,25 @@ export const ConversaoDocumentos: React.FC = () => {
           <span className="siscom-field-label !text-[11px] uppercase tracking-wider">
             Páginas ({pages.length})
           </span>
-          <button
-            type="button"
-            onClick={handleAddBlankPage}
-            className="inline-flex items-center gap-1 text-[11px] text-[#E5C17B] hover:underline cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Nova página</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleAutoRepaginate}
+              title="Reorganizar quebras de página conforme margens atuais"
+              className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:underline cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Repaginar</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleAddBlankPage}
+              className="inline-flex items-center gap-1 text-[11px] text-[#E5C17B] hover:underline cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nova</span>
+            </button>
+          </div>
         </div>
 
         <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
@@ -2560,15 +2594,57 @@ export const ConversaoDocumentos: React.FC = () => {
                       style={{
                         width: `${pageDimsPx.widthPx}px`,
                         height: `${pageDimsPx.heightPx}px`,
+                        backgroundColor: layout.pageBackgroundColor || '#ffffff',
                         transform: `scale(${zoom})`,
                         transformOrigin: 'top left',
                         boxSizing: 'border-box',
-                        paddingTop: `${mmToPx(layout.marginTopMm)}px`,
-                        paddingRight: `${mmToPx(layout.marginRightMm)}px`,
-                        paddingBottom: `${mmToPx(layout.marginBottomMm)}px`,
-                        paddingLeft: `${mmToPx(layout.marginLeftMm)}px`,
+                        paddingTop: `${mmToPx(layout.marginTopMm + (layout.pageBorderPaddingMm || 0))}px`,
+                        paddingRight: `${mmToPx(layout.marginRightMm + (layout.pageBorderPaddingMm || 0))}px`,
+                        paddingBottom: `${mmToPx(layout.marginBottomMm + (layout.pageBorderPaddingMm || 0))}px`,
+                        paddingLeft: `${mmToPx(layout.marginLeftMm + (layout.pageBorderPaddingMm || 0))}px`,
                       }}
                     >
+                      {/* Optional Master-Page Background Image from LibreOffice ODT */}
+                      {layout.pageBackgroundImageUrl && (
+                        <img
+                          src={layout.pageBackgroundImageUrl}
+                          alt="Fundo da página"
+                          draggable={false}
+                          style={{
+                            position: 'absolute',
+                            inset: 0,
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'fill',
+                            pointerEvents: 'none',
+                            zIndex: 0,
+                          }}
+                        />
+                      )}
+
+                      {/* Optional Page Border Box from LibreOffice ODT */}
+                      {(layout.pageBorderTop ||
+                        layout.pageBorderRight ||
+                        layout.pageBorderBottom ||
+                        layout.pageBorderLeft) && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            top: `${mmToPx(layout.marginTopMm)}px`,
+                            right: `${mmToPx(layout.marginRightMm)}px`,
+                            bottom: `${mmToPx(layout.marginBottomMm)}px`,
+                            left: `${mmToPx(layout.marginLeftMm)}px`,
+                            borderTop: layout.pageBorderTop || 'none',
+                            borderRight: layout.pageBorderRight || 'none',
+                            borderBottom: layout.pageBorderBottom || 'none',
+                            borderLeft: layout.pageBorderLeft || 'none',
+                            pointerEvents: 'none',
+                            boxSizing: 'border-box',
+                            zIndex: 2,
+                          }}
+                        />
+                      )}
+
                       {/* Optional Original Page Background Snapshot (PDF / Scan) */}
                       {page.showBackground && page.backgroundImageUrl && (
                         <img
@@ -2588,10 +2664,16 @@ export const ConversaoDocumentos: React.FC = () => {
                         />
                       )}
 
-                      {/* Optional Header / Footer from ODT/DOCX */}
+                      {/* Optional Header from ODT/DOCX aligned to exact page margins */}
                       {page.headerHtml && (
                         <div
-                          className="absolute top-2 left-0 right-0 px-8 text-[9pt] text-[#444] pointer-events-none z-[6]"
+                          className="conv-editor absolute text-[9pt] text-[#222] pointer-events-none z-[6] overflow-hidden"
+                          style={{
+                            top: `${Math.max(8, Math.round(mmToPx(layout.marginTopMm) * 0.35))}px`,
+                            left: `${mmToPx(layout.marginLeftMm)}px`,
+                            right: `${mmToPx(layout.marginRightMm)}px`,
+                            maxHeight: `${Math.max(24, mmToPx(layout.marginTopMm) - 8)}px`,
+                          }}
                           dangerouslySetInnerHTML={{
                             __html: sanitizeConverterHtml(page.headerHtml),
                           }}
@@ -2637,7 +2719,13 @@ export const ConversaoDocumentos: React.FC = () => {
 
                       {page.footerHtml && (
                         <div
-                          className="absolute bottom-2 left-0 right-0 px-8 text-[9pt] text-[#444] pointer-events-none z-[6]"
+                          className="conv-editor absolute text-[9pt] text-[#222] pointer-events-none z-[6] overflow-hidden"
+                          style={{
+                            bottom: `${Math.max(8, Math.round(mmToPx(layout.marginBottomMm) * 0.3))}px`,
+                            left: `${mmToPx(layout.marginLeftMm)}px`,
+                            right: `${mmToPx(layout.marginRightMm)}px`,
+                            maxHeight: `${Math.max(24, mmToPx(layout.marginBottomMm) - 8)}px`,
+                          }}
                           dangerouslySetInnerHTML={{
                             __html: sanitizeConverterHtml(page.footerHtml),
                           }}

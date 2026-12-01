@@ -46,6 +46,13 @@ export interface PageLayoutSettings {
   defaultFontFamily: string;
   defaultFontSizePt: string;
   defaultLineHeight: string;
+  pageBackgroundColor?: string;
+  pageBackgroundImageUrl?: string;
+  pageBorderTop?: string;
+  pageBorderRight?: string;
+  pageBorderBottom?: string;
+  pageBorderLeft?: string;
+  pageBorderPaddingMm?: number;
 }
 
 export interface FloatingElement {

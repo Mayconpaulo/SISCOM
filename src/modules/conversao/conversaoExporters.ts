@@ -100,7 +100,7 @@ export async function exportPagesToPdf(
       const dataUrl = await toJpeg(node, {
         quality: 0.95,
         pixelRatio: 2.2,
-        backgroundColor: '#ffffff',
+        backgroundColor: layout.pageBackgroundColor || '#ffffff',
         skipFonts: true,
         filter: (el) => {
           if (el instanceof HTMLElement && el.dataset?.convExcludeExport === 'true') {
@@ -344,7 +344,14 @@ export async function exportPagesToDocx(
         }
         if (tcXmls.length > 0) trXmls.push(`<w:tr>${tcXmls.join('')}</w:tr>`);
       }
-      return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="333333"/><w:left w:val="single" w:sz="4" w:space="0" w:color="333333"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="333333"/><w:right w:val="single" w:sz="4" w:space="0" w:color="333333"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="333333"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="333333"/></w:tblBorders></w:tblPr>${trXmls.join('')}</w:tbl>`;
+      const hasVisibleBorders = Array.from(el.querySelectorAll('td, th')).some((c) => {
+        const st = (c as HTMLElement).getAttribute('style') || '';
+        return /border(?:-(?:top|right|bottom|left))?\s*:\s*(?!none\b|0(?:px|pt|mm|cm)?\b)/i.test(st);
+      });
+      const bordersXml = hasVisibleBorders
+        ? '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="333333"/><w:left w:val="single" w:sz="4" w:space="0" w:color="333333"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="333333"/><w:right w:val="single" w:sz="4" w:space="0" w:color="333333"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="333333"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="333333"/></w:tblBorders>'
+        : '<w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders>';
+      return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/>${bordersXml}</w:tblPr>${trXmls.join('')}</w:tbl>`;
     }
 
     if (tag === 'UL' || tag === 'OL') {
@@ -841,10 +848,16 @@ export function exportPagesToHtml(
   baseFileName: string
 ): void {
   const { widthMm, heightMm } = getEffectivePageDimensionsMm(layout);
+  const borderPadMm = layout.pageBorderPaddingMm || 0;
+  const hasPageBorder = Boolean(
+    layout.pageBorderTop || layout.pageBorderRight || layout.pageBorderBottom || layout.pageBorderLeft
+  );
   const pagesMarkup = pages
     .map(
       (p) => `
     <section class="page">
+      ${layout.pageBackgroundImageUrl ? `<img src="${layout.pageBackgroundImageUrl}" class="bg-img" style="opacity:1" />` : ''}
+      ${hasPageBorder ? `<div class="page-border"></div>` : ''}
       ${p.showBackground && p.backgroundImageUrl ? `<img src="${p.backgroundImageUrl}" class="bg-img" style="opacity:${p.backgroundOpacity ?? 1}" />` : ''}
       <div class="content">${sanitizeConverterHtml(p.html)}</div>
       ${p.floatingElements.map(renderFloatingHtmlForExport).join('')}
@@ -860,9 +873,11 @@ export function exportPagesToHtml(
 <style>
   @page { size: ${widthMm}mm ${heightMm}mm; margin: 0; }
   body { margin: 0; padding: 24px; background: #e5e7eb; font-family: ${layout.defaultFontFamily}, Arial, sans-serif; font-size: ${layout.defaultFontSizePt}; line-height: ${layout.defaultLineHeight}; color: #000; }
-  .page { position: relative; width: ${widthMm}mm; min-height: ${heightMm}mm; margin: 0 auto 20px auto; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,0.14); box-sizing: border-box; padding: ${layout.marginTopMm}mm ${layout.marginRightMm}mm ${layout.marginBottomMm}mm ${layout.marginLeftMm}mm; overflow: hidden; page-break-after: always; }
+  .page { position: relative; width: ${widthMm}mm; height: ${heightMm}mm; margin: 0 auto 20px auto; background: ${layout.pageBackgroundColor || '#fff'}; box-shadow: 0 4px 18px rgba(0,0,0,0.14); box-sizing: border-box; padding: ${layout.marginTopMm + borderPadMm}mm ${layout.marginRightMm + borderPadMm}mm ${layout.marginBottomMm + borderPadMm}mm ${layout.marginLeftMm + borderPadMm}mm; overflow: hidden; page-break-after: always; }
+  .page-border { position: absolute; top: ${layout.marginTopMm}mm; right: ${layout.marginRightMm}mm; bottom: ${layout.marginBottomMm}mm; left: ${layout.marginLeftMm}mm; border-top: ${layout.pageBorderTop || 'none'}; border-right: ${layout.pageBorderRight || 'none'}; border-bottom: ${layout.pageBorderBottom || 'none'}; border-left: ${layout.pageBorderLeft || 'none'}; pointer-events: none; box-sizing: border-box; z-index: 2; }
   .bg-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; z-index: 0; }
   .content { position: relative; z-index: 10; }
+  .content p { margin: 0; }
   table { border-collapse: collapse; width: 100%; }
   @media print { body { padding: 0; background: #fff; } .page { margin: 0; box-shadow: none; } }
 </style>

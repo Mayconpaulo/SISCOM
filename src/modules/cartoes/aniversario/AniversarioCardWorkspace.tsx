@@ -173,12 +173,14 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 interface AniversarioWorkspaceProps {
   onSwitchToBoasVindas: () => void;
   onSwitchToPesames: () => void;
+  onSwitchToPromocao: () => void;
   externalDownloadSignal?: number;
 }
 
 export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
   onSwitchToBoasVindas,
   onSwitchToPesames,
+  onSwitchToPromocao,
   externalDownloadSignal = 0,
 }) => {
   const [initial] = useState<StoredAnivState>(() => loadInitialAnivState());
@@ -907,6 +909,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
       <ComandantesOmWorkspace
         onSwitchToBoasVindas={onSwitchToBoasVindas}
         onSwitchToPesames={onSwitchToPesames}
+        onSwitchToPromocao={onSwitchToPromocao}
         onChangeAudience={setAudience}
         externalDownloadSignal={externalDownloadSignal}
       />
@@ -944,11 +947,13 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
                 onChange={(val) => {
                   if (val === 'boas_vindas') onSwitchToBoasVindas();
                   if (val === 'pesames') onSwitchToPesames();
+                  if (val === 'promocao') onSwitchToPromocao();
                 }}
                 options={[
                   { value: 'boas_vindas', label: 'Boas-Vindas' },
                   { value: 'aniversario', label: 'Aniversário' },
                   { value: 'pesames', label: 'Pêsames' },
+                  { value: 'promocao', label: 'Promoção' },
                 ]}
               />
             </TabletRibbonGroup>
@@ -1163,27 +1168,34 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
         <div className="space-y-2">
           <span className="siscom-field-label">Modelo</span>
 
-          <div className="siscom-tab-track grid grid-cols-3 gap-1">
+          <div className="siscom-tab-track grid grid-cols-2 gap-1">
             <button
               type="button"
               onClick={onSwitchToBoasVindas}
-              className="min-h-[40px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap"
+              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
             >
               Boas-Vindas
             </button>
             <button
               type="button"
               aria-current="page"
-              className="min-h-[40px] rounded-[7px] text-xs font-medium transition-all px-1.5 bg-[#2D5A43] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_8px_-2px_rgba(0,0,0,0.5)] whitespace-nowrap"
+              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-all px-1.5 bg-[#2D5A43] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_8px_-2px_rgba(0,0,0,0.5)] whitespace-nowrap"
             >
               Aniversário
             </button>
             <button
               type="button"
               onClick={onSwitchToPesames}
-              className="min-h-[40px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap"
+              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
             >
               Pêsames
+            </button>
+            <button
+              type="button"
+              onClick={onSwitchToPromocao}
+              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
+            >
+              Promoção
             </button>
           </div>
         </div>

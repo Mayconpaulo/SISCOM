@@ -1,4 +1,4 @@
-export type CartaoModel = 'boas_vindas' | 'aniversario' | 'pesames';
+export type CartaoModel = 'boas_vindas' | 'aniversario' | 'pesames' | 'promocao';
 
 export const CARTOES_ASSETS = {
   marcaDagua: '/assets/cartoes/marca_dagua.png',
