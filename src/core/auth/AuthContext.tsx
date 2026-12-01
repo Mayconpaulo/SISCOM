@@ -202,6 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         moduleKey === 'relatorio' ||
         moduleKey === 'arquivo' ||
         moduleKey === 'referencia' ||
+        moduleKey === 'roteiros' ||
         account.role === 'admin'
       );
     }

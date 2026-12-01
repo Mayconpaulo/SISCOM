@@ -14,6 +14,7 @@ import { DocumentosVault } from './documentos/DocumentosVault';
 import { PrismaGenerator } from './prismas/PrismaGenerator';
 import { ReferenciaElogiosaGenerator } from './referencia/ReferenciaElogiosaGenerator';
 import { RelatorioGenerator } from './relatorio/RelatorioGenerator';
+import { RoteirosGenerator } from './roteiros/RoteirosGenerator';
 
 export type ActiveScreen = 'home' | 'admin' | ModuleKey;
 
@@ -310,6 +311,60 @@ function ReferenciaSymbol({ className = 'w-14 h-14' }: { className?: string }) {
   );
 }
 
+function RoteirosSymbol({ className = 'w-14 h-14' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <rect
+        x="13"
+        y="9"
+        width="38"
+        height="46"
+        rx="4"
+        fill="currentColor"
+        fillOpacity="0.1"
+        stroke="currentColor"
+        strokeWidth="2.1"
+      />
+      <rect
+        x="18.5"
+        y="15.5"
+        width="27"
+        height="10"
+        rx="1.5"
+        fill="currentColor"
+        fillOpacity="0.16"
+        stroke="currentColor"
+        strokeWidth="1.7"
+      />
+      <rect
+        x="18.5"
+        y="29"
+        width="27"
+        height="9.5"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.7"
+      />
+      <rect
+        x="18.5"
+        y="42"
+        width="27"
+        height="8"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        opacity="0.82"
+      />
+      <path
+        d="M22.5 20.5H41.5M22.5 33.7H37.5M22.5 46H34.5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export interface FeatureModuleDefinition {
   id: ModuleKey;
   title: string;
@@ -369,6 +424,26 @@ export const FEATURE_MODULES: readonly FeatureModuleDefinition[] = [
     ],
     renderIcon: (className) => <ReferenciaSymbol className={className} />,
     Component: ReferenciaElogiosaGenerator,
+  },
+  {
+    id: 'roteiros',
+    title: 'Roteiros',
+    description: 'Monte roteiros de solenidades',
+    keywords: [
+      'roteiro',
+      'roteiros',
+      'solenidade',
+      'cerimonia',
+      'aniversariantes',
+      'apresentacao',
+      'despedida',
+      'promocao',
+      'auditorio',
+      'word',
+      'pdf',
+    ],
+    renderIcon: (className) => <RoteirosSymbol className={className} />,
+    Component: RoteirosGenerator,
   },
   {
     id: 'documentos',

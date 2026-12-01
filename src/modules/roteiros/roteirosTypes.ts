@@ -1,0 +1,1019 @@
+import { sanitizeAlteracaoHtml } from '../../shared/htmlSanitizer';
+
+export type CeremonyKind = 'aniversariantes' | 'apresentacao' | 'despedida' | 'promocao';
+
+export type LocalPreset =
+  | 'AUDITÓRIO'
+  | 'BATALHÃO'
+  | 'RANCHO'
+  | 'PÁTIO DE FORMATURAS'
+  | 'SALÃO DE HONRA'
+  | 'CUSTOM';
+
+export interface RoteiroOpeningData {
+  localPreset: LocalPreset;
+  localCustom: string;
+  tratamento: 'O SENHOR' | 'A SENHORA';
+  authorityRank: string;
+  authorityBranch: string;
+  authorityFullName: string;
+  authorityShortSpeaker: string;
+  authorityRole: string;
+  omName: string;
+}
+
+export interface AniversarianteEntry {
+  id: string;
+  rank: string;
+  name: string;
+}
+
+export interface ApresentacaoMilitary {
+  id: string;
+  rank: string;
+  branch: string;
+  fullName: string;
+  originOm: string;
+  reasonOrRole: string;
+}
+
+export interface DespedidaMilitary {
+  id: string;
+  rank: string;
+  branch: string;
+  fullName: string;
+  destinationOm: string;
+  reason: string;
+}
+
+export interface PromocaoMilitary {
+  id: string;
+  previousRank: string;
+  newRank: string;
+  branch: string;
+  fullName: string;
+  criterionOrDate: string;
+}
+
+export interface CustomRoteiroBox {
+  id: string;
+  label: string;
+  text: string;
+}
+
+export interface SavedRoteiroTemplate {
+  id: string;
+  name: string;
+  updatedAt: string;
+  ceremonies: CeremonyKind[];
+  state: Omit<RoteiroDocumentState, 'savedTemplates'>;
+}
+
+export interface RoteiroDocumentState {
+  titleOverride: string;
+  opening: RoteiroOpeningData;
+  enabledCeremonies: CeremonyKind[];
+  aniversariantesMonth: string;
+  aniversariantesList: AniversarianteEntry[];
+  apresentacaoList: ApresentacaoMilitary[];
+  apresentacaoSeparateBoxes: boolean;
+  despedidaList: DespedidaMilitary[];
+  despedidaSeparateBoxes: boolean;
+  despedidaIncludeTribute: boolean;
+  promocaoList: PromocaoMilitary[];
+  promocaoSeparateBoxes: boolean;
+  promocaoIncludeInsignia: boolean;
+  includeSpeech: boolean;
+  speechTextOverride: string;
+  includeClosing: boolean;
+  includeDoorGreetings: boolean;
+  closingTextOverride: string;
+  customBoxes: CustomRoteiroBox[];
+  manualBoxOverrides: Record<string, string>;
+  fontFamily: string;
+  fontSizePt: string;
+  lineHeight: string;
+  uppercaseMode: boolean;
+  borderWidthPx: number;
+  savedTemplates: SavedRoteiroTemplate[];
+}
+
+export interface LogicalRoteiroBox {
+  id: string;
+  label: string;
+  kind: 'opening' | 'purpose' | CeremonyKind | 'tribute' | 'insignia' | 'custom' | 'speech' | 'closing';
+  autoHtml: string;
+  html: string;
+  isManualOverride: boolean;
+}
+
+export interface PaginatedBoxSlice {
+  boxId: string;
+  sliceKey: string;
+  label: string;
+  partIndex: number;
+  totalParts: number;
+  html: string;
+  isManualOverride: boolean;
+}
+
+export interface PaginatedRoteiroPage {
+  pageIndex: number;
+  slices: PaginatedBoxSlice[];
+}
+
+export const ROTEIRO_STORAGE_KEY = 'siscom_roteiros_doc_v1';
+
+export const CEREMONY_META: Record<
+  CeremonyKind,
+  {
+    shortLabel: string;
+    fullLabel: string;
+    description: string;
+  }
+> = {
+  aniversariantes: {
+    shortLabel: 'Aniversariantes',
+    fullLabel: 'Aniversariantes do mês',
+    description: 'Lista nominal dos militares aniversariantes do mês.',
+  },
+  apresentacao: {
+    shortLabel: 'Apresentação',
+    fullLabel: 'Apresentação de militares',
+    description: 'Militares recém-chegados ou apresentados à OM.',
+  },
+  despedida: {
+    shortLabel: 'Despedida',
+    fullLabel: 'Despedida de militares',
+    description: 'Militares transferidos ou desligados da OM.',
+  },
+  promocao: {
+    shortLabel: 'Promoção',
+    fullLabel: 'Promoção de militares',
+    description: 'Militares promovidos e imposição de insígnias.',
+  },
+};
+
+export const LOCAL_PRESETS: readonly { value: LocalPreset; label: string }[] = [
+  { value: 'AUDITÓRIO', label: 'Auditório' },
+  { value: 'BATALHÃO', label: 'Batalhão' },
+  { value: 'RANCHO', label: 'Rancho' },
+  { value: 'PÁTIO DE FORMATURAS', label: 'Pátio' },
+  { value: 'SALÃO DE HONRA', label: 'Salão de Honra' },
+  { value: 'CUSTOM', label: 'Outro local' },
+];
+
+export const MONTHS_PT = [
+  'JANEIRO',
+  'FEVEREIRO',
+  'MARÇO',
+  'ABRIL',
+  'MAIO',
+  'JUNHO',
+  'JULHO',
+  'AGOSTO',
+  'SETEMBRO',
+  'OUTUBRO',
+  'NOVEMBRO',
+  'DEZEMBRO',
+] as const;
+
+export const RANK_SUGGESTIONS = [
+  'GEN EX',
+  'GEN DIV',
+  'GEN BDA',
+  'CORONEL',
+  'TENENTE-CORONEL',
+  'TEN CEL',
+  'MAJOR',
+  'MAJ',
+  'CAPITÃO',
+  'CAP',
+  '1º TENENTE',
+  '1º TEN',
+  '2º TENENTE',
+  '2º TEN',
+  'ASPIRANTE A OFICIAL',
+  'ASP OF',
+  'SUBTENENTE',
+  'ST',
+  '1º SARGENTO',
+  '1º SGT',
+  '2º SARGENTO',
+  '2º SGT',
+  '3º SARGENTO',
+  '3º SGT',
+  'CABO',
+  'CB',
+  'SOLDADO',
+  'SD',
+] as const;
+
+export function createRoteiroId(prefix = 'rot'): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getCurrentMonthUpper(): string {
+  const idx = new Date().getMonth();
+  return MONTHS_PT[idx] ?? 'JANEIRO';
+}
+
+export function createDefaultRoteiroState(): RoteiroDocumentState {
+  return {
+    titleOverride: '',
+    opening: {
+      localPreset: 'AUDITÓRIO',
+      localCustom: '',
+      tratamento: 'O SENHOR',
+      authorityRank: 'TENENTE-CORONEL',
+      authorityBranch: 'DE INFANTARIA',
+      authorityFullName: 'ALEX FERREIRA GOMES JÚNIOR',
+      authorityShortSpeaker: 'O TENENTE-CORONEL FERREIRA GOMES',
+      authorityRole: 'COMANDANTE DO 1º BATALHÃO DE INFANTARIA MECANIZADO (ESCOLA)',
+      omName: '1º BATALHÃO DE INFANTARIA MECANIZADO (ESCOLA) – REGIMENTO SAMPAIO',
+    },
+    enabledCeremonies: ['aniversariantes'],
+    aniversariantesMonth: getCurrentMonthUpper(),
+    aniversariantesList: [
+      { id: createRoteiroId('aniv'), rank: 'CAP', name: 'SILVA JUNIOR' },
+      { id: createRoteiroId('aniv'), rank: '1º SGT', name: 'PEREIRA' },
+      { id: createRoteiroId('aniv'), rank: '2º SGT', name: 'COSTA' },
+      { id: createRoteiroId('aniv'), rank: 'CB', name: 'ALMEIDA' },
+      { id: createRoteiroId('aniv'), rank: 'SD', name: 'OLIVEIRA' },
+    ],
+    apresentacaoList: [
+      {
+        id: createRoteiroId('apres'),
+        rank: '1º TENENTE',
+        branch: 'DE INFANTARIA',
+        fullName: 'JOÃO CARLOS MENDES',
+        originOm: '2º BATALHÃO DE INFANTARIA MOTORIZADO (ESCOLA)',
+        reasonOrRole: 'POR MOVIMENTAÇÃO, PARA EXERCER A FUNÇÃO DE COMANDANTE DE PELOTÃO',
+      },
+    ],
+    apresentacaoSeparateBoxes: false,
+    despedidaList: [
+      {
+        id: createRoteiroId('desp'),
+        rank: '1º SARGENTO',
+        branch: 'DE INFANTARIA',
+        fullName: 'ROBSON DOS SANTOS BARBOSA',
+        destinationOm: 'CIA C 23ª BDA INF SL – MARABÁ-PA',
+        reason: 'POR MOVIMENTAÇÃO POR NECESSIDADE DO SERVIÇO',
+      },
+    ],
+    despedidaSeparateBoxes: false,
+    despedidaIncludeTribute: true,
+    promocaoList: [
+      {
+        id: createRoteiroId('prom'),
+        previousRank: '2º SARGENTO',
+        newRank: '1º SARGENTO',
+        branch: 'DE INFANTARIA',
+        fullName: 'CARLOS EDUARDO ROCHA',
+        criterionOrDate: 'POR MERECIMENTO',
+      },
+    ],
+    promocaoSeparateBoxes: false,
+    promocaoIncludeInsignia: true,
+    includeSpeech: true,
+    speechTextOverride: '',
+    includeClosing: true,
+    includeDoorGreetings: true,
+    closingTextOverride: '',
+    customBoxes: [],
+    manualBoxOverrides: {},
+    fontFamily: 'Arial',
+    fontSizePt: '12pt',
+    lineHeight: '1.8',
+    uppercaseMode: true,
+    borderWidthPx: 1,
+    savedTemplates: [],
+  };
+}
+
+export function getResolvedLocal(opening: RoteiroOpeningData): string {
+  if (opening.localPreset === 'CUSTOM') {
+    return opening.localCustom.trim() || 'AUDITÓRIO';
+  }
+  return opening.localPreset;
+}
+
+function joinPortugueseList(items: string[]): string {
+  if (items.length === 0) return '';
+  if (items.length === 1) return items[0];
+  if (items.length === 2) return `${items[0]} E ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')} E ${items[items.length - 1]}`;
+}
+
+export function buildDefaultRoteiroTitle(state: RoteiroDocumentState): string {
+  const list = state.enabledCeremonies;
+  if (list.length === 0) return 'ROTEIRO DE SOLENIDADE';
+  const labels: Record<CeremonyKind, string> = {
+    aniversariantes: 'ANIVERSARIANTES DO MÊS',
+    apresentacao: 'APRESENTAÇÃO DE MILITARES',
+    despedida: 'DESPEDIDA DE MILITARES',
+    promocao: 'PROMOÇÃO DE MILITARES',
+  };
+  if (list.length === 1) {
+    return labels[list[0]];
+  }
+  return joinPortugueseList(list.map((c) => labels[c]));
+}
+
+export function getEffectiveRoteiroTitle(state: RoteiroDocumentState): string {
+  const trimmed = state.titleOverride.trim();
+  return trimmed || buildDefaultRoteiroTitle(state);
+}
+
+function linesToBoxHtml(lines: string[]): string {
+  return lines
+    .map((line) => {
+      const cleaned = line.trim();
+      if (!cleaned) return '<p><br></p>';
+      return `<p>${escapeHtml(cleaned)}</p>`;
+    })
+    .join('');
+}
+
+function buildOpeningBoxHtml(opening: RoteiroOpeningData): string {
+  const local = getResolvedLocal(opening);
+  const authorityParts = [
+    opening.tratamento.trim() || 'O SENHOR',
+    opening.authorityRank.trim(),
+    opening.authorityBranch.trim(),
+    opening.authorityFullName.trim(),
+  ].filter(Boolean);
+
+  const authorityLine = `${authorityParts.join(' ')},`;
+  const roleTrimmed = opening.authorityRole.trim();
+  const roleLine = roleTrimmed
+    ? roleTrimmed.endsWith('.')
+      ? roleTrimmed
+      : `${roleTrimmed}.`
+    : '';
+
+  const lines = [
+    `${local}, ATENÇÃO!`,
+    'ENCONTRA-SE PRESENTE, NO RECINTO',
+    authorityLine,
+  ];
+  if (roleLine) lines.push(roleLine);
+  return linesToBoxHtml(lines);
+}
+
+function buildPurposeBoxHtml(state: RoteiroDocumentState): string {
+  const month = state.aniversariantesMonth.trim() || getCurrentMonthUpper();
+  const ceremonies = state.enabledCeremonies;
+  const omShort = state.opening.omName.trim() || '1º BATALHÃO DE INFANTARIA MECANIZADO (ESCOLA)';
+
+  if (ceremonies.length === 0) {
+    return linesToBoxHtml([
+      `ESTA CERIMÔNIA DESTINA-SE A REALIZAR SOLENIDADE MILITAR NO ${omShort}.`,
+    ]);
+  }
+
+  if (ceremonies.length === 1 && ceremonies[0] === 'aniversariantes') {
+    return linesToBoxHtml([
+      `ESTA CERIMÔNIA DESTINA-SE A REALIZAR COMEMORAÇÃO DOS ANIVERSARIANTES MILITARES REFERENTE AO MÊS DE ${month}.`,
+    ]);
+  }
+
+  const phrases: Record<CeremonyKind, string> = {
+    aniversariantes: `A COMEMORAÇÃO DOS ANIVERSARIANTES MILITARES REFERENTE AO MÊS DE ${month}`,
+    apresentacao: 'A APRESENTAÇÃO DE MILITARES RECÉM-CHEGADOS À ORGANIZAÇÃO MILITAR',
+    despedida: 'A DESPEDIDA DE MILITARES QUE SE DESLIGAM DESTA ORGANIZAÇÃO MILITAR',
+    promocao: 'A PROMOÇÃO DE MILITARES DESTA ORGANIZAÇÃO MILITAR',
+  };
+
+  return linesToBoxHtml([
+    `ESTA CERIMÔNIA DESTINA-SE A REALIZAR ${joinPortugueseList(ceremonies.map((c) => phrases[c]))}.`,
+  ]);
+}
+
+function formatMilitaryIdentity(rank: string, branch: string, fullName: string): string {
+  return [rank.trim(), branch.trim(), fullName.trim()].filter(Boolean).join(' ');
+}
+
+function buildAniversariantesBoxHtml(state: RoteiroDocumentState): string {
+  const validRows = state.aniversariantesList.filter(
+    (item) => item.rank.trim() || item.name.trim()
+  );
+  const heading =
+    state.enabledCeremonies.length > 1
+      ? `SENDO OS ANIVERSARIANTES DO MÊS DE ${state.aniversariantesMonth.trim() || getCurrentMonthUpper()}:`
+      : 'SENDO OS ANIVERSARIANTES';
+
+  if (validRows.length === 0) {
+    return linesToBoxHtml([heading, '(ADICIONE OS ANIVERSARIANTES NO PAINEL LATERAL)']);
+  }
+
+  const lines = [
+    heading,
+    ...validRows.map((row) => [row.rank.trim(), row.name.trim()].filter(Boolean).join(' ')),
+  ];
+  return linesToBoxHtml(lines);
+}
+
+function formatApresentacaoSentence(m: ApresentacaoMilitary): string {
+  const identity = formatMilitaryIdentity(m.rank, m.branch, m.fullName);
+  const parts: string[] = [];
+  if (identity) parts.push(identity);
+  if (m.originOm.trim()) parts.push(`ORIUNDO DO(A) ${m.originOm.trim()}`);
+  if (m.reasonOrRole.trim()) parts.push(m.reasonOrRole.trim());
+  const text = parts.join(', ');
+  if (!text) return '';
+  return text.endsWith('.') ? text : `${text}.`;
+}
+
+function buildApresentacaoBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[] {
+  const valid = state.apresentacaoList.filter(
+    (m) => m.fullName.trim() || m.rank.trim() || m.originOm.trim()
+  );
+
+  if (state.apresentacaoSeparateBoxes && valid.length > 0) {
+    return valid.map((m, idx) => {
+      const id = `ceremony_apresentacao_${m.id}`;
+      const prefix =
+        idx === 0
+          ? valid.length === 1
+            ? 'APRESENTA-SE A ESTA ORGANIZAÇÃO MILITAR O SEGUINTE MILITAR:'
+            : 'APRESENTAM-SE A ESTA ORGANIZAÇÃO MILITAR OS SEGUINTES MILITARES:'
+          : '';
+      const lines = [prefix, formatApresentacaoSentence(m)].filter(Boolean);
+      const autoHtml = linesToBoxHtml(lines);
+      const override = state.manualBoxOverrides[id];
+      return {
+        id,
+        label: `Apresentação (${idx + 1}/${valid.length})`,
+        kind: 'apresentacao',
+        autoHtml,
+        html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
+        isManualOverride: override !== undefined,
+      };
+    });
+  }
+
+  const id = 'ceremony_apresentacao';
+  const heading =
+    valid.length === 1
+      ? 'APRESENTA-SE A ESTA ORGANIZAÇÃO MILITAR O SEGUINTE MILITAR:'
+      : 'APRESENTAM-SE A ESTA ORGANIZAÇÃO MILITAR OS SEGUINTES MILITARES:';
+  const lines =
+    valid.length === 0
+      ? [heading, '(ADICIONE OS MILITARES QUE SE APRESENTAM NO PAINEL LATERAL)']
+      : [heading, ...valid.map(formatApresentacaoSentence).filter(Boolean)];
+  const autoHtml = linesToBoxHtml(lines);
+  const override = state.manualBoxOverrides[id];
+
+  return [
+    {
+      id,
+      label: 'Apresentação de militares',
+      kind: 'apresentacao',
+      autoHtml,
+      html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
+      isManualOverride: override !== undefined,
+    },
+  ];
+}
+
+function formatDespedidaSentence(m: DespedidaMilitary): string {
+  const identity = formatMilitaryIdentity(m.rank, m.branch, m.fullName);
+  const parts: string[] = [];
+  if (identity) parts.push(identity);
+  if (m.reason.trim()) parts.push(m.reason.trim());
+  if (m.destinationOm.trim()) parts.push(`COM DESTINO AO(À) ${m.destinationOm.trim()}`);
+  const text = parts.join(', ');
+  if (!text) return '';
+  return text.endsWith('.') ? text : `${text}.`;
+}
+
+function buildDespedidaBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[] {
+  const valid = state.despedidaList.filter(
+    (m) => m.fullName.trim() || m.rank.trim() || m.destinationOm.trim()
+  );
+  const boxes: LogicalRoteiroBox[] = [];
+
+  if (state.despedidaSeparateBoxes && valid.length > 0) {
+    valid.forEach((m, idx) => {
+      const id = `ceremony_despedida_${m.id}`;
+      const prefix =
+        idx === 0
+          ? valid.length === 1
+            ? 'DESPEDE-SE DESTA ORGANIZAÇÃO MILITAR O SEGUINTE MILITAR:'
+            : 'DESPEDEM-SE DESTA ORGANIZAÇÃO MILITAR OS SEGUINTES MILITARES:'
+          : '';
+      const lines = [prefix, formatDespedidaSentence(m)].filter(Boolean);
+      const autoHtml = linesToBoxHtml(lines);
+      const override = state.manualBoxOverrides[id];
+      boxes.push({
+        id,
+        label: `Despedida (${idx + 1}/${valid.length})`,
+        kind: 'despedida',
+        autoHtml,
+        html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
+        isManualOverride: override !== undefined,
+      });
+    });
+  } else {
+    const id = 'ceremony_despedida';
+    const heading =
+      valid.length === 1
+        ? 'DESPEDE-SE DESTA ORGANIZAÇÃO MILITAR O SEGUINTE MILITAR:'
+        : 'DESPEDEM-SE DESTA ORGANIZAÇÃO MILITAR OS SEGUINTES MILITARES:';
+    const lines =
+      valid.length === 0
+        ? [heading, '(ADICIONE OS MILITARES QUE SE DESPEDEM NO PAINEL LATERAL)']
+        : [heading, ...valid.map(formatDespedidaSentence).filter(Boolean)];
+    const autoHtml = linesToBoxHtml(lines);
+    const override = state.manualBoxOverrides[id];
+    boxes.push({
+      id,
+      label: 'Despedida de militares',
+      kind: 'despedida',
+      autoHtml,
+      html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
+      isManualOverride: override !== undefined,
+    });
+  }
+
+  if (state.despedidaIncludeTribute) {
+    const tributeId = 'ceremony_despedida_tribute';
+    const singular = valid.length === 1;
+    const autoHtml = linesToBoxHtml([
+      singular
+        ? 'SERÁ REALIZADA, NESTE MOMENTO, A LEITURA DA REFERÊNCIA ELOGIOSA E A ENTREGA DA LEMBRANÇA INSTITUCIONAL AO MILITAR QUE SE DESPEDE.'
+        : 'SERÁ REALIZADA, NESTE MOMENTO, A LEITURA DAS REFERÊNCIAS ELOGIOSAS E A ENTREGA DAS LEMBRANÇAS INSTITUCIONAIS AOS MILITARES QUE SE DESPEDEM.',
+    ]);
+    const override = state.manualBoxOverrides[tributeId];
+    boxes.push({
+      id: tributeId,
+      label: 'Homenagem / Ref. Elogiosa',
+      kind: 'tribute',
+      autoHtml,
+      html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
+      isManualOverride: override !== undefined,
+    });
+  }
+
+  return boxes;
+}
+
+function formatPromocaoSentence(m: PromocaoMilitary): string {
+  const newRankPart = m.newRank.trim();
+  const prevRankPart = m.previousRank.trim();
+  const identity = formatMilitaryIdentity(prevRankPart || newRankPart, m.branch, m.fullName);
+  const parts: string[] = [];
+  if (identity) parts.push(identity);
+  if (newRankPart && newRankPart !== prevRankPart) {
+    parts.push(`PROMOVIDO AO POSTO/GRADUAÇÃO DE ${newRankPart}`);
+  } else if (newRankPart) {
+    parts.push(`PROMOVIDO A ${newRankPart}`);
+  }
+  if (m.criterionOrDate.trim()) parts.push(m.criterionOrDate.trim());
+  const text = parts.join(', ');
+  if (!text) return '';
+  return text.endsWith('.') ? text : `${text}.`;
+}
+
+function buildPromocaoBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[] {
+  const valid = state.promocaoList.filter(
+    (m) => m.fullName.trim() || m.newRank.trim() || m.previousRank.trim()
+  );
+  const boxes: LogicalRoteiroBox[] = [];
+
+  if (state.promocaoSeparateBoxes && valid.length > 0) {
+    valid.forEach((m, idx) => {
+      const id = `ceremony_promocao_${m.id}`;
+      const prefix =
+        idx === 0
+          ? valid.length === 1
+            ? 'FOI PROMOVIDO O SEGUINTE MILITAR:'
+            : 'FORAM PROMOVIDOS OS SEGUINTES MILITARES:'
+          : '';
+      const lines = [prefix, formatPromocaoSentence(m)].filter(Boolean);
+      const autoHtml = linesToBoxHtml(lines);
+      const override = state.manualBoxOverrides[id];
+      boxes.push({
+        id,
+        label: `Promoção (${idx + 1}/${valid.length})`,
+        kind: 'promocao',
+        autoHtml,
+        html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
+        isManualOverride: override !== undefined,
+      });
+    });
+  } else {
+    const id = 'ceremony_promocao';
+    const heading =
+      valid.length === 1
+        ? 'FOI PROMOVIDO O SEGUINTE MILITAR:'
+        : 'FORAM PROMOVIDOS OS SEGUINTES MILITARES:';
+    const lines =
+      valid.length === 0
+        ? [heading, '(ADICIONE OS MILITARES PROMOVIDOS NO PAINEL LATERAL)']
+        : [heading, ...valid.map(formatPromocaoSentence).filter(Boolean)];
+    const autoHtml = linesToBoxHtml(lines);
+    const override = state.manualBoxOverrides[id];
+    boxes.push({
+      id,
+      label: 'Promoção de militares',
+      kind: 'promocao',
+      autoHtml,
+      html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
+      isManualOverride: override !== undefined,
+    });
+  }
+
+  if (state.promocaoIncludeInsignia) {
+    const insigniaId = 'ceremony_promocao_insignia';
+    const singular = valid.length === 1;
+    const autoHtml = linesToBoxHtml([
+      singular
+        ? 'CONVIDAMOS OS PADRINHOS, MADRINHAS E FAMILIARES PARA REALIZAREM A IMPOSIÇÃO DAS NOVAS INSÍGNIAS AO MILITAR RECÉM-PROMOVIDO.'
+        : 'CONVIDAMOS OS PADRINHOS, MADRINHAS E FAMILIARES PARA REALIZAREM A IMPOSIÇÃO DAS NOVAS INSÍGNIAS AOS MILITARES RECÉM-PROMOVIDOS.',
+    ]);
+    const override = state.manualBoxOverrides[insigniaId];
+    boxes.push({
+      id: insigniaId,
+      label: 'Imposição de insígnias',
+      kind: 'insignia',
+      autoHtml,
+      html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
+      isManualOverride: override !== undefined,
+    });
+  }
+
+  return boxes;
+}
+
+function buildSpeechBoxHtml(state: RoteiroDocumentState): string {
+  if (state.speechTextOverride.trim()) {
+    return linesToBoxHtml(state.speechTextOverride.split(/\r?\n/));
+  }
+  const speaker =
+    state.opening.authorityShortSpeaker.trim() ||
+    [
+      state.opening.tratamento.trim() || 'O SENHOR',
+      state.opening.authorityRank.trim(),
+      state.opening.authorityFullName.trim(),
+    ]
+      .filter(Boolean)
+      .join(' ');
+  return linesToBoxHtml([`${speaker} FARÁ USO DA PALAVRA.`]);
+}
+
+function buildClosingBoxHtml(state: RoteiroDocumentState): string {
+  if (state.closingTextOverride.trim()) {
+    return linesToBoxHtml(state.closingTextOverride.split(/\r?\n/));
+  }
+
+  const lines = ['ESTÁ ENCERRADA A PRESENTE SOLENIDADE.'];
+  if (state.includeDoorGreetings) {
+    const omName =
+      state.opening.omName.trim() ||
+      '1º BATALHÃO DE INFANTARIA MECANIZADO (ESCOLA) – REGIMENTO SAMPAIO';
+    const ceremonies = state.enabledCeremonies;
+    let subject = 'OS MILITARES HOMENAGEADOS';
+    if (ceremonies.length === 1) {
+      if (ceremonies[0] === 'apresentacao') subject = 'OS MILITARES QUE SE APRESENTAM';
+      else if (ceremonies[0] === 'despedida') subject = 'OS MILITARES QUE SE DESPEDEM';
+      else if (ceremonies[0] === 'promocao') subject = 'OS MILITARES RECÉM-PROMOVIDOS';
+      else if (ceremonies[0] === 'aniversariantes') subject = 'OS ANIVERSARIANTES DO MÊS';
+    }
+    lines.push(
+      `${subject}, ESTARÃO À PORTA DO RECINTO PARA RECEBER OS CUMPRIMENTOS DOS INTEGRANTES DO ${omName}.`
+    );
+  }
+  return linesToBoxHtml(lines);
+}
+
+export function buildLogicalRoteiroBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[] {
+  const boxes: LogicalRoteiroBox[] = [];
+
+  // 1. Opening box (always first)
+  const openingAuto = buildOpeningBoxHtml(state.opening);
+  const openingOverride = state.manualBoxOverrides.opening;
+  boxes.push({
+    id: 'opening',
+    label: 'Abertura / Autoridade',
+    kind: 'opening',
+    autoHtml: openingAuto,
+    html: openingOverride !== undefined ? sanitizeAlteracaoHtml(openingOverride) : openingAuto,
+    isManualOverride: openingOverride !== undefined,
+  });
+
+  // 2. Purpose box
+  const purposeAuto = buildPurposeBoxHtml(state);
+  const purposeOverride = state.manualBoxOverrides.purpose;
+  boxes.push({
+    id: 'purpose',
+    label: 'Finalidade da cerimônia',
+    kind: 'purpose',
+    autoHtml: purposeAuto,
+    html: purposeOverride !== undefined ? sanitizeAlteracaoHtml(purposeOverride) : purposeAuto,
+    isManualOverride: purposeOverride !== undefined,
+  });
+
+  // 3. Enabled ceremonies in selected order
+  for (const kind of state.enabledCeremonies) {
+    if (kind === 'aniversariantes') {
+      const id = 'ceremony_aniversariantes';
+      const autoHtml = buildAniversariantesBoxHtml(state);
+      const override = state.manualBoxOverrides[id];
+      boxes.push({
+        id,
+        label: 'Aniversariantes do mês',
+        kind: 'aniversariantes',
+        autoHtml,
+        html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
+        isManualOverride: override !== undefined,
+      });
+    } else if (kind === 'apresentacao') {
+      boxes.push(...buildApresentacaoBoxes(state));
+    } else if (kind === 'despedida') {
+      boxes.push(...buildDespedidaBoxes(state));
+    } else if (kind === 'promocao') {
+      boxes.push(...buildPromocaoBoxes(state));
+    }
+  }
+
+  // 4. Custom extra boxes
+  state.customBoxes.forEach((custom, idx) => {
+    const id = `custom_${custom.id}`;
+    const autoHtml = linesToBoxHtml((custom.text || '').split(/\r?\n/));
+    const override = state.manualBoxOverrides[id];
+    boxes.push({
+      id,
+      label: custom.label.trim() || `Quadrado extra ${idx + 1}`,
+      kind: 'custom',
+      autoHtml,
+      html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
+      isManualOverride: override !== undefined,
+    });
+  });
+
+  // 5. Speech box
+  if (state.includeSpeech) {
+    const speechAuto = buildSpeechBoxHtml(state);
+    const speechOverride = state.manualBoxOverrides.speech;
+    boxes.push({
+      id: 'speech',
+      label: 'Uso da palavra',
+      kind: 'speech',
+      autoHtml: speechAuto,
+      html: speechOverride !== undefined ? sanitizeAlteracaoHtml(speechOverride) : speechAuto,
+      isManualOverride: speechOverride !== undefined,
+    });
+  }
+
+  // 6. Closing box
+  if (state.includeClosing) {
+    const closingAuto = buildClosingBoxHtml(state);
+    const closingOverride = state.manualBoxOverrides.closing;
+    boxes.push({
+      id: 'closing',
+      label: 'Encerramento',
+      kind: 'closing',
+      autoHtml: closingAuto,
+      html: closingOverride !== undefined ? sanitizeAlteracaoHtml(closingOverride) : closingAuto,
+      isManualOverride: closingOverride !== undefined,
+    });
+  }
+
+  return boxes;
+}
+
+/**
+ * Splits a box's HTML into discrete paragraph/line HTML blocks so long lists
+ * (such as 50+ celebrants) paginate cleanly across A4 sheets with each sheet
+ * enclosed in its own solid black rectangular box.
+ */
+function splitHtmlIntoBlocks(html: string): string[] {
+  const clean = sanitizeAlteracaoHtml(html).trim();
+  if (!clean) return ['<p><br></p>'];
+
+  if (typeof document !== 'undefined') {
+    const container = document.createElement('div');
+    container.innerHTML = clean;
+    const blocks: string[] = [];
+    Array.from(container.childNodes).forEach((node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const text = (node.textContent || '').trim();
+        if (text) blocks.push(`<p>${escapeHtml(text)}</p>`);
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        const el = node as HTMLElement;
+        const tag = el.tagName.toLowerCase();
+        if (tag === 'p' || tag === 'div' || tag === 'li') {
+          blocks.push(el.outerHTML);
+        } else if (tag === 'ul' || tag === 'ol') {
+          blocks.push(el.outerHTML);
+        } else if (tag === 'br') {
+          blocks.push('<p><br></p>');
+        } else {
+          blocks.push(`<p>${el.outerHTML}</p>`);
+        }
+      }
+    });
+    if (blocks.length > 0) return blocks;
+  }
+
+  const regexBlocks = clean.match(/<(p|div|ul|ol)[^>]*>[\s\S]*?<\/\1>/gi);
+  if (regexBlocks && regexBlocks.length > 0) return regexBlocks;
+  return [`<p>${clean}</p>`];
+}
+
+function stripTagsToText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+}
+
+function estimateBlockHeightPx(blockHtml: string, fontSizePtNum: number, lineHeightNum: number): number {
+  const fontSizePx = fontSizePtNum * 1.333;
+  const linePx = fontSizePx * lineHeightNum;
+  // Usable box inner width inside A4 (794px - 2*80px margin - 2*16px padding = ~602px)
+  const avgCharPx = fontSizePx * 0.62;
+  const charsPerLine = Math.max(24, Math.floor(595 / avgCharPx));
+
+  const plain = stripTagsToText(blockHtml).trim();
+  if (!plain) return linePx;
+
+  const explicitLines = plain.split(/\r?\n/);
+  let totalVisualLines = 0;
+  for (const line of explicitLines) {
+    totalVisualLines += Math.max(1, Math.ceil(line.length / charsPerLine));
+  }
+  return totalVisualLines * linePx;
+}
+
+export function paginateRoteiroBoxesToA4Pages(
+  boxes: LogicalRoteiroBox[],
+  fontSizePt: string,
+  lineHeight: string
+): PaginatedRoteiroPage[] {
+  const fontSizePtNum = Number.parseFloat(fontSizePt) || 12;
+  const lineHeightNum = Number.parseFloat(lineHeight) || 1.8;
+
+  // A4 is 1123px tall; top/bottom margin = 84px each => ~955px content height.
+  // Page 1 also reserves ~66px for the centered bold title.
+  const PAGE_USABLE_HEIGHT = 935;
+  const PAGE_1_TITLE_RESERVE = 68;
+  const BOX_CHROME_HEIGHT = 28; // top+bottom padding + border
+  const BOX_GAP_HEIGHT = 22;
+
+  const pages: PaginatedRoteiroPage[] = [{ pageIndex: 0, slices: [] }];
+  let currentY = PAGE_1_TITLE_RESERVE;
+
+  const startNewPage = () => {
+    pages.push({ pageIndex: pages.length, slices: [] });
+    currentY = 0;
+  };
+
+  for (const box of boxes) {
+    const blocks = splitHtmlIntoBlocks(box.html);
+    const blockHeights = blocks.map((b) => estimateBlockHeightPx(b, fontSizePtNum, lineHeightNum));
+    const totalBoxHeight = BOX_CHROME_HEIGHT + blockHeights.reduce((sum, h) => sum + h, 0);
+
+    const activePage = pages[pages.length - 1];
+    const gapBefore = activePage.slices.length > 0 ? BOX_GAP_HEIGHT : 0;
+
+    // Case 1: entire box fits on current page
+    if (currentY + gapBefore + totalBoxHeight <= PAGE_USABLE_HEIGHT) {
+      activePage.slices.push({
+        boxId: box.id,
+        sliceKey: `${box.id}__0`,
+        label: box.label,
+        partIndex: 0,
+        totalParts: 1,
+        html: blocks.join(''),
+        isManualOverride: box.isManualOverride,
+      });
+      currentY += gapBefore + totalBoxHeight;
+      continue;
+    }
+
+    // Case 2: entire box fits cleanly on a fresh page (and has <= 10 blocks so we prefer keeping it whole)
+    if (totalBoxHeight <= PAGE_USABLE_HEIGHT && activePage.slices.length > 0 && blocks.length <= 10) {
+      startNewPage();
+      pages[pages.length - 1].slices.push({
+        boxId: box.id,
+        sliceKey: `${box.id}__0`,
+        label: box.label,
+        partIndex: 0,
+        totalParts: 1,
+        html: blocks.join(''),
+        isManualOverride: box.isManualOverride,
+      });
+      currentY = totalBoxHeight;
+      continue;
+    }
+
+    // Case 3: long multi-block box (like celebrant list) -> split across pages, each page in its own black box!
+    const parts: string[][] = [];
+    let currentPart: string[] = [];
+    let partContentH = 0;
+
+    const getAvailableOnActivePage = () => {
+      const p = pages[pages.length - 1];
+      const gap = p.slices.length > 0 ? BOX_GAP_HEIGHT : 0;
+      return PAGE_USABLE_HEIGHT - currentY - gap - BOX_CHROME_HEIGHT;
+    };
+
+    let availableH = getAvailableOnActivePage();
+    // If remaining space on current page can't fit even 2 lines nicely, start fresh page first
+    const minFirstChunk = (blockHeights[0] || 28) + (blockHeights[1] || 0);
+    if (availableH < minFirstChunk && pages[pages.length - 1].slices.length > 0) {
+      startNewPage();
+      availableH = PAGE_USABLE_HEIGHT - BOX_CHROME_HEIGHT;
+    }
+
+    for (let i = 0; i < blocks.length; i++) {
+      const h = blockHeights[i];
+      if (currentPart.length > 0 && partContentH + h > availableH) {
+        parts.push(currentPart);
+        currentPart = [blocks[i]];
+        partContentH = h;
+        availableH = PAGE_USABLE_HEIGHT - BOX_CHROME_HEIGHT;
+      } else {
+        currentPart.push(blocks[i]);
+        partContentH += h;
+      }
+    }
+    if (currentPart.length > 0) {
+      parts.push(currentPart);
+    }
+
+    parts.forEach((partBlocks, partIdx) => {
+      if (partIdx > 0) {
+        startNewPage();
+      }
+      const p = pages[pages.length - 1];
+      const gap = p.slices.length > 0 ? BOX_GAP_HEIGHT : 0;
+      const sliceH =
+        BOX_CHROME_HEIGHT +
+        partBlocks.reduce(
+          (sum, b) => sum + estimateBlockHeightPx(b, fontSizePtNum, lineHeightNum),
+          0
+        );
+      p.slices.push({
+        boxId: box.id,
+        sliceKey: `${box.id}__${partIdx}`,
+        label: parts.length > 1 ? `${box.label} (Parte ${partIdx + 1}/${parts.length})` : box.label,
+        partIndex: partIdx,
+        totalParts: parts.length,
+        html: partBlocks.join(''),
+        isManualOverride: box.isManualOverride,
+      });
+      currentY += gap + sliceH;
+    });
+  }
+
+  return pages;
+}
+
+/**
+ * Parses a bulk pasted celebrants list (one per line, e.g. "1º SGT ROBSON SANTOS" or "CB SÉRIO")
+ * into structured { rank, name } entries without inventing data.
+ */
+export function parseBulkAniversariantesText(raw: string): AniversarianteEntry[] {
+  const rankPattern =
+    /^(GEN\s+EX|GEN\s+DIV|GEN\s+BDA|CORONEL|TENENTE[\s-]CORONEL|TEN\s+CEL|TC|CEL|MAJOR|MAJ|CAPIT[ÃA]O|CAP|1[º°]?\s*TENENTE|2[º°]?\s*TENENTE|1[º°]?\s*TEN|2[º°]?\s*TEN|ASPIRANTE(?:\s+A\s+OFICIAL)?|ASP(?:\s+OF)?|SUBTENENTE|SUB\s+TEN|ST|1[º°]?\s*SARGENTO|2[º°]?\s*SARGENTO|3[º°]?\s*SARGENTO|1[º°]?\s*SGT|2[º°]?\s*SGT|3[º°]?\s*SGT|CABO|CB|SOLDADO|SD\s+EP|SD\s+EV|SD)\b[\s\-–:]*(.*)$/i;
+
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^[\s•\-*–\d.)]+/, '').trim())
+    .filter(Boolean);
+
+  return lines.map((line) => {
+    const match = line.match(rankPattern);
+    if (match) {
+      return {
+        id: createRoteiroId('aniv'),
+        rank: match[1].trim().toUpperCase(),
+        name: (match[2] || '').trim().toUpperCase(),
+      };
+    }
+    return {
+      id: createRoteiroId('aniv'),
+      rank: '',
+      name: line.toUpperCase(),
+    };
+  });
+}

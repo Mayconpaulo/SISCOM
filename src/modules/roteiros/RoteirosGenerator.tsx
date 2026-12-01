@@ -1,0 +1,2580 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
+  ArrowDown,
+  ArrowUp,
+  Bold,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ClipboardPaste,
+  Eraser,
+  FileDown,
+  FilePlus2,
+  FolderOpen,
+  Highlighter,
+  Italic,
+  Palette,
+  Plus,
+  Printer,
+  Redo2,
+  RotateCcw,
+  Save,
+  Sparkles,
+  Strikethrough,
+  Trash2,
+  Type,
+  Underline,
+  Undo2,
+  Users,
+  X,
+} from 'lucide-react';
+import { logActivity } from '../../core/audit/activityLogger';
+import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
+import {
+  TabletWorkspaceDrawer,
+  WorkspaceSplitLayout,
+  useTabletCanvasBounds,
+} from '../../shared/WorkspaceSplitLayout';
+import {
+  TabletRibbonButton,
+  TabletRibbonDivider,
+  TabletRibbonGroup,
+  TabletRibbonIconButton,
+  TabletRibbonRow,
+} from '../../shared/TabletRibbonPrimitives';
+import { useTabletPortrait } from '../../shared/useTabletPortrait';
+import { SiscomSegmentedTabs } from '../../shared/ui';
+import {
+  sanitizeAlteracaoHtml,
+  sanitizeCssFontFamily,
+  sanitizeCssFontSizePt,
+  sanitizeCssLineHeight,
+} from '../../shared/htmlSanitizer';
+import {
+  AniversarianteEntry,
+  ApresentacaoMilitary,
+  CEREMONY_META,
+  CeremonyKind,
+  DespedidaMilitary,
+  LOCAL_PRESETS,
+  MONTHS_PT,
+  PaginatedBoxSlice,
+  PaginatedRoteiroPage,
+  PromocaoMilitary,
+  RANK_SUGGESTIONS,
+  ROTEIRO_STORAGE_KEY,
+  RoteiroDocumentState,
+  SavedRoteiroTemplate,
+  buildDefaultRoteiroTitle,
+  buildLogicalRoteiroBoxes,
+  createDefaultRoteiroState,
+  createRoteiroId,
+  getEffectiveRoteiroTitle,
+  paginateRoteiroBoxesToA4Pages,
+  parseBulkAniversariantesText,
+} from './roteirosTypes';
+import { exportRoteiroToWordDoc } from './roteirosExport';
+
+type LeftTab = 'abertura' | 'solenidades' | 'fecho';
+type TabletDrawerKind = 'abertura' | 'solenidades' | 'fecho' | 'estilo' | null;
+
+const ALL_CEREMONY_KINDS: readonly CeremonyKind[] = [
+  'aniversariantes',
+  'apresentacao',
+  'despedida',
+  'promocao',
+];
+
+const FONT_OPTIONS = ['Arial', 'Calibri', 'Times New Roman', 'Georgia', 'Courier New'] as const;
+const SIZE_OPTIONS = ['10pt', '11pt', '12pt', '13pt', '14pt', '16pt'] as const;
+const LINE_HEIGHT_OPTIONS = ['1.35', '1.5', '1.65', '1.8', '2.0'] as const;
+const ZOOM_OPTIONS = [70, 85, 100, 115, 130] as const;
+
+const A4_WIDTH_PX = 794;
+const A4_HEIGHT_PX = 1123;
+
+interface EditableRoteiroBoxProps {
+  slice: PaginatedBoxSlice;
+  borderWidthPx: number;
+  fontFamily: string;
+  fontSizePt: string;
+  lineHeight: string;
+  uppercaseMode: boolean;
+  isSelected: boolean;
+  registerEl: (sliceKey: string, el: HTMLDivElement | null) => void;
+  onSelect: (boxId: string, sliceKey: string) => void;
+  onCommitSliceEdit: (boxId: string) => void;
+  onRestoreAuto: (boxId: string) => void;
+}
+
+const EditableRoteiroBox: React.FC<EditableRoteiroBoxProps> = React.memo(
+  ({
+    slice,
+    borderWidthPx,
+    fontFamily,
+    fontSizePt,
+    lineHeight,
+    uppercaseMode,
+    isSelected,
+    registerEl,
+    onSelect,
+    onCommitSliceEdit,
+    onRestoreAuto,
+  }) => {
+    const innerRef = useRef<HTMLDivElement | null>(null);
+    const isFocusedRef = useRef(false);
+
+    useEffect(() => {
+      const el = innerRef.current;
+      if (!el) return;
+      if (isFocusedRef.current) return;
+      if (el.innerHTML !== slice.html) {
+        el.innerHTML = slice.html;
+      }
+    }, [slice.html]);
+
+    const setRefs = useCallback(
+      (node: HTMLDivElement | null) => {
+        innerRef.current = node;
+        registerEl(slice.sliceKey, node);
+      },
+      [registerEl, slice.sliceKey]
+    );
+
+    const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const text = e.clipboardData.getData('text/plain');
+      if (!text) return;
+      document.execCommand('insertText', false, text);
+    };
+
+    return (
+      <div
+        className={`roteiro-box-wrapper group relative transition-shadow ${
+          isSelected ? 'ring-2 ring-[#3B7A57]/45 ring-offset-2 ring-offset-white' : ''
+        }`}
+        style={{
+          border: `${borderWidthPx}px solid #000000`,
+          padding: '11px 15px',
+          marginBottom: '20px',
+          backgroundColor: '#ffffff',
+        }}
+      >
+        {/* Non-printing helper bar on hover/selection */}
+        <div
+          className={`no-print absolute -top-6 right-0 flex items-center gap-1.5 transition-opacity ${
+            isSelected || slice.isManualOverride
+              ? 'opacity-100'
+              : 'opacity-0 group-hover:opacity-100'
+          }`}
+        >
+          <span className="px-2 py-0.5 rounded bg-[#111B16]/90 text-[10px] font-medium text-[#D8E5DD] border border-white/15 shadow-sm select-none">
+            {slice.label}
+            {slice.isManualOverride ? ' • Editado na folha' : ''}
+          </span>
+          {slice.isManualOverride && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onRestoreAuto(slice.boxId)}
+              title="Restaurar texto automático gerado pelos campos"
+              className="px-2 py-0.5 rounded bg-amber-950/90 hover:bg-amber-900 text-[10px] font-medium text-amber-200 border border-amber-400/35 inline-flex items-center gap-1 cursor-pointer shadow-sm"
+            >
+              <RotateCcw className="w-2.5 h-2.5" />
+              Restaurar
+            </button>
+          )}
+        </div>
+
+        <div
+          ref={setRefs}
+          contentEditable
+          suppressContentEditableWarning
+          spellCheck
+          lang="pt-BR"
+          onFocus={() => {
+            isFocusedRef.current = true;
+            onSelect(slice.boxId, slice.sliceKey);
+          }}
+          onClick={() => onSelect(slice.boxId, slice.sliceKey)}
+          onBlur={() => {
+            isFocusedRef.current = false;
+            onCommitSliceEdit(slice.boxId);
+          }}
+          onPaste={handlePaste}
+          className="roteiro-editor outline-none text-black min-h-[26px]"
+          style={{
+            fontFamily: `${sanitizeCssFontFamily(fontFamily)}, Arial, sans-serif`,
+            fontSize: sanitizeCssFontSizePt(fontSizePt),
+            lineHeight: sanitizeCssLineHeight(lineHeight),
+            textTransform: uppercaseMode ? 'uppercase' : 'none',
+            wordBreak: 'break-word',
+          }}
+        />
+      </div>
+    );
+  }
+);
+
+EditableRoteiroBox.displayName = 'EditableRoteiroBox';
+
+export const RoteirosGenerator: React.FC = () => {
+  const isTabletPortrait = useTabletPortrait();
+  const [state, setState] = useState<RoteiroDocumentState>(() => createDefaultRoteiroState());
+  const [vaultHydrated, setVaultHydrated] = useState(false);
+
+  const [leftTab, setLeftTab] = useState<LeftTab>('abertura');
+  const [tabletDrawer, setTabletDrawer] = useState<TabletDrawerKind>(null);
+  const [zoomPercent, setZoomPercent] = useState<number>(100);
+  const [selectedBoxId, setSelectedBoxId] = useState<string | null>('opening');
+  const [selectedSliceKey, setSelectedSliceKey] = useState<string | null>('opening__0');
+  const [textColor, setTextColor] = useState('#000000');
+  const [highlightColor, setHighlightColor] = useState('#fef08a');
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  // Quick-add state for Aniversariantes
+  const [newAnivRank, setNewAnivRank] = useState('');
+  const [newAnivName, setNewAnivName] = useState('');
+  const [showBulkPaste, setShowBulkPaste] = useState(false);
+  const [bulkPasteText, setBulkPasteText] = useState('');
+
+  // Saved template name input
+  const [saveTemplateName, setSaveTemplateName] = useState('');
+
+  // Map of sliceKey -> live contentEditable DOM node
+  const sliceElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const titleElRef = useRef<HTMLDivElement | null>(null);
+  const titleFocusedRef = useRef(false);
+
+  // Hydrate encrypted vault on mount
+  useEffect(() => {
+    try {
+      const raw = getSecureVaultItem(ROTEIRO_STORAGE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as Partial<RoteiroDocumentState>;
+        const defaults = createDefaultRoteiroState();
+        setState({
+          ...defaults,
+          ...saved,
+          opening: {
+            ...defaults.opening,
+            ...(saved.opening || {}),
+          },
+          enabledCeremonies:
+            Array.isArray(saved.enabledCeremonies) && saved.enabledCeremonies.length > 0
+              ? saved.enabledCeremonies
+              : defaults.enabledCeremonies,
+          aniversariantesList: Array.isArray(saved.aniversariantesList)
+            ? saved.aniversariantesList
+            : defaults.aniversariantesList,
+          apresentacaoList: Array.isArray(saved.apresentacaoList)
+            ? saved.apresentacaoList
+            : defaults.apresentacaoList,
+          despedidaList: Array.isArray(saved.despedidaList)
+            ? saved.despedidaList
+            : defaults.despedidaList,
+          promocaoList: Array.isArray(saved.promocaoList)
+            ? saved.promocaoList
+            : defaults.promocaoList,
+          customBoxes: Array.isArray(saved.customBoxes) ? saved.customBoxes : [],
+          manualBoxOverrides:
+            saved.manualBoxOverrides && typeof saved.manualBoxOverrides === 'object'
+              ? saved.manualBoxOverrides
+              : {},
+          savedTemplates: Array.isArray(saved.savedTemplates) ? saved.savedTemplates : [],
+        });
+      }
+    } catch {
+      // Ignore malformed draft
+    } finally {
+      setVaultHydrated(true);
+    }
+  }, []);
+
+  // Persist draft to encrypted vault (debounced)
+  useEffect(() => {
+    if (!vaultHydrated) return;
+    const timer = window.setTimeout(() => {
+      setSecureVaultItem(ROTEIRO_STORAGE_KEY, JSON.stringify(state));
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [state, vaultHydrated]);
+
+  const showStatus = useCallback((msg: string) => {
+    setStatusMessage(msg);
+    window.setTimeout(() => {
+      setStatusMessage((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  }, []);
+
+  const logicalBoxes = useMemo(() => buildLogicalRoteiroBoxes(state), [state]);
+
+  const pages: PaginatedRoteiroPage[] = useMemo(
+    () => paginateRoteiroBoxesToA4Pages(logicalBoxes, state.fontSizePt, state.lineHeight),
+    [logicalBoxes, state.fontSizePt, state.lineHeight]
+  );
+
+  const effectiveTitle = useMemo(() => getEffectiveRoteiroTitle(state), [state]);
+  const defaultTitle = useMemo(() => buildDefaultRoteiroTitle(state), [state]);
+
+  // Keep editable Page 1 title synced when not actively focused
+  useEffect(() => {
+    const el = titleElRef.current;
+    if (!el || titleFocusedRef.current) return;
+    if (el.textContent !== effectiveTitle) {
+      el.textContent = effectiveTitle;
+    }
+  }, [effectiveTitle]);
+
+  const registerSliceEl = useCallback((sliceKey: string, el: HTMLDivElement | null) => {
+    if (el) {
+      sliceElMapRef.current.set(sliceKey, el);
+    } else {
+      sliceElMapRef.current.delete(sliceKey);
+    }
+  }, []);
+
+  const handleSelectBox = useCallback((boxId: string, sliceKey: string) => {
+    setSelectedBoxId(boxId);
+    setSelectedSliceKey(sliceKey);
+  }, []);
+
+  // Merge all slices belonging to boxId (supports multi-page boxes cleanly) and store manual override
+  const handleCommitSliceEdit = useCallback(
+    (boxId: string) => {
+      const boxSlices: PaginatedBoxSlice[] = [];
+      pages.forEach((p) => {
+        p.slices.forEach((s) => {
+          if (s.boxId === boxId) boxSlices.push(s);
+        });
+      });
+      if (boxSlices.length === 0) return;
+
+      boxSlices.sort((a, b) => a.partIndex - b.partIndex);
+      const mergedRawHtml = boxSlices
+        .map((s) => {
+          const domEl = sliceElMapRef.current.get(s.sliceKey);
+          return domEl ? domEl.innerHTML : s.html;
+        })
+        .join('');
+
+      const cleanMerged = sanitizeAlteracaoHtml(mergedRawHtml);
+      const targetBox = logicalBoxes.find((b) => b.id === boxId);
+
+      setState((prev) => {
+        if (targetBox && cleanMerged === targetBox.autoHtml) {
+          if (!(boxId in prev.manualBoxOverrides)) return prev;
+          const nextOverrides = { ...prev.manualBoxOverrides };
+          delete nextOverrides[boxId];
+          return { ...prev, manualBoxOverrides: nextOverrides };
+        }
+        if (prev.manualBoxOverrides[boxId] === cleanMerged) return prev;
+        return {
+          ...prev,
+          manualBoxOverrides: {
+            ...prev.manualBoxOverrides,
+            [boxId]: cleanMerged,
+          },
+        };
+      });
+    },
+    [logicalBoxes, pages]
+  );
+
+  const handleRestoreBoxAuto = useCallback(
+    (boxId: string) => {
+      setState((prev) => {
+        if (!(boxId in prev.manualBoxOverrides)) return prev;
+        const nextOverrides = { ...prev.manualBoxOverrides };
+        delete nextOverrides[boxId];
+        return { ...prev, manualBoxOverrides: nextOverrides };
+      });
+      showStatus('Quadrado restaurado para o texto automático.');
+    },
+    [showStatus]
+  );
+
+  const handleRestoreAllManualOverrides = useCallback(() => {
+    setState((prev) => ({ ...prev, manualBoxOverrides: {} }));
+    showStatus('Todos os quadrados restaurados ao modo automático.');
+  }, [showStatus]);
+
+  // Execute Word formatting command on the currently active editable box
+  const execWordCommand = useCallback(
+    (command: string, value?: string) => {
+      const activeEl = selectedSliceKey ? sliceElMapRef.current.get(selectedSliceKey) : null;
+      if (activeEl && document.activeElement !== activeEl) {
+        activeEl.focus();
+      }
+      try {
+        document.execCommand(command, false, value);
+        if (selectedBoxId) {
+          handleCommitSliceEdit(selectedBoxId);
+        }
+      } catch {
+        // Ignore unsupported browser command
+      }
+    },
+    [handleCommitSliceEdit, selectedBoxId, selectedSliceKey]
+  );
+
+  // Ceremony toggling & ordering
+  const toggleCeremony = useCallback((kind: CeremonyKind) => {
+    setState((prev) => {
+      const exists = prev.enabledCeremonies.includes(kind);
+      const next = exists
+        ? prev.enabledCeremonies.filter((c) => c !== kind)
+        : [...prev.enabledCeremonies, kind];
+      return { ...prev, enabledCeremonies: next };
+    });
+  }, []);
+
+  const moveCeremonyOrder = useCallback((kind: CeremonyKind, direction: -1 | 1) => {
+    setState((prev) => {
+      const idx = prev.enabledCeremonies.indexOf(kind);
+      if (idx === -1) return prev;
+      const targetIdx = idx + direction;
+      if (targetIdx < 0 || targetIdx >= prev.enabledCeremonies.length) return prev;
+      const copy = [...prev.enabledCeremonies];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(targetIdx, 0, moved);
+      return { ...prev, enabledCeremonies: copy };
+    });
+  }, []);
+
+  // Opening field helper
+  const updateOpening = useCallback(
+    <K extends keyof RoteiroDocumentState['opening']>(
+      field: K,
+      value: RoteiroDocumentState['opening'][K]
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        opening: {
+          ...prev.opening,
+          [field]: value,
+        },
+      }));
+    },
+    []
+  );
+
+  // Aniversariantes helpers
+  const addAniversariante = () => {
+    if (!newAnivRank.trim() && !newAnivName.trim()) return;
+    const entry: AniversarianteEntry = {
+      id: createRoteiroId('aniv'),
+      rank: newAnivRank.trim().toUpperCase(),
+      name: newAnivName.trim().toUpperCase(),
+    };
+    setState((prev) => ({
+      ...prev,
+      aniversariantesList: [...prev.aniversariantesList, entry],
+    }));
+    setNewAnivRank('');
+    setNewAnivName('');
+  };
+
+  const applyBulkAniversariantes = (mode: 'replace' | 'append') => {
+    const parsed = parseBulkAniversariantesText(bulkPasteText);
+    if (parsed.length === 0) {
+      showStatus('Nenhum nome identificado no texto colado.');
+      return;
+    }
+    setState((prev) => ({
+      ...prev,
+      aniversariantesList:
+        mode === 'replace' ? parsed : [...prev.aniversariantesList, ...parsed],
+    }));
+    setBulkPasteText('');
+    setShowBulkPaste(false);
+    showStatus(
+      `${parsed.length} ${parsed.length === 1 ? 'aniversariante importado' : 'aniversariantes importados'}.`
+    );
+  };
+
+  // Apresentação helpers
+  const addApresentacaoMilitary = () => {
+    const nextItem: ApresentacaoMilitary = {
+      id: createRoteiroId('apres'),
+      rank: '',
+      branch: 'DE INFANTARIA',
+      fullName: '',
+      originOm: '',
+      reasonOrRole: 'POR MOVIMENTAÇÃO',
+    };
+    setState((prev) => ({
+      ...prev,
+      apresentacaoList: [...prev.apresentacaoList, nextItem],
+    }));
+  };
+
+  const updateApresentacaoMilitary = (
+    id: string,
+    patch: Partial<ApresentacaoMilitary>
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      apresentacaoList: prev.apresentacaoList.map((m) =>
+        m.id === id ? { ...m, ...patch } : m
+      ),
+    }));
+  };
+
+  const removeApresentacaoMilitary = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      apresentacaoList: prev.apresentacaoList.filter((m) => m.id !== id),
+    }));
+  };
+
+  const moveListItem = <T extends { id: string }>(
+    list: T[],
+    index: number,
+    direction: -1 | 1
+  ): T[] => {
+    const target = index + direction;
+    if (target < 0 || target >= list.length) return list;
+    const copy = [...list];
+    const [item] = copy.splice(index, 1);
+    copy.splice(target, 0, item);
+    return copy;
+  };
+
+  // Despedida helpers
+  const addDespedidaMilitary = () => {
+    const nextItem: DespedidaMilitary = {
+      id: createRoteiroId('desp'),
+      rank: '',
+      branch: 'DE INFANTARIA',
+      fullName: '',
+      destinationOm: '',
+      reason: 'POR MOVIMENTAÇÃO POR NECESSIDADE DO SERVIÇO',
+    };
+    setState((prev) => ({
+      ...prev,
+      despedidaList: [...prev.despedidaList, nextItem],
+    }));
+  };
+
+  const updateDespedidaMilitary = (id: string, patch: Partial<DespedidaMilitary>) => {
+    setState((prev) => ({
+      ...prev,
+      despedidaList: prev.despedidaList.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+    }));
+  };
+
+  const removeDespedidaMilitary = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      despedidaList: prev.despedidaList.filter((m) => m.id !== id),
+    }));
+  };
+
+  // Promoção helpers
+  const addPromocaoMilitary = () => {
+    const nextItem: PromocaoMilitary = {
+      id: createRoteiroId('prom'),
+      previousRank: '',
+      newRank: '',
+      branch: 'DE INFANTARIA',
+      fullName: '',
+      criterionOrDate: 'POR MERECIMENTO',
+    };
+    setState((prev) => ({
+      ...prev,
+      promocaoList: [...prev.promocaoList, nextItem],
+    }));
+  };
+
+  const updatePromocaoMilitary = (id: string, patch: Partial<PromocaoMilitary>) => {
+    setState((prev) => ({
+      ...prev,
+      promocaoList: prev.promocaoList.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+    }));
+  };
+
+  const removePromocaoMilitary = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      promocaoList: prev.promocaoList.filter((m) => m.id !== id),
+    }));
+  };
+
+  // Custom extra boxes
+  const addCustomBox = () => {
+    setState((prev) => ({
+      ...prev,
+      customBoxes: [
+        ...prev.customBoxes,
+        {
+          id: createRoteiroId('extra'),
+          label: `Quadrado extra ${prev.customBoxes.length + 1}`,
+          text: 'CANTO DO HINO NACIONAL BRASILEIRO.',
+        },
+      ],
+    }));
+  };
+
+  // Saved templates
+  const handleSaveTemplate = () => {
+    const cleanName = saveTemplateName.trim() || effectiveTitle;
+    const { savedTemplates, ...restState } = state;
+    const newTpl: SavedRoteiroTemplate = {
+      id: createRoteiroId('tpl'),
+      name: cleanName,
+      updatedAt: new Date().toLocaleDateString('pt-BR'),
+      ceremonies: [...state.enabledCeremonies],
+      state: JSON.parse(JSON.stringify(restState)) as Omit<
+        RoteiroDocumentState,
+        'savedTemplates'
+      >,
+    };
+    setState((prev) => ({
+      ...prev,
+      savedTemplates: [newTpl, ...prev.savedTemplates].slice(0, 20),
+    }));
+    setSaveTemplateName('');
+    showStatus(`Roteiro "${cleanName}" salvo com sucesso.`);
+    void logActivity({
+      module: 'roteiros',
+      action: 'save_roteiro',
+      summary: `Salvou modelo de roteiro: ${cleanName}`,
+      detail: state.enabledCeremonies.map((c) => CEREMONY_META[c].shortLabel).join(' + '),
+    });
+  };
+
+  const handleLoadTemplate = (tpl: SavedRoteiroTemplate) => {
+    setState((prev) => ({
+      ...tpl.state,
+      savedTemplates: prev.savedTemplates,
+    }));
+    showStatus(`Roteiro "${tpl.name}" carregado.`);
+  };
+
+  const handleDeleteTemplate = (tplId: string) => {
+    setState((prev) => ({
+      ...prev,
+      savedTemplates: prev.savedTemplates.filter((t) => t.id !== tplId),
+    }));
+  };
+
+  const handleExportWord = () => {
+    exportRoteiroToWordDoc(state, pages);
+    showStatus('Arquivo Word (.doc) gerado com sucesso.');
+    void logActivity({
+      module: 'roteiros',
+      action: 'export_word',
+      summary: `Exportou roteiro em Word: ${effectiveTitle}`,
+      detail: `${pages.length} folha(s) A4`,
+    });
+  };
+
+  const handlePrint = () => {
+    void logActivity({
+      module: 'roteiros',
+      action: 'print_roteiro',
+      summary: `Imprimiu/PDF roteiro: ${effectiveTitle}`,
+      detail: `${pages.length} folha(s) A4`,
+    });
+    window.print();
+  };
+
+  const handleResetDocument = () => {
+    const fresh = createDefaultRoteiroState();
+    setState((prev) => ({
+      ...fresh,
+      savedTemplates: prev.savedTemplates,
+    }));
+    setConfirmReset(false);
+    showStatus('Novo roteiro iniciado.');
+  };
+
+  const manualOverrideCount = Object.keys(state.manualBoxOverrides).length;
+
+  // ── Left Sidebar Content Blocks (reused in Desktop Sidebar & Tablet Drawers) ─
+  const renderAberturaForm = () => (
+    <div className="space-y-4">
+      {/* Solenidades (separadas ou combinadas) */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+            Solenidades no Roteiro
+          </span>
+          <span className="text-[11px] text-[#98A89F]">
+            {state.enabledCeremonies.length}{' '}
+            {state.enabledCeremonies.length === 1 ? 'selecionada' : 'combinadas'}
+          </span>
+        </div>
+        <p className="text-[11.5px] text-[#9EB0A6] leading-snug">
+          Marque uma solenidade isolada ou combine várias no mesmo roteiro.
+        </p>
+
+        <div className="space-y-1.5">
+          {ALL_CEREMONY_KINDS.map((kind) => {
+            const meta = CEREMONY_META[kind];
+            const orderIdx = state.enabledCeremonies.indexOf(kind);
+            const active = orderIdx !== -1;
+
+            return (
+              <div
+                key={kind}
+                className={`rounded-lg border px-2.5 py-2 transition-colors ${
+                  active
+                    ? 'bg-[#224432]/55 border-[#7CB698]/45 text-white'
+                    : 'bg-black/25 border-white/[0.09] text-[#C8D4CD] hover:border-white/[0.2]'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleCeremony(kind)}
+                    className="flex items-center gap-2.5 flex-1 text-left cursor-pointer"
+                  >
+                    <span
+                      className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                        active
+                          ? 'bg-[#3A7456] border-[#8AC0A3] text-white'
+                          : 'border-white/30 bg-black/30'
+                      }`}
+                    >
+                      {active && <Check className="w-3 h-3" />}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium leading-tight flex items-center gap-1.5">
+                        <span className="truncate">{meta.fullLabel}</span>
+                        {active && state.enabledCeremonies.length > 1 && (
+                          <span className="px-1.5 py-0.5 rounded bg-black/35 text-[10px] font-mono text-[#F3D797]">
+                            {orderIdx + 1}º
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+
+                  {active && state.enabledCeremonies.length > 1 && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={orderIdx === 0}
+                        onClick={() => moveCeremonyOrder(kind, -1)}
+                        title="Subir na ordem"
+                        className="p-1 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={orderIdx === state.enabledCeremonies.length - 1}
+                        onClick={() => moveCeremonyOrder(kind, 1)}
+                        title="Descer na ordem"
+                        className="p-1 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Título da folha */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2">
+        <div className="flex items-center justify-between">
+          <label className="siscom-label" htmlFor="roteiro-title-input">
+            Título no topo da folha
+          </label>
+          {state.titleOverride.trim() && (
+            <button
+              type="button"
+              onClick={() => setState((prev) => ({ ...prev, titleOverride: '' }))}
+              className="text-[11px] text-[#D8B870] hover:underline cursor-pointer"
+            >
+              Usar automático
+            </button>
+          )}
+        </div>
+        <input
+          id="roteiro-title-input"
+          type="text"
+          value={state.titleOverride}
+          onChange={(e) => setState((prev) => ({ ...prev, titleOverride: e.target.value }))}
+          placeholder={defaultTitle}
+          className="siscom-input w-full"
+        />
+      </div>
+
+      {/* Local da Solenidade */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+          Abertura — Local (&ldquo;..., ATENÇÃO!&rdquo;)
+        </span>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          {LOCAL_PRESETS.map((preset) => {
+            const active = state.opening.localPreset === preset.value;
+            return (
+              <button
+                key={preset.value}
+                type="button"
+                onClick={() => updateOpening('localPreset', preset.value)}
+                className={`px-2.5 py-2 rounded-lg text-[12px] font-medium border text-left cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#2D5A43]/80 border-[#8AC0A3]/60 text-white'
+                    : 'bg-black/25 border-white/[0.1] text-[#C8D4CD] hover:bg-white/[0.06]'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {state.opening.localPreset === 'CUSTOM' && (
+          <div>
+            <label className="siscom-label mb-1" htmlFor="roteiro-local-custom">
+              Nome do local
+            </label>
+            <input
+              id="roteiro-local-custom"
+              type="text"
+              value={state.opening.localCustom}
+              onChange={(e) => updateOpening('localCustom', e.target.value)}
+              placeholder="Ex.: QUADRA POLIESPORTIVA"
+              className="siscom-input w-full"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Autoridade Presente */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+          Autoridade Presente no Recinto
+        </span>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="siscom-label mb-1" htmlFor="roteiro-tratamento">
+              Tratamento
+            </label>
+            <select
+              id="roteiro-tratamento"
+              value={state.opening.tratamento}
+              onChange={(e) =>
+                updateOpening('tratamento', e.target.value as 'O SENHOR' | 'A SENHORA')
+              }
+              className="siscom-input w-full"
+            >
+              <option value="O SENHOR">O SENHOR</option>
+              <option value="A SENHORA">A SENHORA</option>
+            </select>
+          </div>
+          <div>
+            <label className="siscom-label mb-1" htmlFor="roteiro-auth-rank">
+              Posto / Graduação
+            </label>
+            <input
+              id="roteiro-auth-rank"
+              list="roteiro-rank-datalist"
+              type="text"
+              value={state.opening.authorityRank}
+              onChange={(e) => updateOpening('authorityRank', e.target.value)}
+              placeholder="TENENTE-CORONEL"
+              className="siscom-input w-full"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="siscom-label mb-1" htmlFor="roteiro-auth-branch">
+            Arma / Quadro / Serviço (opcional)
+          </label>
+          <input
+            id="roteiro-auth-branch"
+            type="text"
+            value={state.opening.authorityBranch}
+            onChange={(e) => updateOpening('authorityBranch', e.target.value)}
+            placeholder="DE INFANTARIA"
+            className="siscom-input w-full"
+          />
+        </div>
+
+        <div>
+          <label className="siscom-label mb-1" htmlFor="roteiro-auth-name">
+            Nome completo da autoridade
+          </label>
+          <input
+            id="roteiro-auth-name"
+            type="text"
+            value={state.opening.authorityFullName}
+            onChange={(e) => updateOpening('authorityFullName', e.target.value)}
+            placeholder="ALEX FERREIRA GOMES JÚNIOR"
+            className="siscom-input w-full"
+          />
+        </div>
+
+        <div>
+          <label className="siscom-label mb-1" htmlFor="roteiro-auth-role">
+            Função / Cargo
+          </label>
+          <textarea
+            id="roteiro-auth-role"
+            rows={2}
+            value={state.opening.authorityRole}
+            onChange={(e) => updateOpening('authorityRole', e.target.value)}
+            placeholder="COMANDANTE DO 1º BATALHÃO DE INFANTARIA MECANIZADO (ESCOLA)"
+            className="siscom-input w-full resize-y"
+          />
+        </div>
+
+        <div>
+          <label className="siscom-label mb-1" htmlFor="roteiro-om-name">
+            Nome da OM (usado nos cumprimentos)
+          </label>
+          <input
+            id="roteiro-om-name"
+            type="text"
+            value={state.opening.omName}
+            onChange={(e) => updateOpening('omName', e.target.value)}
+            placeholder="1º BATALHÃO DE INFANTARIA MECANIZADO (ESCOLA) – REGIMENTO SAMPAIO"
+            className="siscom-input w-full"
+          />
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderSolenidadesForm = () => {
+    if (state.enabledCeremonies.length === 0) {
+      return (
+        <div className="siscom-liquid-subcard rounded-xl p-4 text-center space-y-2.5">
+          <Users className="w-6 h-6 mx-auto text-[#D8B870]/80" />
+          <p className="text-[12.5px] text-[#C8D4CD]">
+            Nenhuma solenidade selecionada.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setLeftTab('abertura');
+              if (isTabletPortrait) setTabletDrawer('abertura');
+            }}
+            className="siscom-btn-primary text-xs px-3 py-2"
+          >
+            Escolher solenidades
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-4">
+        {state.enabledCeremonies.map((kind) => {
+          if (kind === 'aniversariantes') {
+            return (
+              <div
+                key="aniversariantes"
+                className="siscom-liquid-subcard rounded-xl p-3 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+                    Aniversariantes do Mês
+                  </span>
+                  <span className="text-[11px] text-[#98A89F]">
+                    {state.aniversariantesList.length} nome(s)
+                  </span>
+                </div>
+
+                <div>
+                  <label className="siscom-label mb-1" htmlFor="roteiro-aniv-month">
+                    Mês de referência
+                  </label>
+                  <select
+                    id="roteiro-aniv-month"
+                    value={state.aniversariantesMonth}
+                    onChange={(e) =>
+                      setState((prev) => ({ ...prev, aniversariantesMonth: e.target.value }))
+                    }
+                    className="siscom-input w-full"
+                  >
+                    {MONTHS_PT.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Quick single add */}
+                <div className="grid grid-cols-[92px_1fr] gap-1.5">
+                  <input
+                    list="roteiro-rank-datalist"
+                    type="text"
+                    value={newAnivRank}
+                    onChange={(e) => setNewAnivRank(e.target.value)}
+                    placeholder="Posto/Grad"
+                    className="siscom-input"
+                  />
+                  <input
+                    type="text"
+                    value={newAnivName}
+                    onChange={(e) => setNewAnivName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addAniversariante();
+                      }
+                    }}
+                    placeholder="Nome de guerra / completo"
+                    className="siscom-input"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={addAniversariante}
+                    className="siscom-btn-primary flex-1 text-xs py-1.5 inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Adicionar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkPaste((v) => !v)}
+                    className="siscom-btn-secondary text-xs px-2.5 py-1.5 inline-flex items-center gap-1.5"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5" />
+                    Colar lista
+                  </button>
+                </div>
+
+                {showBulkPaste && (
+                  <div className="rounded-lg bg-black/35 border border-white/12 p-2.5 space-y-2">
+                    <label className="text-[11px] text-[#B9C7BF] block">
+                      Cole um militar por linha (ex.: 1º SGT SILVA, CB SÉRIO):
+                    </label>
+                    <textarea
+                      rows={5}
+                      value={bulkPasteText}
+                      onChange={(e) => setBulkPasteText(e.target.value)}
+                      placeholder={'TEN CEL ALEX FERREIRA GOMES\nCAP MARCOS\n1º SGT ROBSON\nCB SÉRIO'}
+                      className="siscom-input w-full text-xs font-mono"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => applyBulkAniversariantes('replace')}
+                        className="siscom-btn-primary flex-1 text-[11px] py-1.5"
+                      >
+                        Substituir lista
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyBulkAniversariantes('append')}
+                        className="siscom-btn-secondary flex-1 text-[11px] py-1.5"
+                      >
+                        Acrescentar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {state.aniversariantesList.length > 0 && (
+                  <div className="max-h-[260px] overflow-y-auto space-y-1.5 pr-1">
+                    {state.aniversariantesList.map((row, idx) => (
+                      <div
+                        key={row.id}
+                        className="grid grid-cols-[78px_1fr_auto] items-center gap-1.5 bg-black/25 border border-white/[0.08] rounded-lg p-1.5"
+                      >
+                        <input
+                          type="text"
+                          value={row.rank}
+                          onChange={(e) =>
+                            setState((prev) => ({
+                              ...prev,
+                              aniversariantesList: prev.aniversariantesList.map((item) =>
+                                item.id === row.id ? { ...item, rank: e.target.value } : item
+                              ),
+                            }))
+                          }
+                          placeholder="Grad."
+                          className="siscom-input text-xs !py-1 !px-1.5"
+                        />
+                        <input
+                          type="text"
+                          value={row.name}
+                          onChange={(e) =>
+                            setState((prev) => ({
+                              ...prev,
+                              aniversariantesList: prev.aniversariantesList.map((item) =>
+                                item.id === row.id ? { ...item, name: e.target.value } : item
+                              ),
+                            }))
+                          }
+                          placeholder="Nome"
+                          className="siscom-input text-xs !py-1 !px-2"
+                        />
+                        <div className="flex items-center">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() =>
+                              setState((prev) => ({
+                                ...prev,
+                                aniversariantesList: moveListItem(
+                                  prev.aniversariantesList,
+                                  idx,
+                                  -1
+                                ),
+                              }))
+                            }
+                            className="p-1 text-[#9AA8A0] hover:text-white disabled:opacity-25 cursor-pointer"
+                            title="Subir"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setState((prev) => ({
+                                ...prev,
+                                aniversariantesList: prev.aniversariantesList.filter(
+                                  (item) => item.id !== row.id
+                                ),
+                              }))
+                            }
+                            className="p-1 text-red-300/75 hover:text-red-200 cursor-pointer"
+                            title="Remover"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          if (kind === 'apresentacao') {
+            return (
+              <div key="apresentacao" className="siscom-liquid-subcard rounded-xl p-3 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+                    Apresentação de Militares
+                  </span>
+                  <span className="text-[11px] text-[#98A89F]">
+                    {state.apresentacaoList.length} militar(es)
+                  </span>
+                </div>
+
+                <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={state.apresentacaoSeparateBoxes}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        apresentacaoSeparateBoxes: e.target.checked,
+                      }))
+                    }
+                    className="accent-[#3A7456]"
+                  />
+                  Um quadrado individual para cada militar
+                </label>
+
+                <div className="space-y-2.5">
+                  {state.apresentacaoList.map((m, idx) => (
+                    <div
+                      key={m.id}
+                      className="rounded-lg bg-black/30 border border-white/[0.1] p-2.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold text-[#A7C7B5]">
+                          Militar {idx + 1}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() =>
+                              setState((prev) => ({
+                                ...prev,
+                                apresentacaoList: moveListItem(prev.apresentacaoList, idx, -1),
+                              }))
+                            }
+                            className="p-1 text-[#9AA8A0] hover:text-white disabled:opacity-25 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === state.apresentacaoList.length - 1}
+                            onClick={() =>
+                              setState((prev) => ({
+                                ...prev,
+                                apresentacaoList: moveListItem(prev.apresentacaoList, idx, 1),
+                              }))
+                            }
+                            className="p-1 text-[#9AA8A0] hover:text-white disabled:opacity-25 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeApresentacaoMilitary(m.id)}
+                            className="p-1 text-red-300/80 hover:text-red-200 cursor-pointer"
+                            title="Remover militar"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          list="roteiro-rank-datalist"
+                          type="text"
+                          value={m.rank}
+                          onChange={(e) =>
+                            updateApresentacaoMilitary(m.id, { rank: e.target.value })
+                          }
+                          placeholder="Posto/Grad (ex.: 1º TEN)"
+                          className="siscom-input text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={m.branch}
+                          onChange={(e) =>
+                            updateApresentacaoMilitary(m.id, { branch: e.target.value })
+                          }
+                          placeholder="Arma/Quadro"
+                          className="siscom-input text-xs"
+                        />
+                      </div>
+
+                      <input
+                        type="text"
+                        value={m.fullName}
+                        onChange={(e) =>
+                          updateApresentacaoMilitary(m.id, { fullName: e.target.value })
+                        }
+                        placeholder="Nome completo do militar"
+                        className="siscom-input w-full text-xs"
+                      />
+
+                      <input
+                        type="text"
+                        value={m.originOm}
+                        onChange={(e) =>
+                          updateApresentacaoMilitary(m.id, { originOm: e.target.value })
+                        }
+                        placeholder="OM de origem (ex.: 2º BI Mtz)"
+                        className="siscom-input w-full text-xs"
+                      />
+
+                      <input
+                        type="text"
+                        value={m.reasonOrRole}
+                        onChange={(e) =>
+                          updateApresentacaoMilitary(m.id, { reasonOrRole: e.target.value })
+                        }
+                        placeholder="Motivo / Função na OM"
+                        className="siscom-input w-full text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={addApresentacaoMilitary}
+                  className="siscom-btn-primary w-full text-xs py-2 inline-flex items-center justify-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Adicionar outro militar
+                </button>
+              </div>
+            );
+          }
+
+          if (kind === 'despedida') {
+            return (
+              <div key="despedida" className="siscom-liquid-subcard rounded-xl p-3 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+                    Despedida de Militares
+                  </span>
+                  <span className="text-[11px] text-[#98A89F]">
+                    {state.despedidaList.length} militar(es)
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={state.despedidaSeparateBoxes}
+                      onChange={(e) =>
+                        setState((prev) => ({
+                          ...prev,
+                          despedidaSeparateBoxes: e.target.checked,
+                        }))
+                      }
+                      className="accent-[#3A7456]"
+                    />
+                    Um quadrado individual para cada militar
+                  </label>
+                  <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={state.despedidaIncludeTribute}
+                      onChange={(e) =>
+                        setState((prev) => ({
+                          ...prev,
+                          despedidaIncludeTribute: e.target.checked,
+                        }))
+                      }
+                      className="accent-[#3A7456]"
+                    />
+                    Incluir quadrado de Ref. Elogiosa / Lembrança
+                  </label>
+                </div>
+
+                <div className="space-y-2.5">
+                  {state.despedidaList.map((m, idx) => (
+                    <div
+                      key={m.id}
+                      className="rounded-lg bg-black/30 border border-white/[0.1] p-2.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold text-[#A7C7B5]">
+                          Militar {idx + 1}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() =>
+                              setState((prev) => ({
+                                ...prev,
+                                despedidaList: moveListItem(prev.despedidaList, idx, -1),
+                              }))
+                            }
+                            className="p-1 text-[#9AA8A0] hover:text-white disabled:opacity-25 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === state.despedidaList.length - 1}
+                            onClick={() =>
+                              setState((prev) => ({
+                                ...prev,
+                                despedidaList: moveListItem(prev.despedidaList, idx, 1),
+                              }))
+                            }
+                            className="p-1 text-[#9AA8A0] hover:text-white disabled:opacity-25 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeDespedidaMilitary(m.id)}
+                            className="p-1 text-red-300/80 hover:text-red-200 cursor-pointer"
+                            title="Remover militar"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          list="roteiro-rank-datalist"
+                          type="text"
+                          value={m.rank}
+                          onChange={(e) =>
+                            updateDespedidaMilitary(m.id, { rank: e.target.value })
+                          }
+                          placeholder="Posto/Grad"
+                          className="siscom-input text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={m.branch}
+                          onChange={(e) =>
+                            updateDespedidaMilitary(m.id, { branch: e.target.value })
+                          }
+                          placeholder="Arma/Quadro"
+                          className="siscom-input text-xs"
+                        />
+                      </div>
+
+                      <input
+                        type="text"
+                        value={m.fullName}
+                        onChange={(e) =>
+                          updateDespedidaMilitary(m.id, { fullName: e.target.value })
+                        }
+                        placeholder="Nome completo do militar"
+                        className="siscom-input w-full text-xs"
+                      />
+
+                      <input
+                        type="text"
+                        value={m.destinationOm}
+                        onChange={(e) =>
+                          updateDespedidaMilitary(m.id, { destinationOm: e.target.value })
+                        }
+                        placeholder="OM de destino / Reserva"
+                        className="siscom-input w-full text-xs"
+                      />
+
+                      <input
+                        type="text"
+                        value={m.reason}
+                        onChange={(e) =>
+                          updateDespedidaMilitary(m.id, { reason: e.target.value })
+                        }
+                        placeholder="Motivo da despedida"
+                        className="siscom-input w-full text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={addDespedidaMilitary}
+                  className="siscom-btn-primary w-full text-xs py-2 inline-flex items-center justify-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Adicionar outro militar
+                </button>
+              </div>
+            );
+          }
+
+          // Promoção
+          return (
+            <div key="promocao" className="siscom-liquid-subcard rounded-xl p-3 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+                  Promoção de Militares
+                </span>
+                <span className="text-[11px] text-[#98A89F]">
+                  {state.promocaoList.length} militar(es)
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={state.promocaoSeparateBoxes}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        promocaoSeparateBoxes: e.target.checked,
+                      }))
+                    }
+                    className="accent-[#3A7456]"
+                  />
+                  Um quadrado individual para cada militar
+                </label>
+                <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={state.promocaoIncludeInsignia}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        promocaoIncludeInsignia: e.target.checked,
+                      }))
+                    }
+                    className="accent-[#3A7456]"
+                  />
+                  Incluir quadrado de Imposição de Insígnias
+                </label>
+              </div>
+
+              <div className="space-y-2.5">
+                {state.promocaoList.map((m, idx) => (
+                  <div
+                    key={m.id}
+                    className="rounded-lg bg-black/30 border border-white/[0.1] p-2.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-[#A7C7B5]">
+                        Militar {idx + 1}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() =>
+                            setState((prev) => ({
+                              ...prev,
+                              promocaoList: moveListItem(prev.promocaoList, idx, -1),
+                            }))
+                          }
+                          className="p-1 text-[#9AA8A0] hover:text-white disabled:opacity-25 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === state.promocaoList.length - 1}
+                          onClick={() =>
+                            setState((prev) => ({
+                              ...prev,
+                              promocaoList: moveListItem(prev.promocaoList, idx, 1),
+                            }))
+                          }
+                          className="p-1 text-[#9AA8A0] hover:text-white disabled:opacity-25 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removePromocaoMilitary(m.id)}
+                          className="p-1 text-red-300/80 hover:text-red-200 cursor-pointer"
+                          title="Remover militar"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        list="roteiro-rank-datalist"
+                        type="text"
+                        value={m.previousRank}
+                        onChange={(e) =>
+                          updatePromocaoMilitary(m.id, { previousRank: e.target.value })
+                        }
+                        placeholder="Posto/Grad anterior"
+                        className="siscom-input text-xs"
+                      />
+                      <input
+                        list="roteiro-rank-datalist"
+                        type="text"
+                        value={m.newRank}
+                        onChange={(e) =>
+                          updatePromocaoMilitary(m.id, { newRank: e.target.value })
+                        }
+                        placeholder="Novo Posto/Grad"
+                        className="siscom-input text-xs"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-[110px_1fr] gap-1.5">
+                      <input
+                        type="text"
+                        value={m.branch}
+                        onChange={(e) =>
+                          updatePromocaoMilitary(m.id, { branch: e.target.value })
+                        }
+                        placeholder="Arma/Quadro"
+                        className="siscom-input text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={m.fullName}
+                        onChange={(e) =>
+                          updatePromocaoMilitary(m.id, { fullName: e.target.value })
+                        }
+                        placeholder="Nome completo"
+                        className="siscom-input text-xs"
+                      />
+                    </div>
+
+                    <input
+                      type="text"
+                      value={m.criterionOrDate}
+                      onChange={(e) =>
+                        updatePromocaoMilitary(m.id, { criterionOrDate: e.target.value })
+                      }
+                      placeholder="Critério / Data (ex.: POR MERECIMENTO A CONTAR DE...)"
+                      className="siscom-input w-full text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={addPromocaoMilitary}
+                className="siscom-btn-primary w-full text-xs py-2 inline-flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Adicionar outro militar
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderFechoForm = () => (
+    <div className="space-y-4">
+      {/* Uso da palavra */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+            Uso da Palavra
+          </span>
+          <input
+            type="checkbox"
+            checked={state.includeSpeech}
+            onChange={(e) => setState((prev) => ({ ...prev, includeSpeech: e.target.checked }))}
+            className="accent-[#3A7456]"
+          />
+        </label>
+
+        {state.includeSpeech && (
+          <div className="space-y-2">
+            <div>
+              <label className="siscom-label mb-1" htmlFor="roteiro-speaker-short">
+                Quem fará uso da palavra
+              </label>
+              <input
+                id="roteiro-speaker-short"
+                type="text"
+                value={state.opening.authorityShortSpeaker}
+                onChange={(e) => updateOpening('authorityShortSpeaker', e.target.value)}
+                placeholder="O TENENTE-CORONEL FERREIRA GOMES"
+                className="siscom-input w-full text-xs"
+              />
+            </div>
+            <div>
+              <label className="siscom-label mb-1" htmlFor="roteiro-speech-custom">
+                Texto personalizado (opcional)
+              </label>
+              <textarea
+                id="roteiro-speech-custom"
+                rows={2}
+                value={state.speechTextOverride}
+                onChange={(e) =>
+                  setState((prev) => ({ ...prev, speechTextOverride: e.target.value }))
+                }
+                placeholder="Deixe vazio para usar o texto automático"
+                className="siscom-input w-full text-xs"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Encerramento */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+            Encerramento
+          </span>
+          <input
+            type="checkbox"
+            checked={state.includeClosing}
+            onChange={(e) => setState((prev) => ({ ...prev, includeClosing: e.target.checked }))}
+            className="accent-[#3A7456]"
+          />
+        </label>
+
+        {state.includeClosing && (
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={state.includeDoorGreetings}
+                onChange={(e) =>
+                  setState((prev) => ({ ...prev, includeDoorGreetings: e.target.checked }))
+                }
+                className="accent-[#3A7456]"
+              />
+              Incluir cumprimentos à porta do recinto
+            </label>
+            <div>
+              <label className="siscom-label mb-1" htmlFor="roteiro-closing-custom">
+                Texto personalizado do encerramento (opcional)
+              </label>
+              <textarea
+                id="roteiro-closing-custom"
+                rows={3}
+                value={state.closingTextOverride}
+                onChange={(e) =>
+                  setState((prev) => ({ ...prev, closingTextOverride: e.target.value }))
+                }
+                placeholder="Deixe vazio para usar o encerramento padrão"
+                className="siscom-input w-full text-xs"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Quadrados extras */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+            Quadrados Extras
+          </span>
+          <button
+            type="button"
+            onClick={addCustomBox}
+            className="text-[11.5px] text-[#9DD4B4] hover:text-white inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Adicionar
+          </button>
+        </div>
+
+        {state.customBoxes.length === 0 ? (
+          <p className="text-[11.5px] text-[#90A097]">
+            Adicione blocos extras como Hino Nacional, Oração do Infante ou entrega de diplomas.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {state.customBoxes.map((box) => (
+              <div
+                key={box.id}
+                className="rounded-lg bg-black/30 border border-white/[0.1] p-2 space-y-1.5"
+              >
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={box.label}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        customBoxes: prev.customBoxes.map((b) =>
+                          b.id === box.id ? { ...b, label: e.target.value } : b
+                        ),
+                      }))
+                    }
+                    placeholder="Etiqueta do quadrado"
+                    className="siscom-input flex-1 text-xs !py-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setState((prev) => ({
+                        ...prev,
+                        customBoxes: prev.customBoxes.filter((b) => b.id !== box.id),
+                      }))
+                    }
+                    className="p-1 text-red-300/80 hover:text-red-200 cursor-pointer"
+                    title="Remover quadrado"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  value={box.text}
+                  onChange={(e) =>
+                    setState((prev) => ({
+                      ...prev,
+                      customBoxes: prev.customBoxes.map((b) =>
+                        b.id === box.id ? { ...b, text: e.target.value } : b
+                      ),
+                    }))
+                  }
+                  placeholder="Texto do quadrado"
+                  className="siscom-input w-full text-xs"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Modelos Salvos */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+          Roteiros Salvos
+        </span>
+
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            value={saveTemplateName}
+            onChange={(e) => setSaveTemplateName(e.target.value)}
+            placeholder="Nome para salvar (opcional)"
+            className="siscom-input flex-1 text-xs"
+          />
+          <button
+            type="button"
+            onClick={handleSaveTemplate}
+            className="siscom-btn-primary text-xs px-3 py-2 inline-flex items-center gap-1 shrink-0"
+          >
+            <Save className="w-3.5 h-3.5" />
+            Salvar
+          </button>
+        </div>
+
+        {state.savedTemplates.length > 0 && (
+          <div className="space-y-1.5 max-h-[200px] overflow-y-auto pr-1">
+            {state.savedTemplates.map((tpl) => (
+              <div
+                key={tpl.id}
+                className="flex items-center justify-between gap-2 rounded-lg bg-black/28 border border-white/[0.08] px-2.5 py-2"
+              >
+                <div className="min-w-0">
+                  <div className="text-[12px] font-medium text-[#E8EEEA] truncate">
+                    {tpl.name}
+                  </div>
+                  <div className="text-[10.5px] text-[#93A49B]">
+                    {tpl.updatedAt} •{' '}
+                    {tpl.ceremonies.map((c) => CEREMONY_META[c].shortLabel).join(' + ')}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleLoadTemplate(tpl)}
+                    className="p-1.5 rounded bg-white/[0.08] hover:bg-white/[0.15] text-[#DCE6E0] cursor-pointer"
+                    title="Abrir roteiro salvo"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTemplate(tpl.id)}
+                    className="p-1.5 rounded bg-red-950/40 hover:bg-red-900/60 text-red-300 cursor-pointer"
+                    title="Excluir salvo"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // ── Left Sidebar Shell ─────────────────────────────────────────────────────
+  const leftSidebarContent = (
+    <div className="p-3.5 space-y-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <BookOpen className="w-4 h-4 text-[#D8B870] shrink-0" />
+          <h2 className="text-[13.5px] font-semibold text-[#F0F5F2] truncate">
+            Construtor de Roteiro
+          </h2>
+        </div>
+        <span className="text-[11px] font-mono text-[#A4B5AC] shrink-0">
+          {pages.length} {pages.length === 1 ? 'folha' : 'folhas'}
+        </span>
+      </div>
+
+      <SiscomSegmentedTabs<LeftTab>
+        layoutId="roteiros-left-tabs"
+        size="sm"
+        value={leftTab}
+        onChange={setLeftTab}
+        options={[
+          { value: 'abertura', label: 'Abertura' },
+          {
+            value: 'solenidades',
+            label: `Solenidades (${state.enabledCeremonies.length})`,
+          },
+          { value: 'fecho', label: 'Fecho' },
+        ]}
+      />
+
+      {leftTab === 'abertura' && renderAberturaForm()}
+      {leftTab === 'solenidades' && renderSolenidadesForm()}
+      {leftTab === 'fecho' && renderFechoForm()}
+
+      <datalist id="roteiro-rank-datalist">
+        {RANK_SUGGESTIONS.map((rank) => (
+          <option key={rank} value={rank} />
+        ))}
+      </datalist>
+    </div>
+  );
+
+  // ── Right Sidebar (Word-style Formatting & Export) ─────────────────────────
+  const renderStylePanelBody = () => (
+    <div className="space-y-3.5">
+      {/* Undo / Redo */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+          Edição na Folha (Word)
+        </span>
+        <p className="text-[11px] text-[#98A99F] leading-snug">
+          Clique diretamente em qualquer quadrado na folha A4 para editar ou formatar o texto livremente.
+        </p>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('undo')}
+            className="siscom-btn-secondary text-xs py-1.5 inline-flex items-center justify-center gap-1.5"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            Desfazer
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('redo')}
+            className="siscom-btn-secondary text-xs py-1.5 inline-flex items-center justify-center gap-1.5"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+            Refazer
+          </button>
+        </div>
+
+        <div className="grid grid-cols-5 gap-1">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('bold')}
+            title="Negrito"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+          >
+            <Bold className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('italic')}
+            title="Itálico"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+          >
+            <Italic className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('underline')}
+            title="Sublinhado"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+          >
+            <Underline className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('strikeThrough')}
+            title="Tachado"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+          >
+            <Strikethrough className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('removeFormat')}
+            title="Limpar formatação"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+          >
+            <Eraser className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Alignment */}
+        <div className="grid grid-cols-4 gap-1">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('justifyLeft')}
+            title="Alinhar à esquerda"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+          >
+            <AlignLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('justifyCenter')}
+            title="Centralizar"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+          >
+            <AlignCenter className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('justifyRight')}
+            title="Alinhar à direita"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+          >
+            <AlignRight className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('justifyFull')}
+            title="Justificar"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+          >
+            <AlignJustify className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Text color & Highlight */}
+        <div className="grid grid-cols-2 gap-1.5">
+          <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/25 border border-white/[0.1] text-xs text-[#D5E0DA] cursor-pointer">
+            <span className="inline-flex items-center gap-1.5">
+              <Palette className="w-3.5 h-3.5 text-[#D8B870]" />
+              Cor
+            </span>
+            <input
+              type="color"
+              value={textColor}
+              onChange={(e) => {
+                setTextColor(e.target.value);
+                execWordCommand('foreColor', e.target.value);
+              }}
+              className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/25 border border-white/[0.1] text-xs text-[#D5E0DA] cursor-pointer">
+            <span className="inline-flex items-center gap-1.5">
+              <Highlighter className="w-3.5 h-3.5 text-[#D8B870]" />
+              Realce
+            </span>
+            <input
+              type="color"
+              value={highlightColor}
+              onChange={(e) => {
+                setHighlightColor(e.target.value);
+                execWordCommand('hiliteColor', e.target.value);
+              }}
+              className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Typography & Boxes */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+          Tipografia e Quadrados
+        </span>
+
+        <div>
+          <label className="siscom-label mb-1" htmlFor="roteiro-font-select">
+            Fonte
+          </label>
+          <select
+            id="roteiro-font-select"
+            value={state.fontFamily}
+            onChange={(e) => setState((prev) => ({ ...prev, fontFamily: e.target.value }))}
+            className="siscom-input w-full text-xs"
+          >
+            {FONT_OPTIONS.map((f) => (
+              <option key={f} value={f}>
+                {f}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <div>
+            <label className="siscom-label mb-1" htmlFor="roteiro-size-select">
+              Tamanho
+            </label>
+            <select
+              id="roteiro-size-select"
+              value={state.fontSizePt}
+              onChange={(e) => setState((prev) => ({ ...prev, fontSizePt: e.target.value }))}
+              className="siscom-input w-full text-xs"
+            >
+              {SIZE_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="siscom-label mb-1" htmlFor="roteiro-lh-select">
+              Entrelinha
+            </label>
+            <select
+              id="roteiro-lh-select"
+              value={state.lineHeight}
+              onChange={(e) => setState((prev) => ({ ...prev, lineHeight: e.target.value }))}
+              className="siscom-input w-full text-xs"
+            >
+              {LINE_HEIGHT_OPTIONS.map((lh) => (
+                <option key={lh} value={lh}>
+                  {lh}x
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <div>
+            <label className="siscom-label mb-1" htmlFor="roteiro-border-select">
+              Borda dos quadrados
+            </label>
+            <select
+              id="roteiro-border-select"
+              value={String(state.borderWidthPx)}
+              onChange={(e) =>
+                setState((prev) => ({ ...prev, borderWidthPx: Number(e.target.value) || 1 }))
+              }
+              className="siscom-input w-full text-xs"
+            >
+              <option value="1">Fina (1px)</option>
+              <option value="1.5">Média (1,5px)</option>
+              <option value="2">Forte (2px)</option>
+            </select>
+          </div>
+          <div>
+            <label className="siscom-label mb-1" htmlFor="roteiro-zoom-select">
+              Zoom da folha
+            </label>
+            <select
+              id="roteiro-zoom-select"
+              value={String(zoomPercent)}
+              onChange={(e) => setZoomPercent(Number(e.target.value) || 100)}
+              className="siscom-input w-full text-xs"
+            >
+              {ZOOM_OPTIONS.map((z) => (
+                <option key={z} value={z}>
+                  {z}%
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer pt-0.5">
+          <input
+            type="checkbox"
+            checked={state.uppercaseMode}
+            onChange={(e) =>
+              setState((prev) => ({ ...prev, uppercaseMode: e.target.checked }))
+            }
+            className="accent-[#3A7456]"
+          />
+          Texto em CAIXA ALTA (padrão solenidade)
+        </label>
+      </div>
+
+      {/* Export & Document Actions */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+          Exportação e Impressão
+        </span>
+
+        <button
+          type="button"
+          onClick={handlePrint}
+          className="siscom-btn-primary w-full text-xs py-2.5 inline-flex items-center justify-center gap-2"
+        >
+          <Printer className="w-4 h-4" />
+          Imprimir / Salvar PDF
+        </button>
+
+        <button
+          type="button"
+          onClick={handleExportWord}
+          className="siscom-btn-secondary w-full text-xs py-2.5 inline-flex items-center justify-center gap-2"
+        >
+          <FileDown className="w-4 h-4 text-[#D8B870]" />
+          Baixar Word (.doc)
+        </button>
+
+        {manualOverrideCount > 0 && (
+          <button
+            type="button"
+            onClick={handleRestoreAllManualOverrides}
+            className="w-full text-xs py-2 px-3 rounded-lg bg-amber-950/45 hover:bg-amber-900/55 border border-amber-400/30 text-amber-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Restaurar {manualOverrideCount}{' '}
+            {manualOverrideCount === 1 ? 'edição manual' : 'edições manuais'}
+          </button>
+        )}
+
+        {!confirmReset ? (
+          <button
+            type="button"
+            onClick={() => setConfirmReset(true)}
+            className="siscom-btn-danger w-full text-xs py-2 inline-flex items-center justify-center gap-1.5"
+          >
+            <FilePlus2 className="w-3.5 h-3.5" />
+            Novo roteiro
+          </button>
+        ) : (
+          <div className="rounded-lg bg-red-950/55 border border-red-400/35 p-2 space-y-1.5">
+            <p className="text-[11px] text-red-100 text-center">
+              Limpar o roteiro atual e começar do zero?
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={handleResetDocument}
+                className="py-1.5 rounded bg-red-600 hover:bg-red-500 text-white text-xs font-medium cursor-pointer"
+              >
+                Confirmar
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="py-1.5 rounded bg-white/10 hover:bg-white/20 text-white text-xs cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {statusMessage && (
+        <div className="rounded-lg bg-[#1F4030]/90 border border-[#7CB698]/45 px-3 py-2 text-[11.5px] text-[#E6F5EC] flex items-center gap-2">
+          <Sparkles className="w-3.5 h-3.5 text-[#D8B870] shrink-0" />
+          <span>{statusMessage}</span>
+        </div>
+      )}
+    </div>
+  );
+
+  const rightSidebarContent = <div className="p-3.5">{renderStylePanelBody()}</div>;
+
+  // ── Tablet Portrait Ergonomic Bars & Floating Drawers ──────────────────────
+  const tabletTopBar = (
+    <TabletRibbonRow>
+      <TabletRibbonGroup>
+        <TabletRibbonButton
+          icon={<BookOpen className="w-4 h-4" />}
+          chevron
+          open={tabletDrawer === 'abertura'}
+          badge={state.enabledCeremonies.length}
+          onClick={() => setTabletDrawer((d) => (d === 'abertura' ? null : 'abertura'))}
+        >
+          Abertura
+        </TabletRibbonButton>
+        <TabletRibbonButton
+          icon={<Users className="w-4 h-4" />}
+          chevron
+          open={tabletDrawer === 'solenidades'}
+          onClick={() => setTabletDrawer((d) => (d === 'solenidades' ? null : 'solenidades'))}
+        >
+          Solenidades
+        </TabletRibbonButton>
+        <TabletRibbonButton
+          icon={<Save className="w-4 h-4" />}
+          chevron
+          open={tabletDrawer === 'fecho'}
+          onClick={() => setTabletDrawer((d) => (d === 'fecho' ? null : 'fecho'))}
+        >
+          Fecho
+        </TabletRibbonButton>
+      </TabletRibbonGroup>
+
+      <TabletRibbonDivider />
+
+      <TabletRibbonGroup className="ml-auto">
+        <select
+          aria-label="Zoom da folha"
+          value={String(zoomPercent)}
+          onChange={(e) => setZoomPercent(Number(e.target.value) || 100)}
+          className="siscom-input !w-auto !px-2.5 text-xs"
+        >
+          {ZOOM_OPTIONS.map((z) => (
+            <option key={z} value={z}>
+              {z}%
+            </option>
+          ))}
+        </select>
+        <TabletRibbonButton
+          variant="gold"
+          icon={<FileDown className="w-4 h-4" />}
+          onClick={handleExportWord}
+        >
+          Word
+        </TabletRibbonButton>
+        <TabletRibbonButton
+          variant="primary"
+          icon={<Printer className="w-4 h-4" />}
+          onClick={handlePrint}
+        >
+          PDF
+        </TabletRibbonButton>
+      </TabletRibbonGroup>
+    </TabletRibbonRow>
+  );
+
+  const tabletBottomBar = (
+    <TabletRibbonRow>
+      <TabletRibbonGroup>
+        <TabletRibbonIconButton
+          title="Desfazer"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => execWordCommand('undo')}
+        >
+          <Undo2 className="w-4 h-4" />
+        </TabletRibbonIconButton>
+        <TabletRibbonIconButton
+          title="Refazer"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => execWordCommand('redo')}
+        >
+          <Redo2 className="w-4 h-4" />
+        </TabletRibbonIconButton>
+      </TabletRibbonGroup>
+
+      <TabletRibbonDivider />
+
+      <TabletRibbonGroup>
+        <TabletRibbonIconButton
+          title="Negrito"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => execWordCommand('bold')}
+        >
+          <Bold className="w-4 h-4" />
+        </TabletRibbonIconButton>
+        <TabletRibbonIconButton
+          title="Itálico"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => execWordCommand('italic')}
+        >
+          <Italic className="w-4 h-4" />
+        </TabletRibbonIconButton>
+        <TabletRibbonIconButton
+          title="Sublinhado"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => execWordCommand('underline')}
+        >
+          <Underline className="w-4 h-4" />
+        </TabletRibbonIconButton>
+        <TabletRibbonIconButton
+          title="Esquerda"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => execWordCommand('justifyLeft')}
+        >
+          <AlignLeft className="w-4 h-4" />
+        </TabletRibbonIconButton>
+        <TabletRibbonIconButton
+          title="Centralizar"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => execWordCommand('justifyCenter')}
+        >
+          <AlignCenter className="w-4 h-4" />
+        </TabletRibbonIconButton>
+        <TabletRibbonIconButton
+          title="Justificar"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => execWordCommand('justifyFull')}
+        >
+          <AlignJustify className="w-4 h-4" />
+        </TabletRibbonIconButton>
+      </TabletRibbonGroup>
+
+      <TabletRibbonDivider />
+
+      <TabletRibbonGroup className="ml-auto">
+        <TabletRibbonButton
+          icon={<Type className="w-4 h-4" />}
+          variant={state.uppercaseMode ? 'active' : 'default'}
+          onClick={() => setState((prev) => ({ ...prev, uppercaseMode: !prev.uppercaseMode }))}
+        >
+          AA
+        </TabletRibbonButton>
+        <TabletRibbonButton
+          icon={<ChevronDown className="w-4 h-4" />}
+          open={tabletDrawer === 'estilo'}
+          onClick={() => setTabletDrawer((d) => (d === 'estilo' ? null : 'estilo'))}
+        >
+          Estilo
+        </TabletRibbonButton>
+      </TabletRibbonGroup>
+    </TabletRibbonRow>
+  );
+
+  const activeTabletDrawer: TabletWorkspaceDrawer | null = useMemo(() => {
+    if (!tabletDrawer) return null;
+    if (tabletDrawer === 'abertura') {
+      return {
+        anchor: 'top',
+        title: 'Abertura e Tipo de Solenidade',
+        onClose: () => setTabletDrawer(null),
+        content: renderAberturaForm(),
+      };
+    }
+    if (tabletDrawer === 'solenidades') {
+      return {
+        anchor: 'top',
+        title: 'Militares e Solenidades',
+        onClose: () => setTabletDrawer(null),
+        content: renderSolenidadesForm(),
+      };
+    }
+    if (tabletDrawer === 'fecho') {
+      return {
+        anchor: 'top',
+        title: 'Encerramento, Extras e Salvos',
+        onClose: () => setTabletDrawer(null),
+        content: renderFechoForm(),
+      };
+    }
+    return {
+      anchor: 'bottom',
+      title: 'Tipografia, Bordas e Exportação',
+      onClose: () => setTabletDrawer(null),
+      content: renderStylePanelBody(),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabletDrawer, state, zoomPercent, showBulkPaste, bulkPasteText, newAnivRank, newAnivName, saveTemplateName, confirmReset, statusMessage]);
+
+  // ── Center Stage (Paginated A4 Sheets) ─────────────────────────────────────
+  const SheetsStage: React.FC = () => {
+    const tabletBounds = useTabletCanvasBounds();
+
+    const effectiveScale = useMemo(() => {
+      const userFactor = zoomPercent / 100;
+      if (isTabletPortrait && tabletBounds && tabletBounds.width > 0 && tabletBounds.height > 0) {
+        const fitWidth = (tabletBounds.width - 12) / A4_WIDTH_PX;
+        const fitHeight = (tabletBounds.height - 24) / A4_HEIGHT_PX;
+        const baseFit = Math.max(0.45, Math.min(fitWidth, fitHeight));
+        return baseFit * userFactor;
+      }
+      return userFactor;
+    }, [isTabletPortrait, tabletBounds, zoomPercent]);
+
+    return (
+      <div className="print-wrapper flex flex-col items-center gap-6 py-4 px-2 sm:px-4">
+        {statusMessage && isTabletPortrait && (
+          <div className="no-print rounded-lg bg-[#1F4030]/95 border border-[#7CB698]/50 px-3.5 py-2 text-xs text-[#E6F5EC] flex items-center gap-2 shadow-lg">
+            <Sparkles className="w-3.5 h-3.5 text-[#D8B870]" />
+            <span>{statusMessage}</span>
+            <button
+              type="button"
+              onClick={() => setStatusMessage(null)}
+              className="ml-1 opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {pages.map((page) => {
+          const scaledWidth = Math.round(A4_WIDTH_PX * effectiveScale);
+          const scaledHeight = Math.round(A4_HEIGHT_PX * effectiveScale);
+
+          return (
+            <div key={page.pageIndex} className="print-page-item flex flex-col items-center">
+              {/* Sheet indicator (non-printing) */}
+              <div className="no-print w-full flex items-center justify-between mb-1.5 px-1 text-[11px] text-[#9FB0A7] font-mono">
+                <span>
+                  Folha {page.pageIndex + 1} de {pages.length}
+                </span>
+                <span>A4 Retrato • Clique em qualquer quadrado para editar</span>
+              </div>
+
+              <div
+                className="print-zoom-reset relative overflow-visible"
+                style={{
+                  width: `${scaledWidth}px`,
+                  height: `${scaledHeight}px`,
+                }}
+              >
+                <div
+                  className="print-a4-sheet bg-white text-black shadow-[0_22px_55px_-16px_rgba(0,0,0,0.75)] origin-top-left box-border"
+                  style={{
+                    width: `${A4_WIDTH_PX}px`,
+                    height: `${A4_HEIGHT_PX}px`,
+                    transform: `scale(${effectiveScale})`,
+                    padding: '80px 76px',
+                  }}
+                >
+                  {/* Page 1 centered bold title */}
+                  {page.pageIndex === 0 && (
+                    <div
+                      ref={titleElRef}
+                      contentEditable
+                      suppressContentEditableWarning
+                      spellCheck
+                      lang="pt-BR"
+                      onFocus={() => {
+                        titleFocusedRef.current = true;
+                      }}
+                      onBlur={(e) => {
+                        titleFocusedRef.current = false;
+                        const typed = (e.currentTarget.textContent || '').trim();
+                        setState((prev) => ({
+                          ...prev,
+                          titleOverride: typed === buildDefaultRoteiroTitle(prev) ? '' : typed,
+                        }));
+                      }}
+                      className="outline-none text-center font-bold text-black mb-7 focus:ring-2 focus:ring-[#3B7A57]/40 rounded px-2 py-0.5"
+                      style={{
+                        fontFamily: `${sanitizeCssFontFamily(state.fontFamily)}, Arial, sans-serif`,
+                        fontSize: '14pt',
+                        lineHeight: '1.35',
+                        textTransform: state.uppercaseMode ? 'uppercase' : 'none',
+                        letterSpacing: '0.02em',
+                      }}
+                    >
+                      {effectiveTitle}
+                    </div>
+                  )}
+
+                  {/* Boxes on this A4 sheet */}
+                  <div>
+                    {page.slices.map((slice) => (
+                      <EditableRoteiroBox
+                        key={slice.sliceKey}
+                        slice={slice}
+                        borderWidthPx={state.borderWidthPx}
+                        fontFamily={state.fontFamily}
+                        fontSizePt={state.fontSizePt}
+                        lineHeight={state.lineHeight}
+                        uppercaseMode={state.uppercaseMode}
+                        isSelected={selectedSliceKey === slice.sliceKey}
+                        registerEl={registerSliceEl}
+                        onSelect={handleSelectBox}
+                        onCommitSliceEdit={handleCommitSliceEdit}
+                        onRestoreAuto={handleRestoreBoxAuto}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  return (
+    <WorkspaceSplitLayout
+      sidebar={leftSidebarContent}
+      rightSidebar={rightSidebarContent}
+      tabletTopBar={tabletTopBar}
+      tabletBottomBar={tabletBottomBar}
+      tabletDrawer={activeTabletDrawer}
+      sidebarWidthClass="lg:w-[330px] xl:w-[360px]"
+      rightSidebarWidthClass="lg:w-[264px] xl:w-[288px]"
+    >
+      <SheetsStage />
+    </WorkspaceSplitLayout>
+  );
+};

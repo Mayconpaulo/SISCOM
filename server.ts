@@ -8,13 +8,14 @@ import {
   validateAndNormalizeBiExtractBody,
   verifyFirebaseIdToken,
 } from './server/biApiCore.ts';
-import {
-  getPublicPushConfig,
-  runPushReminderSweep,
-  sendTestPushForUser,
-  syncUserPushState,
-  verifyCronAuthorization,
-} from './server/pushService.ts';
+
+let pushServiceModulePromise: Promise<typeof import('./server/pushService.ts')> | null = null;
+function getPushServiceModule() {
+  if (!pushServiceModulePromise) {
+    pushServiceModulePromise = import('./server/pushService.ts');
+  }
+  return pushServiceModulePromise;
+}
 
 let biExtractionModulePromise: Promise<typeof import('./server/biExtractionService.ts')> | null = null;
 function getBiExtractionModule() {
@@ -67,7 +68,6 @@ function resolveServerPort(): number {
   }
   const envPort = Number(process.env.PORT || 3000);
   if (
-    process.env.NODE_ENV === 'development' &&
     process.env.NGINX_PORT &&
     String(envPort) === String(process.env.NGINX_PORT)
   ) {
@@ -77,9 +77,13 @@ function resolveServerPort(): number {
 }
 
 const PORT = resolveServerPort();
+const hasDevCliFlags = process.argv
+  .slice(2)
+  .some((arg) => arg === '--port' || arg.startsWith('--port=') || arg === '--host');
 const isProduction =
   process.env.NODE_ENV === 'production' ||
   (process.env.NODE_ENV !== 'development' &&
+    !hasDevCliFlags &&
     fs.existsSync(path.resolve(import.meta.dirname, 'dist', 'index.html')));
 const SERVER_BOOT_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -295,7 +299,7 @@ async function startServer() {
 
   // Real-time Server-Sent Events broadcast so every connected device updates immediately
   const sseClients = new Set<Response>();
-  let lastBroadcastVersion = getCurrentAppVersion();
+  let lastBroadcastVersion = '';
 
   const broadcastVersion = (version: string) => {
     const payload = `data: ${JSON.stringify({ version, mode: isProduction ? 'production' : 'development' })}\n\n`;
@@ -452,14 +456,20 @@ async function startServer() {
     }
   );
 
-  app.get('/api/push/config', (_req, res) => {
+  app.get('/api/push/config', async (_req, res) => {
     setNoStoreHeaders(res);
-    res.json(getPublicPushConfig());
+    try {
+      const { getPublicPushConfig } = await getPushServiceModule();
+      res.json(getPublicPushConfig());
+    } catch {
+      res.json({ pushConfigured: false, publicKey: '' });
+    }
   });
 
   app.post('/api/push/sync', verifyFirebaseAuthMiddleware, async (req: AuthenticatedRequest, res) => {
     setNoStoreHeaders(res);
     try {
+      const { syncUserPushState } = await getPushServiceModule();
       const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
       const result = await syncUserPushState({
         uid: req.verifiedUid || '',
@@ -479,6 +489,7 @@ async function startServer() {
   app.post('/api/push/test', verifyFirebaseAuthMiddleware, async (req: AuthenticatedRequest, res) => {
     setNoStoreHeaders(res);
     try {
+      const { sendTestPushForUser } = await getPushServiceModule();
       const result = await sendTestPushForUser(req.verifiedUid || '');
       res.status(result.ok ? 200 : 400).json(result);
     } catch (err) {
@@ -494,11 +505,12 @@ async function startServer() {
       res.status(405).json({ error: 'Método não permitido.' });
       return;
     }
-    if (!verifyCronAuthorization(req.headers.authorization)) {
-      res.status(401).json({ error: 'Acesso não autorizado ao agendador de notificações.' });
-      return;
-    }
     try {
+      const { verifyCronAuthorization, runPushReminderSweep } = await getPushServiceModule();
+      if (!verifyCronAuthorization(req.headers.authorization)) {
+        res.status(401).json({ error: 'Acesso não autorizado ao agendador de notificações.' });
+        return;
+      }
       const result = await runPushReminderSweep();
       res.json({ ok: true, ...result });
     } catch (err) {
@@ -602,12 +614,20 @@ async function startServer() {
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`SISCOM server running on http://0.0.0.0:${PORT}`);
     // Background Web Push reminder sweep every 5 minutes when VAPID keys are configured
-    if (getPublicPushConfig().pushConfigured) {
-      setInterval(() => {
-        void runPushReminderSweep().catch((err) => {
-          console.error('[Push Sweep Error]', err instanceof Error ? err.message : err);
+    if ((process.env.VAPID_PUBLIC_KEY || '').trim() && (process.env.VAPID_PRIVATE_KEY || '').trim()) {
+      void getPushServiceModule()
+        .then(({ getPublicPushConfig, runPushReminderSweep }) => {
+          if (getPublicPushConfig().pushConfigured) {
+            setInterval(() => {
+              void runPushReminderSweep().catch((err) => {
+                console.error('[Push Sweep Error]', err instanceof Error ? err.message : err);
+              });
+            }, 5 * 60_000);
+          }
+        })
+        .catch(() => {
+          // Non-fatal push init error
         });
-      }, 5 * 60_000);
     }
   });
 }

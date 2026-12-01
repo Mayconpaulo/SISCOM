@@ -10,6 +10,7 @@ export const SENSITIVE_STORAGE_KEYS = [
   'siscom_aniversario_state_v1',
   'siscom_pesames_state_v1',
   'siscom_relatorio_state_v1',
+  'siscom_roteiros_doc_v1',
 ] as const;
 
 let activeUid: string | null = null;

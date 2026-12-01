@@ -89,6 +89,10 @@
           "type": "boolean",
           "description": "Acesso ao módulo Referência Elogiosa"
         },
+        "permRoteiros": {
+          "type": "boolean",
+          "description": "Acesso ao módulo Roteiros de Solenidades"
+        },
         "permDocumentos": {
           "type": "boolean",
           "description": "Acesso ao módulo Documentos"
@@ -1329,6 +1333,7 @@
             "crachas",
             "alteracao",
             "referencia",
+            "roteiros",
             "documentos",
             "cartoes",
             "relatorio",
