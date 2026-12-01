@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -142,7 +143,7 @@ export const SiscomModal: React.FC<SiscomModalProps> = ({
 
   const titleId = labelledBy || (title ? 'siscom-modal-title' : undefined);
 
-  return (
+  const modalContent = (
     <AnimatePresence>
       {open && (
         <motion.div
@@ -201,6 +202,12 @@ export const SiscomModal: React.FC<SiscomModalProps> = ({
       )}
     </AnimatePresence>
   );
+
+  if (typeof document === 'undefined') {
+    return modalContent;
+  }
+
+  return createPortal(modalContent, document.body);
 };
 
 /* ── Segmented Tab Control with Motion.dev Spring Sliding Indicator ──────── */

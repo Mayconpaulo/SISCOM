@@ -53,6 +53,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
         title="Instalar SISCOM"
         labelledBy="pwa-guide-title"
         maxWidthClass="max-w-sm"
+        zIndexClass="z-[120]"
       >
         {isIOS ? (
           <ol className="space-y-2.5 text-sm text-[#C6D4CC] leading-relaxed">
