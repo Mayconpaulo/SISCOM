@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { logActivity } from '../../../core/audit/activityLogger';
 import {
+  Crosshair,
   Download,
   MessageSquareText,
   Minus,
@@ -10,17 +11,28 @@ import {
   RotateCcw,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
+import { CARTOES_ASSETS } from '../shared/cartoesAssets';
 import {
   DEFAULT_PESAMES_MESSAGE,
   PESAMES_BG_ASSET,
   PESAMES_CIRCLE,
+  PESAMES_CIRCLE_OFFSET_BOUNDS,
+  PESAMES_CREST_BOX,
+  PESAMES_CROSS,
+  PESAMES_CROSS_OFFSET_BOUNDS,
+  PESAMES_HERO_TOP_OFFSET_PX,
+  PESAMES_HERO_VISIBLE_H_PX,
   PESAMES_H_PX,
-  PESAMES_MESSAGE_MASK,
+  PESAMES_RECIPIENT_Y_PX,
+  PESAMES_SOURCE_H_PX,
   PESAMES_W_PX,
   type PesamesCardData,
   type PesamesPhotoMode,
   type PesamesPrefix,
+  clampPesamesCircleOffset,
+  clampPesamesCrossOffset,
   computeCircleImageGeometry,
   fitPesamesMessageText,
   fitPesamesRecipientText,
@@ -56,6 +68,10 @@ interface StoredPesamesPrefs {
   photoScale: number;
   photoOffsetX: number;
   photoOffsetY: number;
+  circleOffsetX: number;
+  circleOffsetY: number;
+  crossOffsetX: number;
+  crossOffsetY: number;
   migratedRemetentePlaceholder?: boolean;
 }
 
@@ -68,6 +84,10 @@ function loadInitialPesamesPrefs(): StoredPesamesPrefs {
     photoScale: 1,
     photoOffsetX: 0,
     photoOffsetY: 0,
+    circleOffsetX: 0,
+    circleOffsetY: 0,
+    crossOffsetX: 0,
+    crossOffsetY: 0,
     migratedRemetentePlaceholder: true,
   };
   try {
@@ -76,8 +96,16 @@ function loadInitialPesamesPrefs(): StoredPesamesPrefs {
     const p = JSON.parse(raw) as Partial<StoredPesamesPrefs>;
     const savedName = typeof p.recipientName === 'string' ? p.recipientName : '';
     const isOldDefault = savedName.trim().toUpperCase() === 'SRA. LIA';
+    const clampedCircle = clampPesamesCircleOffset(
+      typeof p.circleOffsetX === 'number' && Number.isFinite(p.circleOffsetX) ? p.circleOffsetX : 0,
+      typeof p.circleOffsetY === 'number' && Number.isFinite(p.circleOffsetY) ? p.circleOffsetY : 0
+    );
+    const clampedCross = clampPesamesCrossOffset(
+      typeof p.crossOffsetX === 'number' && Number.isFinite(p.crossOffsetX) ? p.crossOffsetX : 0,
+      typeof p.crossOffsetY === 'number' && Number.isFinite(p.crossOffsetY) ? p.crossOffsetY : 0
+    );
     return {
-      prefix: p.prefix === 'AO' ? 'AO' : 'À',
+      prefix: p.prefix === 'AO' || p.prefix === 'NENHUM' ? p.prefix : 'À',
       recipientName:
         !p.migratedRemetentePlaceholder && isOldDefault ? '' : savedName,
       messageText:
@@ -95,6 +123,10 @@ function loadInitialPesamesPrefs(): StoredPesamesPrefs {
         typeof p.photoOffsetY === 'number' && Number.isFinite(p.photoOffsetY)
           ? p.photoOffsetY
           : 0,
+      circleOffsetX: clampedCircle.x,
+      circleOffsetY: clampedCircle.y,
+      crossOffsetX: clampedCross.x,
+      crossOffsetY: clampedCross.y,
       migratedRemetentePlaceholder: true,
     };
   } catch {
@@ -140,13 +172,19 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
   const [photoScale, setPhotoScale] = useState<number>(initial.photoScale);
   const [photoOffsetX, setPhotoOffsetX] = useState<number>(initial.photoOffsetX);
   const [photoOffsetY, setPhotoOffsetY] = useState<number>(initial.photoOffsetY);
+  const [circleOffsetX, setCircleOffsetX] = useState<number>(initial.circleOffsetX);
+  const [circleOffsetY, setCircleOffsetY] = useState<number>(initial.circleOffsetY);
+  const [crossOffsetX, setCrossOffsetX] = useState<number>(initial.crossOffsetX);
+  const [crossOffsetY, setCrossOffsetY] = useState<number>(initial.crossOffsetY);
 
   const [isExportingPng, setIsExportingPng] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [tabletDrawer, setTabletDrawer] = useState<'photo' | 'message' | null>(null);
+  const [activeCanvasDrag, setActiveCanvasDrag] = useState<'circle' | 'cross' | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cropAreaRef = useRef<HTMLDivElement>(null);
+  const previewSvgRef = useRef<SVGSVGElement>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
   const dragRef = useRef<{
     pointerId: number;
@@ -154,6 +192,14 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
     startY: number;
     origOffsetX: number;
     origOffsetY: number;
+  } | null>(null);
+  const canvasDragRef = useRef<{
+    target: 'circle' | 'cross';
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    origX: number;
+    origY: number;
   } | null>(null);
   const cropPinchRef = useRef<{ startDist: number; startScale: number } | null>(null);
   const photoScaleRef = useRef<number>(photoScale);
@@ -169,13 +215,29 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
         photoScale,
         photoOffsetX,
         photoOffsetY,
+        circleOffsetX,
+        circleOffsetY,
+        crossOffsetX,
+        crossOffsetY,
         migratedRemetentePlaceholder: true,
       };
       setSecureVaultItem(PESAMES_STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage quota errors
     }
-  }, [prefix, recipientName, messageText, photoMode, photoScale, photoOffsetX, photoOffsetY]);
+  }, [
+    prefix,
+    recipientName,
+    messageText,
+    photoMode,
+    photoScale,
+    photoOffsetX,
+    photoOffsetY,
+    circleOffsetX,
+    circleOffsetY,
+    crossOffsetX,
+    crossOffsetY,
+  ]);
 
   useEffect(() => {
     const handlePurged = () => {
@@ -194,6 +256,10 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       setPhotoScale(1);
       setPhotoOffsetX(0);
       setPhotoOffsetY(0);
+      setCircleOffsetX(0);
+      setCircleOffsetY(0);
+      setCrossOffsetX(0);
+      setCrossOffsetY(0);
       setErrorMsg(null);
     };
     window.addEventListener('siscom:vault-purged', handlePurged);
@@ -265,7 +331,6 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       setErrorMsg('Por segurança, use imagens rasterizadas (PNG, JPG, WEBP ou GIF).');
       return;
     }
-    // Zero limit on file size or dimensions: use Object URL directly
     const nextObjectUrl = URL.createObjectURL(file);
     if (!isSafeImageObjectOrDataUrl(nextObjectUrl)) {
       URL.revokeObjectURL(nextObjectUrl);
@@ -309,6 +374,62 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const circleCx = PESAMES_CIRCLE.cx + circleOffsetX;
+  const circleCy = PESAMES_CIRCLE.cy + circleOffsetY;
+  const crossCx = PESAMES_CROSS.cx + crossOffsetX;
+  const crossCy = PESAMES_CROSS.cy + crossOffsetY;
+
+  const startCanvasElementDrag = (
+    target: 'circle' | 'cross',
+    e: React.PointerEvent<SVGGElement>
+  ) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    canvasDragRef.current = {
+      target,
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: target === 'circle' ? circleOffsetX : crossOffsetX,
+      origY: target === 'circle' ? circleOffsetY : crossOffsetY,
+    };
+    setActiveCanvasDrag(target);
+  };
+
+  const moveCanvasElementDrag = (e: React.PointerEvent<SVGGElement>) => {
+    const drag = canvasDragRef.current;
+    const svg = previewSvgRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || !svg) return;
+    e.stopPropagation();
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const dx = ((e.clientX - drag.startClientX) / rect.width) * PESAMES_W_PX;
+    const dy = ((e.clientY - drag.startClientY) / rect.height) * PESAMES_H_PX;
+    const rawX = drag.origX + dx;
+    const snappedX = Math.abs(rawX) <= 12 ? 0 : rawX;
+    const rawY = drag.origY + dy;
+
+    if (drag.target === 'circle') {
+      const clamped = clampPesamesCircleOffset(snappedX, rawY);
+      setCircleOffsetX(clamped.x);
+      setCircleOffsetY(clamped.y);
+    } else {
+      const clamped = clampPesamesCrossOffset(snappedX, rawY);
+      setCrossOffsetX(clamped.x);
+      setCrossOffsetY(clamped.y);
+    }
+  };
+
+  const endCanvasElementDrag = (e: React.PointerEvent<SVGGElement>) => {
+    if (canvasDragRef.current?.pointerId === e.pointerId) {
+      canvasDragRef.current = null;
+      setActiveCanvasDrag(null);
+    }
+  };
+
   const recipientLine = useMemo(
     () => formatPesamesRecipientLine(prefix, recipientName),
     [prefix, recipientName]
@@ -329,14 +450,14 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
     return computeCircleImageGeometry(
       photoNaturalW,
       photoNaturalH,
-      PESAMES_CIRCLE.cx,
-      PESAMES_CIRCLE.cy,
+      circleCx,
+      circleCy,
       PESAMES_CIRCLE.diam,
       photoScale,
       photoOffsetX,
       photoOffsetY
     );
-  }, [photoUrl, photoNaturalW, photoNaturalH, photoScale, photoOffsetX, photoOffsetY]);
+  }, [photoUrl, photoNaturalW, photoNaturalH, circleCx, circleCy, photoScale, photoOffsetX, photoOffsetY]);
 
   const miniCropGeom = useMemo(() => {
     if (!photoUrl || photoNaturalW <= 0 || photoNaturalH <= 0) return null;
@@ -365,6 +486,10 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       photoScale,
       photoOffsetX,
       photoOffsetY,
+      circleOffsetX,
+      circleOffsetY,
+      crossOffsetX,
+      crossOffsetY,
     }),
     [
       prefix,
@@ -377,6 +502,10 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       photoScale,
       photoOffsetX,
       photoOffsetY,
+      circleOffsetX,
+      circleOffsetY,
+      crossOffsetX,
+      crossOffsetY,
     ]
   );
 
@@ -385,18 +514,18 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
     setIsExportingPng(true);
     try {
       const blob = await generatePesamesPngBlob(cardData);
-      const slug = (recipientLine || 'pesames')
+      const slug = (recipientLine || 'pesames-story')
         .toLowerCase()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '')
         .slice(0, 60);
-      triggerBlobDownload(blob, `cartao-pesames-${slug || 'militar'}.png`);
+      triggerBlobDownload(blob, `cartao-pesames-${slug || 'story'}.png`);
       void logActivity({
         module: 'cartoes',
         action: 'export_pesames_png',
-        summary: `Exportou cartão de pêsames: ${recipientLine || 'Militar'}`,
+        summary: `Exportou cartão de pêsames (Stories): ${recipientLine || 'Sem destinatário'}`,
       });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao exportar PNG.');
@@ -413,6 +542,136 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
   }, [externalDownloadSignal]);
 
   const cardScaleFactor = PESAMES_CIRCLE.diam / CROP_UI_DIAM;
+  const isCircleMoved = circleOffsetX !== 0 || circleOffsetY !== 0;
+  const isCrossMoved = crossOffsetX !== 0 || crossOffsetY !== 0;
+
+  const circlePositionControls = (
+    <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="inline-flex items-center gap-1.5 text-[#C6D4CC] font-medium">
+          <Crosshair className="w-3.5 h-3.5 text-[#83B499]" />
+          <span>Posição do círculo</span>
+        </span>
+        {isCircleMoved && (
+          <button
+            type="button"
+            onClick={() => {
+              setCircleOffsetX(0);
+              setCircleOffsetY(0);
+            }}
+            className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#A8D6BC] transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Centralizar</span>
+          </button>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <label className="block space-y-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[#98A89F]">Horizontal (X)</span>
+            <span className="font-mono text-[#E5C17B]">{circleOffsetX}px</span>
+          </div>
+          <input
+            type="range"
+            aria-label="Posição horizontal do círculo"
+            min={PESAMES_CIRCLE_OFFSET_BOUNDS.minX}
+            max={PESAMES_CIRCLE_OFFSET_BOUNDS.maxX}
+            step={2}
+            value={circleOffsetX}
+            onChange={(e) => setCircleOffsetX(Number(e.target.value))}
+            className="w-full accent-[#2D5A43] cursor-pointer"
+          />
+        </label>
+
+        <label className="block space-y-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[#98A89F]">Vertical (Y)</span>
+            <span className="font-mono text-[#E5C17B]">{circleOffsetY}px</span>
+          </div>
+          <input
+            type="range"
+            aria-label="Posição vertical do círculo"
+            min={PESAMES_CIRCLE_OFFSET_BOUNDS.minY}
+            max={PESAMES_CIRCLE_OFFSET_BOUNDS.maxY}
+            step={2}
+            value={circleOffsetY}
+            onChange={(e) => setCircleOffsetY(Number(e.target.value))}
+            className="w-full accent-[#2D5A43] cursor-pointer"
+          />
+        </label>
+      </div>
+
+      <p className="text-[10.5px] text-[#98A89F]">
+        Dica: você também pode arrastar o círculo direto sobre o cartão.
+      </p>
+    </div>
+  );
+
+  const crossPositionControls = (
+    <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="inline-flex items-center gap-1.5 text-[#C6D4CC] font-medium">
+          <Crosshair className="w-3.5 h-3.5 text-[#E5C17B]" />
+          <span>Posição da cruz (†)</span>
+        </span>
+        {isCrossMoved && (
+          <button
+            type="button"
+            onClick={() => {
+              setCrossOffsetX(0);
+              setCrossOffsetY(0);
+            }}
+            className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#A8D6BC] transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Centralizar</span>
+          </button>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <label className="block space-y-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[#98A89F]">Horizontal (X)</span>
+            <span className="font-mono text-[#E5C17B]">{crossOffsetX}px</span>
+          </div>
+          <input
+            type="range"
+            aria-label="Posição horizontal da cruz"
+            min={PESAMES_CROSS_OFFSET_BOUNDS.minX}
+            max={PESAMES_CROSS_OFFSET_BOUNDS.maxX}
+            step={2}
+            value={crossOffsetX}
+            onChange={(e) => setCrossOffsetX(Number(e.target.value))}
+            className="w-full accent-[#2D5A43] cursor-pointer"
+          />
+        </label>
+
+        <label className="block space-y-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[#98A89F]">Vertical (Y)</span>
+            <span className="font-mono text-[#E5C17B]">{crossOffsetY}px</span>
+          </div>
+          <input
+            type="range"
+            aria-label="Posição vertical da cruz"
+            min={PESAMES_CROSS_OFFSET_BOUNDS.minY}
+            max={PESAMES_CROSS_OFFSET_BOUNDS.maxY}
+            step={2}
+            value={crossOffsetY}
+            onChange={(e) => setCrossOffsetY(Number(e.target.value))}
+            className="w-full accent-[#2D5A43] cursor-pointer"
+          />
+        </label>
+      </div>
+
+      <p className="text-[10.5px] text-[#98A89F]">
+        Dica: você também pode arrastar a cruz direto sobre o cartão.
+      </p>
+    </div>
+  );
 
   const photoCropEditor =
     photoUrl && miniCropGeom ? (
@@ -420,7 +679,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="inline-flex items-center gap-1.5 text-[#C6D4CC] font-medium">
             <Move className="w-3.5 h-3.5 text-[#83B499]" />
-            <span>Ajustar foto</span>
+            <span>Ajustar foto no círculo</span>
           </span>
           <button
             type="button"
@@ -503,7 +762,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
 
         <div className="space-y-2 pt-1">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-[#98A89F]">Tamanho da foto</span>
+            <span className="text-[#98A89F]">Zoom da foto</span>
             <span className="font-mono text-[#E5C17B]">
               {Math.round(photoScale * 100)}%
             </span>
@@ -570,12 +829,12 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       </div>
 
       <textarea
-        rows={7}
+        rows={6}
         aria-label="Mensagem de pêsames"
         value={messageText}
         onChange={(e) => setMessageText(e.target.value)}
         placeholder="Digite a mensagem de pêsames..."
-        className="siscom-input !min-h-[152px] py-2.5 text-xs leading-relaxed resize-y"
+        className="siscom-input !min-h-[138px] py-2.5 text-xs leading-relaxed resize-y"
       />
 
       {fittedMessage.shrunk && (
@@ -587,16 +846,21 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
   );
 
   const activeTabletDrawer: TabletWorkspaceDrawer | null =
-    tabletDrawer === 'photo' && photoMode === 'com_foto' && photoCropEditor
+    tabletDrawer === 'photo' && photoMode === 'com_foto'
       ? {
-          title: 'Ajustar Foto no Círculo',
+          title: 'Foto e Posição do Círculo',
           anchor: 'top',
           onClose: () => setTabletDrawer(null),
-          content: photoCropEditor,
+          content: (
+            <div className="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
+              {photoCropEditor}
+              {circlePositionControls}
+            </div>
+          ),
         }
       : tabletDrawer === 'message'
         ? {
-            title: 'Editar Mensagem de Pêsames',
+            title: 'Mensagem e Posição da Cruz',
             anchor: 'bottom',
             onClose: () => setTabletDrawer(null),
             headerAction: !isDefaultMessage ? (
@@ -609,7 +873,12 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                 <span>Padrão</span>
               </button>
             ) : undefined,
-            content: messageEditor,
+            content: (
+              <div className="space-y-3.5 max-h-[50vh] overflow-y-auto pr-1">
+                {messageEditor}
+                {crossPositionControls}
+              </div>
+            ),
           }
         : null;
 
@@ -623,6 +892,12 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       setTabletDrawer('photo');
     },
   });
+
+  const fadeStartY = PESAMES_HERO_TOP_OFFSET_PX + 530;
+  const fadeEndY = PESAMES_HERO_TOP_OFFSET_PX + PESAMES_HERO_VISIBLE_H_PX;
+  const showCenterSnapGuide =
+    (activeCanvasDrag === 'circle' && circleOffsetX === 0) ||
+    (activeCanvasDrag === 'cross' && crossOffsetX === 0);
 
   return (
     <>
@@ -647,7 +922,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
 
       <WorkspaceSplitLayout
         sidebarWidthClass="lg:w-[300px] xl:w-[325px]"
-        rightSidebarWidthClass="lg:w-[275px] xl:w-[295px]"
+        rightSidebarWidthClass="lg:w-[290px] xl:w-[310px]"
         tabletDrawer={activeTabletDrawer}
         tabletTopBar={
           <TabletRibbonRow className="justify-between">
@@ -693,30 +968,28 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                     {photoUrl ? 'Trocar foto' : 'Enviar foto'}
                   </TabletRibbonButton>
 
-                  {photoUrl && (
-                    <>
-                      <TabletRibbonButton
-                        chevron
-                        open={tabletDrawer === 'photo'}
-                        onClick={() =>
-                          setTabletDrawer((prev) => (prev === 'photo' ? null : 'photo'))
-                        }
-                        icon={<Move className="w-3.5 h-3.5 text-[#83B499]" />}
-                      >
-                        Ajustar
-                      </TabletRibbonButton>
+                  <TabletRibbonButton
+                    chevron
+                    open={tabletDrawer === 'photo'}
+                    onClick={() =>
+                      setTabletDrawer((prev) => (prev === 'photo' ? null : 'photo'))
+                    }
+                    icon={<Move className="w-3.5 h-3.5 text-[#83B499]" />}
+                  >
+                    Círculo
+                  </TabletRibbonButton>
 
-                      <TabletRibbonIconButton
-                        onClick={() => {
-                          if (tabletDrawer === 'photo') setTabletDrawer(null);
-                          handleRemovePhoto();
-                        }}
-                        aria-label="Remover foto"
-                        className="!text-red-300 hover:!bg-red-950/60"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </TabletRibbonIconButton>
-                    </>
+                  {photoUrl && (
+                    <TabletRibbonIconButton
+                      onClick={() => {
+                        if (tabletDrawer === 'photo') setTabletDrawer(null);
+                        handleRemovePhoto();
+                      }}
+                      aria-label="Remover foto"
+                      className="!text-red-300 hover:!bg-red-950/60"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </TabletRibbonIconButton>
                   )}
                 </>
               )}
@@ -760,22 +1033,23 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                 options={[
                   { value: 'À', label: 'À' },
                   { value: 'AO', label: 'AO' },
+                  { value: 'NENHUM', label: 'Nenhum' },
                 ]}
               />
             </TabletRibbonGroup>
 
             <TabletRibbonDivider />
 
-            <div className="flex-1 min-w-[240px] flex items-center gap-2">
+            <div className="flex-1 min-w-[200px] flex items-center gap-2">
               <span className="text-[11px] font-medium text-[#A2B1A8] whitespace-nowrap shrink-0">
-                Nome completo
+                Destinatário
               </span>
               <input
                 type="text"
-                aria-label="Nome completo do destinatário"
+                aria-label="Nome do destinatário (opcional)"
                 value={recipientName}
                 onChange={(e) => setRecipientName(e.target.value)}
-                placeholder="(REMETENTE)"
+                placeholder="Opcional (vazio = sem remetente)"
                 className="siscom-input flex-1 !min-h-[40px] !rounded-xl text-xs sm:text-sm uppercase"
               />
             </div>
@@ -790,249 +1064,318 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
               }
               icon={<MessageSquareText className="w-3.5 h-3.5 text-[#83B499]" />}
             >
-              Mensagem
+              Texto & Cruz
             </TabletRibbonButton>
           </TabletRibbonRow>
         }
         sidebar={
-        <div className="metal-surface lg:bg-transparent lg:border-0 lg:shadow-none rounded-xl lg:rounded-none p-4 sm:p-5 lg:p-1 space-y-5">
-        {/* Card Model Switcher */}
-        <div className="space-y-2">
-          <span className="siscom-field-label">Modelo</span>
+          <div className="metal-surface lg:bg-transparent lg:border-0 lg:shadow-none rounded-xl lg:rounded-none p-4 sm:p-5 lg:p-1 space-y-5">
+            {/* Card Model Switcher */}
+            <div className="space-y-2">
+              <span className="siscom-field-label">Modelo</span>
 
-          <div className="siscom-tab-track grid grid-cols-2 gap-1">
-            <button
-              type="button"
-              onClick={onSwitchToBoasVindas}
-              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
-            >
-              Boas-Vindas
-            </button>
-            <button
-              type="button"
-              onClick={onSwitchToAniversario}
-              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
-            >
-              Aniversário
-            </button>
-            <button
-              type="button"
-              aria-current="page"
-              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-all px-1.5 bg-[#2D5A43] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_8px_-2px_rgba(0,0,0,0.5)] whitespace-nowrap"
-            >
-              Pêsames
-            </button>
-            <button
-              type="button"
-              onClick={onSwitchToPromocao}
-              className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
-            >
-              Promoção
-            </button>
-          </div>
-        </div>
+              <div className="siscom-tab-track grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={onSwitchToBoasVindas}
+                  className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
+                >
+                  Boas-Vindas
+                </button>
+                <button
+                  type="button"
+                  onClick={onSwitchToAniversario}
+                  className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
+                >
+                  Aniversário
+                </button>
+                <button
+                  type="button"
+                  aria-current="page"
+                  className="min-h-[38px] rounded-[7px] text-xs font-medium transition-all px-1.5 bg-[#2D5A43] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_8px_-2px_rgba(0,0,0,0.5)] whitespace-nowrap"
+                >
+                  Pêsames
+                </button>
+                <button
+                  type="button"
+                  onClick={onSwitchToPromocao}
+                  className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
+                >
+                  Promoção
+                </button>
+              </div>
+            </div>
 
-        {/* Photo Option: Sem foto / Com foto + Upload + Circular Resizing */}
-        <section className="space-y-3.5 border-t border-white/8 pt-4">
-          <span className="siscom-field-label">Foto no cartão</span>
+            {/* Photo Option: Sem foto / Com foto + Upload + Circular Resizing + Circle Position */}
+            <section className="space-y-3.5 border-t border-white/8 pt-4">
+              <span className="siscom-field-label">Foto no cartão</span>
 
-          <SiscomSegmentedTabs
-            layoutId="pesames-photo-mode"
-            ariaLabel="Modo de foto no cartão"
-            value={photoMode}
-            onChange={setPhotoMode}
-            options={[
-              { value: 'sem_foto', label: 'Sem foto' },
-              { value: 'com_foto', label: 'Com foto' },
-            ]}
-          />
+              <SiscomSegmentedTabs
+                layoutId="pesames-photo-mode"
+                ariaLabel="Modo de foto no cartão"
+                value={photoMode}
+                onChange={setPhotoMode}
+                options={[
+                  { value: 'sem_foto', label: 'Sem foto' },
+                  { value: 'com_foto', label: 'Com foto' },
+                ]}
+              />
 
-          <AnimatePresence initial={false}>
-            {photoMode === 'com_foto' && (
-              <motion.div
-                key="pesames-photo-controls"
-                variants={fadeSlideVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                className="space-y-3.5"
-              >
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex-1 min-h-[44px] rounded-lg border border-dashed border-[#83B499]/45 bg-[#0F1B16]/52 hover:bg-[#172921]/65 backdrop-blur-md px-3 py-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-medium text-[#E4EAE6] transition-all active:scale-[0.985] min-w-0"
+              <AnimatePresence initial={false}>
+                {photoMode === 'com_foto' && (
+                  <motion.div
+                    key="pesames-photo-controls"
+                    variants={fadeSlideVariants}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    className="space-y-3.5"
                   >
-                    <Upload className="w-4 h-4 text-[#83B499] shrink-0" />
-                    <span className="truncate">
-                      {photoFileName ? `Trocar (${photoFileName})` : 'Enviar foto'}
-                    </span>
-                  </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex-1 min-h-[44px] rounded-lg border border-dashed border-[#83B499]/45 bg-[#0F1B16]/52 hover:bg-[#172921]/65 backdrop-blur-md px-3 py-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-medium text-[#E4EAE6] transition-all active:scale-[0.985] min-w-0 cursor-pointer"
+                      >
+                        <Upload className="w-4 h-4 text-[#83B499] shrink-0" />
+                        <span className="truncate">
+                          {photoFileName ? `Trocar (${photoFileName})` : 'Enviar foto'}
+                        </span>
+                      </button>
 
-                  {photoUrl && (
+                      {photoUrl && (
+                        <button
+                          type="button"
+                          onClick={handleRemovePhoto}
+                          title="Remover foto"
+                          aria-label="Remover foto"
+                          className="siscom-btn siscom-btn-danger !min-h-[44px] !w-11 !px-0 shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    {photoCropEditor}
+                    {circlePositionControls}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </section>
+
+            {/* Export PNG Action */}
+            <section className="space-y-2.5 border-t border-white/8 pt-4">
+              <button
+                type="button"
+                onClick={handleDownloadPng}
+                disabled={isExportingPng}
+                className="siscom-btn siscom-btn-primary w-full text-sm"
+              >
+                {isExportingPng ? (
+                  <SiscomSpinner className="w-4 h-4" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                <span>{isExportingPng ? 'Gerando...' : 'Baixar PNG (Stories)'}</span>
+              </button>
+
+              <AnimatePresence>
+                {errorMsg && (
+                  <SiscomAlert tone="error" onDismiss={() => setErrorMsg(null)}>
+                    {errorMsg}
+                  </SiscomAlert>
+                )}
+              </AnimatePresence>
+            </section>
+          </div>
+        }
+        rightSidebar={
+          <div className="metal-surface lg:bg-transparent lg:border-0 lg:shadow-none rounded-xl lg:rounded-none p-4 sm:p-5 lg:p-1 space-y-5">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.07]">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E5C17B]">
+                Texto & Elementos
+              </span>
+              <span className="font-mono text-[10px] text-[#98A89F]">
+                Stories {PESAMES_W_PX}×{PESAMES_H_PX}
+              </span>
+            </div>
+
+            {/* Editable Optional Recipient (À / AO / Nenhum + Nome) */}
+            <section className="space-y-3.5">
+              <span className="siscom-field-label">Destinatário (opcional)</span>
+
+              <div className="space-y-1.5">
+                <span className="siscom-field-label !text-[11px]">Tratamento</span>
+                <SiscomSegmentedTabs
+                  layoutId="pesames-prefix-tabs"
+                  size="sm"
+                  ariaLabel="Tratamento"
+                  value={prefix}
+                  onChange={setPrefix}
+                  options={[
+                    { value: 'À', label: 'À' },
+                    { value: 'AO', label: 'AO' },
+                    { value: 'NENHUM', label: 'Nenhum' },
+                  ]}
+                />
+              </div>
+
+              <div className="space-y-1.5 min-w-0">
+                <span className="siscom-field-label !text-[11px]">Nome / Remetente</span>
+                <div className="relative">
+                  <input
+                    type="text"
+                    aria-label="Nome ou remetente (opcional)"
+                    value={recipientName}
+                    onChange={(e) => setRecipientName(e.target.value)}
+                    placeholder="Deixe vazio para não exibir"
+                    className={`siscom-input !min-h-[42px] text-xs sm:text-sm uppercase ${
+                      recipientName ? '!pr-9' : ''
+                    }`}
+                  />
+                  {recipientName && (
                     <button
                       type="button"
-                      onClick={handleRemovePhoto}
-                      title="Remover foto"
-                      aria-label="Remover foto"
-                      className="siscom-btn siscom-btn-danger !min-h-[44px] !w-11 !px-0 shrink-0"
+                      onClick={() => setRecipientName('')}
+                      aria-label="Limpar destinatário"
+                      title="Remover destinatário"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md inline-flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
+              </div>
+            </section>
 
-                {photoCropEditor}
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </section>
+            {/* Editable Condolence Message */}
+            <section className="border-t border-white/8 pt-4">
+              {messageEditor}
+            </section>
 
-        {/* Export PNG Action */}
-        <section className="space-y-2.5 border-t border-white/8 pt-4">
-          <button
-            type="button"
-            onClick={handleDownloadPng}
-            disabled={isExportingPng}
-            className="siscom-btn siscom-btn-primary w-full text-sm"
-          >
-            {isExportingPng ? (
-              <SiscomSpinner className="w-4 h-4" />
-            ) : (
-              <Download className="w-4 h-4" />
-            )}
-            <span>{isExportingPng ? 'Gerando...' : 'Baixar PNG'}</span>
-          </button>
+            {/* Movable Cross Position */}
+            <section className="border-t border-white/8 pt-4">
+              {crossPositionControls}
+            </section>
 
-          <AnimatePresence>
-            {errorMsg && (
-              <SiscomAlert tone="error" onDismiss={() => setErrorMsg(null)}>
-                {errorMsg}
-              </SiscomAlert>
-            )}
-          </AnimatePresence>
-        </section>
-        </div>
-      }
-      rightSidebar={
-        <div className="metal-surface lg:bg-transparent lg:border-0 lg:shadow-none rounded-xl lg:rounded-none p-4 sm:p-5 lg:p-1 space-y-5">
-        <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.07]">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E5C17B]">
-            Texto do Cartão
-          </span>
-          <span className="font-mono text-[10px] text-[#98A89F]">
-            {PESAMES_W_PX}×{PESAMES_H_PX} PNG
-          </span>
-        </div>
-
-        {/* Editable Recipient (AO/À + Nome completo) */}
-        <section className="space-y-3.5">
-          <span className="siscom-field-label">Destinatário</span>
-
-          <div className="space-y-1.5">
-            <span className="siscom-field-label !text-[11px]">Tratamento</span>
-            <SiscomSegmentedTabs
-              layoutId="pesames-prefix-tabs"
-              size="sm"
-              ariaLabel="Tratamento"
-              value={prefix}
-              onChange={setPrefix}
-              options={[
-                { value: 'À', label: 'À' },
-                { value: 'AO', label: 'AO' },
-              ]}
-            />
+            <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-[11px] text-[#98A89F]">
+              <span>Pêsames · {photoMode === 'com_foto' ? 'Com foto' : 'Sem foto'}</span>
+              <span className="font-mono text-[#E5C17B]">9:16 PNG</span>
+            </div>
           </div>
-
-          <label className="block space-y-1.5 min-w-0">
-            <span className="siscom-field-label !text-[11px]">Nome completo</span>
-            <input
-              type="text"
-              value={recipientName}
-              onChange={(e) => setRecipientName(e.target.value)}
-              placeholder="(REMETENTE)"
-              className="siscom-input !min-h-[42px] text-xs sm:text-sm uppercase"
-            />
-          </label>
-        </section>
-
-        {/* Editable Condolence Message */}
-        <section className="border-t border-white/8 pt-4">
-          {messageEditor}
-        </section>
-
-        <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-[11px] text-[#98A89F]">
-          <span>Pêsames · {photoMode === 'com_foto' ? 'Com foto' : 'Sem foto'}</span>
-          <span className="font-mono text-[#E5C17B]">PNG</span>
-        </div>
-        </div>
-      }
-    >
-      <div className="w-full min-h-full flex flex-col items-center">
-        <PinchZoomSheetFrame
-          maxWidthClass="max-w-[520px]"
-          sheetAspectRatio={PESAMES_W_PX / PESAMES_H_PX}
-          className="rounded-xl shadow-2xl border border-white/10 bg-black"
-        >
+        }
+      >
+        <div className="w-full min-h-full flex flex-col items-center">
+          <PinchZoomSheetFrame
+            maxWidthClass="max-w-[400px]"
+            sheetAspectRatio={PESAMES_W_PX / PESAMES_H_PX}
+            className="rounded-xl shadow-2xl border border-white/10 bg-black"
+          >
             <svg
+              ref={previewSvgRef}
               viewBox={`0 0 ${PESAMES_W_PX} ${PESAMES_H_PX}`}
               className="w-full h-auto bg-black block select-none"
               role="img"
-              aria-label={`Pré-visualização do cartão de pêsames para ${recipientLine || 'destinatário'}`}
+              aria-label={`Pré-visualização do cartão de pêsames Stories${recipientLine ? ` para ${recipientLine}` : ''}`}
             >
               <defs>
-                <linearGradient id="pesames-recipient-mask" x1="0" y1="0" x2="0" y2="1">
+                <linearGradient id="pesames-sky-extension" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#858585" />
+                  <stop offset="100%" stopColor="#8E8E8E" />
+                </linearGradient>
+
+                <clipPath id="pesames-hero-slice-clip">
+                  <rect
+                    x={0}
+                    y={PESAMES_HERO_TOP_OFFSET_PX}
+                    width={PESAMES_W_PX}
+                    height={PESAMES_HERO_VISIBLE_H_PX}
+                  />
+                </clipPath>
+
+                <linearGradient id="pesames-hero-bottom-fade" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#000000" stopOpacity={0} />
-                  <stop offset="49%" stopColor="#000000" stopOpacity={1} />
-                  <stop offset="91%" stopColor="#000000" stopOpacity={1} />
-                  <stop offset="100%" stopColor="#000000" stopOpacity={0} />
+                  <stop offset="62%" stopColor="#000000" stopOpacity={1} />
+                  <stop offset="100%" stopColor="#000000" stopOpacity={1} />
                 </linearGradient>
 
                 <clipPath id="pesames-photo-circle-clip">
-                  <circle
-                    cx={PESAMES_CIRCLE.cx}
-                    cy={PESAMES_CIRCLE.cy}
-                    r={PESAMES_CIRCLE.r}
-                  />
+                  <circle cx={circleCx} cy={circleCy} r={PESAMES_CIRCLE.r} />
                 </clipPath>
               </defs>
 
-              {/* Base Template */}
-              <image
-                href={PESAMES_BG_ASSET}
+              {/* Solid Black Stories Base (1080 x 1920) */}
+              <rect x={0} y={0} width={PESAMES_W_PX} height={PESAMES_H_PX} fill="#000000" />
+
+              {/* Seamless Top Sky Extension (Stories header safe zone) */}
+              <rect
                 x={0}
                 y={0}
                 width={PESAMES_W_PX}
-                height={PESAMES_H_PX}
-                preserveAspectRatio="none"
+                height={PESAMES_HERO_TOP_OFFSET_PX + 6}
+                fill="url(#pesames-sky-extension)"
               />
 
-              {/* Seamless black fade over sample recipient band above the cross (†) */}
+              {/* Unstretched 1:1 Aerial Hero Photo + Mourning Ribbon */}
+              <g clipPath="url(#pesames-hero-slice-clip)">
+                <image
+                  href={PESAMES_BG_ASSET}
+                  x={0}
+                  y={PESAMES_HERO_TOP_OFFSET_PX}
+                  width={PESAMES_W_PX}
+                  height={PESAMES_SOURCE_H_PX}
+                  preserveAspectRatio="none"
+                />
+              </g>
+
+              {/* Seamless Bottom Fade merging photo into black Story area */}
               <rect
                 x={0}
-                y={540}
+                y={fadeStartY}
                 width={PESAMES_W_PX}
-                height={159}
-                fill="url(#pesames-recipient-mask)"
+                height={fadeEndY - fadeStartY + 10}
+                fill="url(#pesames-hero-bottom-fade)"
               />
 
-              {/* Clean black mask over baked-in condolence message band (between † and the crest) */}
-              <rect
-                x={0}
-                y={PESAMES_MESSAGE_MASK.y}
-                width={PESAMES_W_PX}
-                height={PESAMES_MESSAGE_MASK.height}
-                fill="#000000"
+              {/* Bottom 1º BI Mec Crest */}
+              <image
+                href={CARTOES_ASSETS.distintivo1BiMec}
+                x={PESAMES_CREST_BOX.x}
+                y={PESAMES_CREST_BOX.y}
+                width={PESAMES_CREST_BOX.width}
+                height={PESAMES_CREST_BOX.height}
+                preserveAspectRatio="xMidYMid meet"
               />
 
-              {/* Circular Photo Frame when "Com foto" */}
+              {/* Subtle Vertical Center Snap Guide while dragging */}
+              {showCenterSnapGuide && (
+                <line
+                  className="no-print pointer-events-none"
+                  x1={PESAMES_W_PX / 2}
+                  y1={0}
+                  x2={PESAMES_W_PX / 2}
+                  y2={PESAMES_H_PX}
+                  stroke="rgba(229, 193, 123, 0.55)"
+                  strokeWidth={2.5}
+                  strokeDasharray="12 10"
+                />
+              )}
+
+              {/* Movable Circular Photo Frame when "Com foto" */}
               {photoMode === 'com_foto' && (
-                <>
+                <g
+                  style={{ touchAction: 'none' }}
+                  onPointerDown={(e) => startCanvasElementDrag('circle', e)}
+                  onPointerMove={moveCanvasElementDrag}
+                  onPointerUp={endCanvasElementDrag}
+                  onPointerCancel={endCanvasElementDrag}
+                  className="cursor-grab active:cursor-grabbing"
+                >
                   {photoUrl && circlePhotoGeom ? (
                     <g clipPath="url(#pesames-photo-circle-clip)">
                       <rect
-                        x={PESAMES_CIRCLE.cx - PESAMES_CIRCLE.r}
-                        y={PESAMES_CIRCLE.cy - PESAMES_CIRCLE.r}
+                        x={circleCx - PESAMES_CIRCLE.r}
+                        y={circleCy - PESAMES_CIRCLE.r}
                         width={PESAMES_CIRCLE.diam}
                         height={PESAMES_CIRCLE.diam}
                         fill="#111111"
@@ -1049,8 +1392,8 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                   ) : (
                     <g>
                       <circle
-                        cx={PESAMES_CIRCLE.cx}
-                        cy={PESAMES_CIRCLE.cy}
+                        cx={circleCx}
+                        cy={circleCy}
                         r={PESAMES_CIRCLE.r}
                         fill="rgba(12, 16, 14, 0.55)"
                         stroke="rgba(255, 255, 255, 0.45)"
@@ -1058,33 +1401,48 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                         strokeDasharray="12 10"
                       />
                       <text
-                        x={PESAMES_CIRCLE.cx}
-                        y={PESAMES_CIRCLE.cy}
+                        x={circleCx}
+                        y={circleCy}
                         textAnchor="middle"
                         dominantBaseline="central"
                         fill="rgba(255, 255, 255, 0.72)"
                         fontFamily="'Plus Jakarta Sans', Arial, sans-serif"
-                        fontSize={24}
+                        fontSize={26}
                         fontWeight={500}
                       >
                         Envie uma foto
                       </text>
                     </g>
                   )}
-                </>
+
+                  {/* Active drag ring indicator (never exported) */}
+                  {activeCanvasDrag === 'circle' && (
+                    <circle
+                      className="no-print pointer-events-none"
+                      cx={circleCx}
+                      cy={circleCy}
+                      r={PESAMES_CIRCLE.r + 4}
+                      fill="none"
+                      stroke="#E5C17B"
+                      strokeWidth={4}
+                      strokeDasharray="14 10"
+                    />
+                  )}
+                </g>
               )}
 
-              {/* Editable Recipient Line (À / AO + Nome completo) */}
+              {/* Optional Recipient Line (À / AO / Nenhum + Nome) */}
               {fittedRecipient.lines.map((line, idx) => {
                 const startY =
-                  653 - ((fittedRecipient.lines.length - 1) * fittedRecipient.lineHeightPx) / 2;
+                  PESAMES_RECIPIENT_Y_PX -
+                  ((fittedRecipient.lines.length - 1) * fittedRecipient.lineHeightPx) / 2;
                 return (
                   <text
                     key={idx}
                     x={PESAMES_W_PX / 2}
                     y={
                       fittedRecipient.lines.length === 1
-                        ? 653
+                        ? PESAMES_RECIPIENT_Y_PX
                         : startY + idx * fittedRecipient.lineHeightPx
                     }
                     textAnchor="middle"
@@ -1099,6 +1457,55 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                   </text>
                 );
               })}
+
+              {/* Movable Crisp White Vector Cross (†) */}
+              <g
+                style={{ touchAction: 'none' }}
+                onPointerDown={(e) => startCanvasElementDrag('cross', e)}
+                onPointerMove={moveCanvasElementDrag}
+                onPointerUp={endCanvasElementDrag}
+                onPointerCancel={endCanvasElementDrag}
+                className="cursor-grab active:cursor-grabbing"
+              >
+                {/* Generous invisible hit box for easy dragging */}
+                <rect
+                  x={crossCx - 48}
+                  y={crossCy - 48}
+                  width={96}
+                  height={96}
+                  fill="transparent"
+                />
+                {activeCanvasDrag === 'cross' && (
+                  <rect
+                    className="no-print pointer-events-none"
+                    x={crossCx - 30}
+                    y={crossCy - 34}
+                    width={60}
+                    height={68}
+                    rx={8}
+                    fill="rgba(229, 193, 123, 0.12)"
+                    stroke="#E5C17B"
+                    strokeWidth={3}
+                    strokeDasharray="8 6"
+                  />
+                )}
+                {/* Vertical bar */}
+                <rect
+                  x={crossCx - PESAMES_CROSS.thickness / 2}
+                  y={crossCy - PESAMES_CROSS.height / 2}
+                  width={PESAMES_CROSS.thickness}
+                  height={PESAMES_CROSS.height}
+                  fill="#FFFFFF"
+                />
+                {/* Horizontal bar */}
+                <rect
+                  x={crossCx - PESAMES_CROSS.width / 2}
+                  y={crossCy + PESAMES_CROSS.barYOffset - PESAMES_CROSS.thickness / 2}
+                  width={PESAMES_CROSS.width}
+                  height={PESAMES_CROSS.thickness}
+                  fill="#FFFFFF"
+                />
+              </g>
 
               {/* Editable Condolence Message Body */}
               {fittedMessage.lines.map((line, idx) => (
@@ -1117,9 +1524,9 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                 </text>
               ))}
             </svg>
-        </PinchZoomSheetFrame>
-      </div>
-    </WorkspaceSplitLayout>
+          </PinchZoomSheetFrame>
+        </div>
+      </WorkspaceSplitLayout>
     </>
   );
 };

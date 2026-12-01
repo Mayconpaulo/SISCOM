@@ -1,28 +1,63 @@
-export type PesamesPrefix = 'AO' | 'À';
+import { CARTOES_ASSETS } from '../shared/cartoesAssets';
+
+export type PesamesPrefix = 'AO' | 'À' | 'NENHUM';
 export type PesamesPhotoMode = 'sem_foto' | 'com_foto';
 
+/** Instagram Stories 9:16 native resolution */
 export const PESAMES_W_PX = 1080;
-export const PESAMES_H_PX = 1350;
+export const PESAMES_H_PX = 1920;
 
 export const PESAMES_BG_ASSET =
   '/assets/aistudio/Story_Instagram_Nota_de_Falecimento_com_Foto_Minimalista_Preto__2__86568e31.png';
 
+/** Original template natural dimensions (used for 1:1 unstretched hero photo placement) */
+export const PESAMES_SOURCE_H_PX = 1350;
+export const PESAMES_HERO_TOP_OFFSET_PX = 120;
+export const PESAMES_HERO_VISIBLE_H_PX = 665;
+
 export const PESAMES_CIRCLE = {
   cx: 540,
-  cy: 401.5,
-  r: 190,
-  diam: 380,
+  cy: 521.5,
+  r: 205,
+  diam: 410,
 } as const;
 
-export const PESAMES_MESSAGE_MASK = {
-  y: 744,
-  height: 420,
+export const PESAMES_CROSS = {
+  cx: 540,
+  cy: 896,
+  width: 25,
+  height: 39,
+  thickness: 4.8,
+  barYOffset: -7.5,
 } as const;
+
+export const PESAMES_RECIPIENT_Y_PX = 815;
 
 export const PESAMES_MESSAGE_BOX = {
-  centerY: 954,
-  maxWidth: 948,
-  maxHeight: 396,
+  centerY: 1270,
+  maxWidth: 930,
+  maxHeight: 610,
+} as const;
+
+export const PESAMES_CREST_BOX = {
+  x: 479,
+  y: 1645,
+  width: 122,
+  height: 169,
+} as const;
+
+export const PESAMES_CIRCLE_OFFSET_BOUNDS = {
+  minX: -360,
+  maxX: 360,
+  minY: -320,
+  maxY: 1180,
+} as const;
+
+export const PESAMES_CROSS_OFFSET_BOUNDS = {
+  minX: -490,
+  maxX: 490,
+  minY: -840,
+  maxY: 960,
 } as const;
 
 export const DEFAULT_PESAMES_MESSAGE =
@@ -38,19 +73,54 @@ export interface PesamesCardData {
   photoNaturalH: number;
   /** User multiplier around cover-fit size (0.4 to 4.0) */
   photoScale: number;
-  /** Offset from circle center in card pixels (1080x1350 space) */
+  /** Photo crop pan offset inside the circle (in 1080x1920 pixels) */
   photoOffsetX: number;
   photoOffsetY: number;
+  /** Position offset of the circular frame on the Story card (in 1080x1920 pixels) */
+  circleOffsetX: number;
+  circleOffsetY: number;
+  /** Position offset of the cross (†) on the Story card (in 1080x1920 pixels) */
+  crossOffsetX: number;
+  crossOffsetY: number;
 }
 
+export function clampPesamesCircleOffset(x: number, y: number): { x: number; y: number } {
+  return {
+    x: Math.round(
+      Math.min(PESAMES_CIRCLE_OFFSET_BOUNDS.maxX, Math.max(PESAMES_CIRCLE_OFFSET_BOUNDS.minX, x))
+    ),
+    y: Math.round(
+      Math.min(PESAMES_CIRCLE_OFFSET_BOUNDS.maxY, Math.max(PESAMES_CIRCLE_OFFSET_BOUNDS.minY, y))
+    ),
+  };
+}
+
+export function clampPesamesCrossOffset(x: number, y: number): { x: number; y: number } {
+  return {
+    x: Math.round(
+      Math.min(PESAMES_CROSS_OFFSET_BOUNDS.maxX, Math.max(PESAMES_CROSS_OFFSET_BOUNDS.minX, x))
+    ),
+    y: Math.round(
+      Math.min(PESAMES_CROSS_OFFSET_BOUNDS.maxY, Math.max(PESAMES_CROSS_OFFSET_BOUNDS.minY, y))
+    ),
+  };
+}
+
+/**
+ * Formats the optional recipient line.
+ * Returns empty string when no recipient name is provided so the card stays completely clean.
+ */
 export function formatPesamesRecipientLine(prefix: PesamesPrefix, rawName: string): string {
-  const cleaned = rawName
-    .trim()
-    .replace(/^(AO|À)\s+/i, '')
-    .replace(/\s+/g, ' ')
-    .toUpperCase();
-  if (!cleaned || cleaned === '(REMETENTE)') return '(REMETENTE)';
-  return `${prefix} ${cleaned}`;
+  const collapsed = rawName.trim().replace(/\s+/g, ' ').toUpperCase();
+  if (!collapsed || collapsed === '(REMETENTE)') return '';
+
+  if (prefix === 'NENHUM') {
+    return collapsed;
+  }
+
+  const stripped = collapsed.replace(/^(AO|À)\s+/i, '').trim();
+  if (!stripped) return '';
+  return `${prefix} ${stripped}`;
 }
 
 export interface CircleImageGeometry {
@@ -104,16 +174,16 @@ export interface FittedPesamesRecipient {
 }
 
 /**
- * Fits recipient line ("À SRA. LIA" / "AO ...") inside y=618..686 above the cross († at y=703).
+ * Fits recipient line ("À ...", "AO ...", or free text) cleanly inside the Story recipient band.
  */
 export function fitPesamesRecipientText(recipientLine: string): FittedPesamesRecipient {
   const clean = recipientLine.trim();
   if (!clean) {
-    return { lines: [], fontSizePx: 46, lineHeightPx: 50, letterSpacingPx: 4.2 };
+    return { lines: [], fontSizePx: 48, lineHeightPx: 54, letterSpacingPx: 4.3 };
   }
 
   const ctx = getMeasureCtx();
-  const maxWidth = 920;
+  const maxWidth = 930;
 
   const measureWithTracking = (text: string, fontSize: number, tracking: number): number => {
     if (!ctx) return text.length * (fontSize * 0.58 + tracking);
@@ -122,8 +192,7 @@ export function fitPesamesRecipientText(recipientLine: string): FittedPesamesRec
     return baseW + Math.max(0, text.length - 1) * tracking;
   };
 
-  // Try fitting on a single crisp line from 46px down to 28px
-  for (let size = 46; size >= 28; size -= 1) {
+  for (let size = 48; size >= 28; size -= 1) {
     const tracking = size * 0.09;
     if (measureWithTracking(clean, size, tracking) <= maxWidth) {
       return {
@@ -135,7 +204,6 @@ export function fitPesamesRecipientText(recipientLine: string): FittedPesamesRec
     }
   }
 
-  // Balanced 2-line wrap for very long full names
   const words = clean.split(/\s+/);
   for (let size = 34; size >= 22; size -= 1) {
     const tracking = size * 0.075;
@@ -189,10 +257,10 @@ export interface FittedPesamesMessage {
   shrunk: boolean;
 }
 
-const PESAMES_BASE_MESSAGE_FONT_PX = 40;
+const PESAMES_BASE_MESSAGE_FONT_PX = 45;
 
 /**
- * Wraps and auto-fits the condolence message inside PESAMES_MESSAGE_BOX (between † and the crest).
+ * Wraps and auto-fits the condolence message inside PESAMES_MESSAGE_BOX (Story 9:16 space).
  * Preserves intentional line breaks and centers the block vertically.
  */
 export function fitPesamesMessageText(rawMessage: string): FittedPesamesMessage {
@@ -201,7 +269,7 @@ export function fitPesamesMessageText(rawMessage: string): FittedPesamesMessage 
     return {
       lines: [],
       fontSizePx: PESAMES_BASE_MESSAGE_FONT_PX,
-      lineHeightPx: PESAMES_BASE_MESSAGE_FONT_PX * 1.2,
+      lineHeightPx: PESAMES_BASE_MESSAGE_FONT_PX * 1.24,
       shrunk: false,
     };
   }
@@ -215,9 +283,11 @@ export function fitPesamesMessageText(rawMessage: string): FittedPesamesMessage 
     return ctx.measureText(text).width;
   };
 
-  const wrapForSize = (fontSize: number): { items: Array<{ text: string; isBlank: boolean }>; totalH: number; lineH: number } => {
-    const lineH = fontSize * 1.2;
-    const blankH = fontSize * 0.65;
+  const wrapForSize = (
+    fontSize: number
+  ): { items: Array<{ text: string; isBlank: boolean }>; totalH: number; lineH: number } => {
+    const lineH = fontSize * 1.24;
+    const blankH = fontSize * 0.7;
     const items: Array<{ text: string; isBlank: boolean }> = [];
 
     for (const para of paragraphs) {
@@ -240,7 +310,6 @@ export function fitPesamesMessageText(rawMessage: string): FittedPesamesMessage 
           if (current) {
             items.push({ text: current, isBlank: false });
           }
-          // Handle extraordinarily long single token by breaking characters
           if (measureTextW(word, fontSize) > PESAMES_MESSAGE_BOX.maxWidth) {
             let chunk = '';
             for (const ch of word) {
@@ -262,7 +331,6 @@ export function fitPesamesMessageText(rawMessage: string): FittedPesamesMessage 
       }
     }
 
-    // Remove trailing blank lines
     while (items.length > 0 && items[items.length - 1].isBlank) {
       items.pop();
     }
@@ -283,7 +351,7 @@ export function fitPesamesMessageText(rawMessage: string): FittedPesamesMessage 
     }
   }
 
-  const blankH = chosenSize * 0.65;
+  const blankH = chosenSize * 0.7;
   let cursorY = PESAMES_MESSAGE_BOX.centerY - chosen.totalH / 2;
   const lines: FittedPesamesMessageLine[] = [];
 
@@ -349,8 +417,9 @@ export async function renderPesamesCardCanvas(card: PesamesCardData): Promise<HT
     await document.fonts.ready;
   }
 
-  const [bgImg, photoImg] = await Promise.all([
+  const [bgImg, crestImg, photoImg] = await Promise.all([
     loadImage(PESAMES_BG_ASSET),
+    loadImage(CARTOES_ASSETS.distintivo1BiMec),
     card.photoMode === 'com_foto' && card.photoUrl ? loadImage(card.photoUrl) : Promise.resolve(null),
   ]);
 
@@ -363,33 +432,63 @@ export async function renderPesamesCardCanvas(card: PesamesCardData): Promise<HT
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // Base mourning template (1080 x 1350)
-  ctx.drawImage(bgImg, 0, 0, PESAMES_W_PX, PESAMES_H_PX);
-
-  // Smooth black fade mask covering the sample recipient band cleanly above the cross († at y=703)
-  const maskGrad = ctx.createLinearGradient(0, 540, 0, 699);
-  maskGrad.addColorStop(0, 'rgba(0,0,0,0)');
-  maskGrad.addColorStop(0.49, 'rgba(0,0,0,1)');
-  maskGrad.addColorStop(0.91, 'rgba(0,0,0,1)');
-  maskGrad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = maskGrad;
-  ctx.fillRect(0, 540, PESAMES_W_PX, 160);
-
-  // Clean pure black mask covering the baked-in condolence message band (between † and the crest)
+  // Solid black Story base (1080 x 1920)
   ctx.fillStyle = '#000000';
-  ctx.fillRect(0, PESAMES_MESSAGE_MASK.y, PESAMES_W_PX, PESAMES_MESSAGE_MASK.height);
+  ctx.fillRect(0, 0, PESAMES_W_PX, PESAMES_H_PX);
 
-  // Circular photo frame when "Com foto" is selected
+  // Seamless monochrome sky extension at top (safe zone for Instagram Stories header)
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, PESAMES_HERO_TOP_OFFSET_PX + 6);
+  skyGrad.addColorStop(0, '#858585');
+  skyGrad.addColorStop(1, '#8E8E8E');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, PESAMES_W_PX, PESAMES_HERO_TOP_OFFSET_PX + 6);
+
+  // Aerial Regimento Sampaio hero photo + mourning ribbon (1:1 unstretched slice)
+  ctx.drawImage(
+    bgImg,
+    0,
+    0,
+    PESAMES_W_PX,
+    PESAMES_HERO_VISIBLE_H_PX,
+    0,
+    PESAMES_HERO_TOP_OFFSET_PX,
+    PESAMES_W_PX,
+    PESAMES_HERO_VISIBLE_H_PX
+  );
+
+  // Seamless black fade merging the bottom of the aerial photo into the Story black canvas
+  const fadeStartY = PESAMES_HERO_TOP_OFFSET_PX + 530; // 650
+  const fadeEndY = PESAMES_HERO_TOP_OFFSET_PX + PESAMES_HERO_VISIBLE_H_PX; // 785
+  const maskGrad = ctx.createLinearGradient(0, fadeStartY, 0, fadeEndY);
+  maskGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  maskGrad.addColorStop(0.62, 'rgba(0,0,0,1)');
+  maskGrad.addColorStop(1, 'rgba(0,0,0,1)');
+  ctx.fillStyle = maskGrad;
+  ctx.fillRect(0, fadeStartY, PESAMES_W_PX, fadeEndY - fadeStartY + 10);
+
+  // 1º BI Mec crest anchored cleanly near the bottom of the Story
+  ctx.drawImage(
+    crestImg,
+    PESAMES_CREST_BOX.x,
+    PESAMES_CREST_BOX.y,
+    PESAMES_CREST_BOX.width,
+    PESAMES_CREST_BOX.height
+  );
+
+  // Circular photo frame when "Com foto" is selected (at customizable circle position)
+  const circleCx = PESAMES_CIRCLE.cx + card.circleOffsetX;
+  const circleCy = PESAMES_CIRCLE.cy + card.circleOffsetY;
+
   if (card.photoMode === 'com_foto' && photoImg) {
     ctx.save();
     ctx.beginPath();
-    ctx.arc(PESAMES_CIRCLE.cx, PESAMES_CIRCLE.cy, PESAMES_CIRCLE.r, 0, Math.PI * 2);
+    ctx.arc(circleCx, circleCy, PESAMES_CIRCLE.r, 0, Math.PI * 2);
     ctx.clip();
 
     ctx.fillStyle = '#111111';
     ctx.fillRect(
-      PESAMES_CIRCLE.cx - PESAMES_CIRCLE.r,
-      PESAMES_CIRCLE.cy - PESAMES_CIRCLE.r,
+      circleCx - PESAMES_CIRCLE.r,
+      circleCy - PESAMES_CIRCLE.r,
       PESAMES_CIRCLE.diam,
       PESAMES_CIRCLE.diam
     );
@@ -399,8 +498,8 @@ export async function renderPesamesCardCanvas(card: PesamesCardData): Promise<HT
     const geom = computeCircleImageGeometry(
       imgW,
       imgH,
-      PESAMES_CIRCLE.cx,
-      PESAMES_CIRCLE.cy,
+      circleCx,
+      circleCy,
       PESAMES_CIRCLE.diam,
       card.photoScale,
       card.photoOffsetX,
@@ -410,23 +509,23 @@ export async function renderPesamesCardCanvas(card: PesamesCardData): Promise<HT
     ctx.restore();
   }
 
-  // Recipient line ("À ..." / "AO ...")
+  // Optional Recipient line ("À ..." / "AO ..." / free text)
   const recipientLine = formatPesamesRecipientLine(card.prefix, card.recipientName);
   if (recipientLine) {
     const fitted = fitPesamesRecipientText(recipientLine);
     ctx.fillStyle = '#FFFFFF';
-    const centerBandY = 653;
     if (fitted.lines.length === 1) {
       drawTrackedLineCanvas(
         ctx,
         fitted.lines[0],
         PESAMES_W_PX / 2,
-        centerBandY,
+        PESAMES_RECIPIENT_Y_PX,
         fitted.fontSizePx,
         fitted.letterSpacingPx
       );
     } else {
-      const startY = centerBandY - ((fitted.lines.length - 1) * fitted.lineHeightPx) / 2;
+      const startY =
+        PESAMES_RECIPIENT_Y_PX - ((fitted.lines.length - 1) * fitted.lineHeightPx) / 2;
       fitted.lines.forEach((line, idx) => {
         drawTrackedLineCanvas(
           ctx,
@@ -439,6 +538,25 @@ export async function renderPesamesCardCanvas(card: PesamesCardData): Promise<HT
       });
     }
   }
+
+  // Crisp movable white vector cross (†)
+  const crossCx = PESAMES_CROSS.cx + card.crossOffsetX;
+  const crossCy = PESAMES_CROSS.cy + card.crossOffsetY;
+  ctx.fillStyle = '#FFFFFF';
+  // Vertical bar
+  ctx.fillRect(
+    crossCx - PESAMES_CROSS.thickness / 2,
+    crossCy - PESAMES_CROSS.height / 2,
+    PESAMES_CROSS.thickness,
+    PESAMES_CROSS.height
+  );
+  // Horizontal bar
+  ctx.fillRect(
+    crossCx - PESAMES_CROSS.width / 2,
+    crossCy + PESAMES_CROSS.barYOffset - PESAMES_CROSS.thickness / 2,
+    PESAMES_CROSS.width,
+    PESAMES_CROSS.thickness
+  );
 
   // Editable condolence message body
   const fittedMessage = fitPesamesMessageText(card.messageText);
