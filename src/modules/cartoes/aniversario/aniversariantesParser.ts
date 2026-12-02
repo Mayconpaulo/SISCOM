@@ -147,9 +147,11 @@ export function formatAniversarianteRecipientLine(
   const norm = normalizeSiglaAndQualificacao(sigla, qualificacao);
   const trimmedPrefix = prefix.trim().toUpperCase();
   const resolvedPrefix =
-    !trimmedPrefix || trimmedPrefix === 'AUTO'
-      ? inferPortugueseRecipientPrefix(nome)
-      : trimmedPrefix;
+    trimmedPrefix === 'NENHUM'
+      ? ''
+      : !trimmedPrefix || trimmedPrefix === 'AUTO'
+        ? inferPortugueseRecipientPrefix(nome)
+        : trimmedPrefix;
   const parts = [resolvedPrefix, norm.sigla, norm.qualificacao, nome.trim().toUpperCase()].filter(
     Boolean
   );

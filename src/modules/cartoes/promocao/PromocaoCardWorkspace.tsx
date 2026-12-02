@@ -97,7 +97,12 @@ function sanitizeLoadedCard(raw: unknown): PromocaoRecipientCard | null {
   return {
     id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : createPromocaoCardId(),
     prefix:
-      obj.prefix === 'AO' || obj.prefix === 'À' || obj.prefix === 'AUTO' ? obj.prefix : 'AUTO',
+      obj.prefix === 'AO' ||
+      obj.prefix === 'À' ||
+      obj.prefix === 'AUTO' ||
+      obj.prefix === 'NENHUM'
+        ? obj.prefix
+        : 'AUTO',
     postoGraduacao: typeof obj.postoGraduacao === 'string' ? obj.postoGraduacao : '',
     armaQuadro: typeof obj.armaQuadro === 'string' ? obj.armaQuadro : '',
     nomeCompleto:
@@ -1134,13 +1139,15 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
         <span className="siscom-field-label !text-[11px]">Tratamento</span>
         <SiscomSegmentedTabs
           layoutId="promocao-prefix-tabs"
+          size="sm"
           ariaLabel="Prefixo do destinatário"
           value={selectedCard.prefix}
           onChange={(v) => handleUpdateSelectedCard({ prefix: v as PromocaoPrefixMode })}
           options={[
-            { value: 'AUTO', label: 'Automático' },
+            { value: 'AUTO', label: 'Auto' },
             { value: 'AO', label: 'AO' },
             { value: 'À', label: 'À' },
+            { value: 'NENHUM', label: 'Nenhum' },
           ]}
         />
       </div>
@@ -1339,6 +1346,7 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
             <div className="flex-1">
               <SiscomSegmentedTabs
                 layoutId="promocao-batch-prefix-tabs"
+                size="sm"
                 ariaLabel="Tratamento em lote"
                 value={batchPrefix}
                 onChange={(v) => setBatchPrefix(v as PromocaoPrefixMode)}
@@ -1346,6 +1354,7 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
                   { value: 'AUTO', label: 'Auto' },
                   { value: 'AO', label: 'AO' },
                   { value: 'À', label: 'À' },
+                  { value: 'NENHUM', label: 'Nenhum' },
                 ]}
               />
             </div>

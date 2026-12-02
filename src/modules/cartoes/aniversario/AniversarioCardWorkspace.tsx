@@ -133,7 +133,11 @@ function loadInitialAnivState(): StoredAnivState {
       inputMode: p.inputMode === 'individual' ? 'individual' : 'relacao',
       customBodyText: typeof p.customBodyText === 'string' ? p.customBodyText : null,
       relationPrefix:
-        typeof p.relationPrefix === 'string' && p.relationPrefix && p.relationPrefix !== 'AO'
+        p.relationPrefix === 'AUTO' ||
+        p.relationPrefix === 'AO' ||
+        p.relationPrefix === 'A' ||
+        p.relationPrefix === 'À' ||
+        p.relationPrefix === 'NENHUM'
           ? p.relationPrefix
           : 'AUTO',
       relationMonth:
@@ -273,20 +277,48 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
   const resolveEntryPrefix = (entry: AniversarianteEntry): string =>
     entry.prefix?.trim() ? entry.prefix : relationPrefix || 'AUTO';
 
+  const individualPrefixMode: 'AUTO' | 'AO' | 'A' | 'NENHUM' =
+    individual.prefixAuto !== false
+      ? 'AUTO'
+      : !individual.prefix.trim() || individual.prefix.trim().toUpperCase() === 'NENHUM'
+        ? 'NENHUM'
+        : individual.prefix.trim().toUpperCase() === 'A' ||
+            individual.prefix.trim().toUpperCase() === 'À'
+          ? 'A'
+          : 'AO';
+
+  const handleSetIndividualPrefixMode = (mode: 'AUTO' | 'AO' | 'A' | 'NENHUM') => {
+    setIndividual((prev) =>
+      mode === 'AUTO'
+        ? {
+            ...prev,
+            prefixAuto: true,
+            prefix: inferPortugueseRecipientPrefix(prev.nome),
+          }
+        : {
+            ...prev,
+            prefixAuto: false,
+            prefix: mode,
+          }
+    );
+  };
+
   // Build active card data for live preview and single-card PNG export
   const activeCardData: AniversarioCardData = useMemo(() => {
     if (inputMode === 'individual') {
       const effectivePrefix =
         individual.prefixAuto !== false
           ? inferPortugueseRecipientPrefix(individual.nome)
-          : individual.prefix || inferPortugueseRecipientPrefix(individual.nome);
+          : !individual.prefix.trim() || individual.prefix.trim().toUpperCase() === 'NENHUM'
+            ? 'NENHUM'
+            : individual.prefix;
       const recipientLine =
         formatAniversarianteRecipientLine(
           individual.sigla,
           individual.qualificacao,
           individual.nome,
           effectivePrefix
-        ) || 'AO MILITAR DO BATALHÃO';
+        ) || (effectivePrefix === 'NENHUM' ? 'MILITAR DO BATALHÃO' : 'AO MILITAR DO BATALHÃO');
       const dateLine = individual.customDateOverride.trim()
         ? individual.customDateOverride.trim()
         : formatBirthdayCardDate(individual.dia, individual.mes, individual.ano);
@@ -607,6 +639,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
                 <option value="AUTO">Auto (AO / A)</option>
                 <option value="AO">Sempre AO</option>
                 <option value="A">Sempre A</option>
+                <option value="NENHUM">Nenhum</option>
               </select>
             </label>
           </div>
@@ -634,13 +667,28 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
             <div className="grid grid-cols-4 gap-2.5">
               <label className="space-y-1">
                 <span className="block text-[10px] text-[#98A89F]">Prefixo</span>
-                <input
-                  type="text"
+                <select
                   value={selectedEntry.prefix ?? ''}
                   onChange={(e) => handleUpdateSelectedEntry({ prefix: e.target.value })}
-                  placeholder={inferPortugueseRecipientPrefix(selectedEntry.nome)}
-                  className="siscom-input !min-h-[38px] !px-2.5 text-xs uppercase"
-                />
+                  className="siscom-input !min-h-[38px] !px-2 text-xs"
+                >
+                  <option value="">
+                    Padrão (
+                    {relationPrefix === 'NENHUM'
+                      ? 'Nenhum'
+                      : relationPrefix === 'AUTO'
+                        ? inferPortugueseRecipientPrefix(selectedEntry.nome)
+                        : relationPrefix}
+                    )
+                  </option>
+                  <option value="AO">AO</option>
+                  <option value="A">A</option>
+                  <option value="NENHUM">Nenhum</option>
+                  {selectedEntry.prefix &&
+                    !['AO', 'A', 'NENHUM'].includes(selectedEntry.prefix.toUpperCase()) && (
+                      <option value={selectedEntry.prefix}>{selectedEntry.prefix}</option>
+                    )}
+                </select>
               </label>
               <label className="space-y-1">
                 <span className="block text-[10px] text-[#98A89F]">Sigla</span>
@@ -695,43 +743,24 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
         onClose: () => setTabletDrawer(null),
         content: (
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-1">
-                  <label htmlFor="tablet-aniv-prefix" className="siscom-field-label !text-[10px]">
-                    Prefixo
-                  </label>
-                  {individual.prefixAuto === false && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setIndividual((prev) => ({
-                          ...prev,
-                          prefixAuto: true,
-                          prefix: inferPortugueseRecipientPrefix(prev.nome),
-                        }))
-                      }
-                      className="text-[10px] text-[#83B499] hover:text-[#A8D6BC] cursor-pointer"
-                    >
-                      Auto
-                    </button>
-                  )}
-                </div>
-                <input
-                  id="tablet-aniv-prefix"
-                  type="text"
-                  value={individual.prefix}
-                  onChange={(e) =>
-                    setIndividual((prev) => ({
-                      ...prev,
-                      prefixAuto: false,
-                      prefix: e.target.value,
-                    }))
-                  }
-                  placeholder="AO / A"
-                  className="siscom-input !min-h-[38px] !px-2.5 text-xs uppercase"
-                />
-              </div>
+            <div className="space-y-1.5">
+              <span className="siscom-field-label !text-[10px]">Tratamento</span>
+              <SiscomSegmentedTabs
+                layoutId="tablet-aniv-indiv-prefix-tabs"
+                size="sm"
+                ariaLabel="Prefixo do destinatário"
+                value={individualPrefixMode}
+                onChange={handleSetIndividualPrefixMode}
+                options={[
+                  { value: 'AUTO', label: 'Auto' },
+                  { value: 'AO', label: 'AO' },
+                  { value: 'A', label: 'A' },
+                  { value: 'NENHUM', label: 'Nenhum' },
+                ]}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
               <label className="space-y-1">
                 <span className="siscom-field-label !text-[10px]">Sigla</span>
                 <input
@@ -1316,6 +1345,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
                       <option value="AUTO">Auto (AO / A)</option>
                       <option value="AO">Sempre AO</option>
                       <option value="A">Sempre A</option>
+                      <option value="NENHUM">Nenhum</option>
                     </select>
                   </label>
                 </div>
@@ -1478,16 +1508,31 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-[64px_1fr] gap-2">
+              <div className="grid grid-cols-[100px_1fr] gap-2">
                 <label className="block space-y-1">
                   <span className="block text-[10px] text-[#98A89F]">Prefixo</span>
-                  <input
-                    type="text"
+                  <select
                     value={selectedEntry.prefix ?? ''}
                     onChange={(e) => handleUpdateSelectedEntry({ prefix: e.target.value })}
-                    placeholder={inferPortugueseRecipientPrefix(selectedEntry.nome)}
-                    className="siscom-input !min-h-[34px] !px-2 text-xs uppercase"
-                  />
+                    className="siscom-input !min-h-[34px] !px-1.5 text-xs"
+                  >
+                    <option value="">
+                      Padrão (
+                      {relationPrefix === 'NENHUM'
+                        ? 'Nenhum'
+                        : relationPrefix === 'AUTO'
+                          ? inferPortugueseRecipientPrefix(selectedEntry.nome)
+                          : relationPrefix}
+                      )
+                    </option>
+                    <option value="AO">AO</option>
+                    <option value="A">A</option>
+                    <option value="NENHUM">Nenhum</option>
+                    {selectedEntry.prefix &&
+                      !['AO', 'A', 'NENHUM'].includes(selectedEntry.prefix.toUpperCase()) && (
+                        <option value={selectedEntry.prefix}>{selectedEntry.prefix}</option>
+                      )}
+                  </select>
                 </label>
                 <label className="block space-y-1">
                   <span className="block text-[10px] text-[#98A89F]">Nome</span>
@@ -1503,43 +1548,24 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
           ) : null
         ) : (
           <section className="space-y-3">
-            <div className="grid grid-cols-[72px_1fr_1fr] gap-2">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-1">
-                  <label htmlFor="aniv-indiv-prefix" className="siscom-field-label !text-[10px]">
-                    Prefixo
-                  </label>
-                  {individual.prefixAuto === false && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setIndividual((prev) => ({
-                          ...prev,
-                          prefixAuto: true,
-                          prefix: inferPortugueseRecipientPrefix(prev.nome),
-                        }))
-                      }
-                      className="text-[10px] text-[#83B499] hover:text-[#A8D6BC]"
-                    >
-                      Auto
-                    </button>
-                  )}
-                </div>
-                <input
-                  id="aniv-indiv-prefix"
-                  type="text"
-                  value={individual.prefix}
-                  onChange={(e) =>
-                    setIndividual((prev) => ({
-                      ...prev,
-                      prefixAuto: false,
-                      prefix: e.target.value,
-                    }))
-                  }
-                  placeholder="AO / A"
-                  className="siscom-input !min-h-[36px] !px-2 text-xs uppercase"
-                />
-              </div>
+            <div className="space-y-1.5">
+              <span className="siscom-field-label !text-[10px]">Tratamento</span>
+              <SiscomSegmentedTabs
+                layoutId="aniv-indiv-prefix-tabs"
+                size="sm"
+                ariaLabel="Prefixo do destinatário"
+                value={individualPrefixMode}
+                onChange={handleSetIndividualPrefixMode}
+                options={[
+                  { value: 'AUTO', label: 'Auto' },
+                  { value: 'AO', label: 'AO' },
+                  { value: 'A', label: 'A' },
+                  { value: 'NENHUM', label: 'Nenhum' },
+                ]}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
                 <span className="siscom-field-label !text-[10px]">Sigla</span>
                 <input

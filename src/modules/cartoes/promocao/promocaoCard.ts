@@ -48,7 +48,7 @@ export function formatTodayPromocaoDate(): string {
   } de ${now.getFullYear()}`;
 }
 
-export type PromocaoPrefixMode = 'AUTO' | 'AO' | 'À';
+export type PromocaoPrefixMode = 'AUTO' | 'AO' | 'À' | 'NENHUM';
 
 export interface PromocaoRecipientCard {
   id: string;
@@ -158,17 +158,23 @@ export function buildPromocaoRecipientSegments(
   const nomeGuerra = card.nomeGuerra.replace(/\s+/g, ' ').trim().toUpperCase();
 
   const resolvedPrefix =
-    card.prefix === 'AUTO'
-      ? inferPortugueseRecipientPrefix(nomeCompleto || nomeGuerra) === 'A'
-        ? 'À'
-        : 'AO'
-      : card.prefix;
+    card.prefix === 'NENHUM'
+      ? ''
+      : card.prefix === 'AUTO'
+        ? inferPortugueseRecipientPrefix(nomeCompleto || nomeGuerra) === 'A'
+          ? 'À'
+          : 'AO'
+        : card.prefix;
 
   const headParts = [resolvedPrefix, posto, arma].filter(Boolean);
   const headStr = headParts.join(' ');
 
   if (!nomeCompleto && !nomeGuerra) {
-    const fallback = headStr ? `${headStr} MILITAR` : 'AO MILITAR';
+    const fallback = headStr
+      ? `${headStr} MILITAR`
+      : card.prefix === 'NENHUM'
+        ? 'MILITAR'
+        : 'AO MILITAR';
     return {
       fullText: fallback,
       segments: [{ text: fallback, bold: false }],

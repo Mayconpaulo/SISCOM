@@ -236,7 +236,8 @@ export function SiscomSegmentedTabs<T extends string>({
   className = '',
   size = 'md',
 }: SiscomSegmentedTabsProps<T>) {
-  const minH = size === 'sm' ? 'min-h-[34px] text-[11px]' : 'min-h-[42px] text-xs sm:text-sm';
+  const minH =
+    size === 'sm' ? 'min-h-[34px] px-1.5 text-[11px]' : 'min-h-[42px] px-3 text-xs sm:text-sm';
 
   return (
     <div
@@ -255,7 +256,7 @@ export function SiscomSegmentedTabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              'relative px-3 rounded-[9px] font-medium transition-colors whitespace-nowrap select-none cursor-pointer',
+              'relative rounded-[9px] font-medium transition-colors whitespace-nowrap select-none cursor-pointer',
               minH,
               active ? 'text-[#FAF3E3]' : 'text-[#A6B3AC] hover:text-[#EDF2EE]'
             )}
