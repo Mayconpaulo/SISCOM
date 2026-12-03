@@ -1529,6 +1529,83 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CustomCardTemplate": {
+      "title": "CustomCardTemplate",
+      "description": "Modelo personalizado criado a partir do Cartão Livre, salvo permanentemente para reuso e edição na lista de modelos de Cartões.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador único do modelo personalizado"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Nome exibido na aba de modelos (ex: Falecimento, Agradecimento)"
+        },
+        "config": {
+          "type": "object",
+          "description": "Mapa nativo com dimensões, estilo visual, textos, fontes, posições e assinatura do cartão"
+        },
+        "sectionScope": {
+          "type": "string",
+          "enum": ["comsoc"],
+          "description": "Escopo institucional da seção"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do usuário criador do modelo"
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de exibição do usuário criador"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do último usuário que atualizou o modelo"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de exibição do último usuário que atualizou"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo de criação no servidor"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo de atualização no servidor"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "config",
+        "sectionScope",
+        "createdByUid",
+        "createdByName",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1599,6 +1676,10 @@
     "/om_commanders/{commanderId}": {
       "schema": { "$ref": "#/entities/OmCommander" },
       "description": "Base permanente de Comandantes de OM integrada ao gerador de cartões de aniversário e à Agenda"
+    },
+    "/custom_card_templates/{templateId}": {
+      "schema": { "$ref": "#/entities/CustomCardTemplate" },
+      "description": "Modelos personalizados criados no Cartão Livre e exibidos na lista de modelos de Cartões"
     }
   }
 }

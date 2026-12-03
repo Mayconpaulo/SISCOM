@@ -1151,6 +1151,172 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCustomCardConfigMap(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll([
+          'cardWidthMm',
+          'cardHeightMm',
+          'countPerPage',
+          'showWatermark',
+          'showPatches',
+          'borderStyle',
+          'showTitle',
+          'titleText',
+          'titleFontFamily',
+          'titleSizeScale',
+          'titleBold',
+          'titleItalic',
+          'titleAlign',
+          'titleColor',
+          'titleOffsetX',
+          'titleOffsetY',
+          'bodyText',
+          'bodyFontFamily',
+          'bodySizeScale',
+          'bodyBold',
+          'bodyItalic',
+          'bodyAlign',
+          'bodyColor',
+          'bodyOffsetX',
+          'bodyOffsetY',
+          'showDate',
+          'dateText',
+          'dateSizeScale',
+          'dateOffsetX',
+          'dateOffsetY',
+          'showSignatureBlock',
+          'includeCommanderSignature',
+          'signatureScale',
+          'signatureOffsetX',
+          'signatureOffsetY',
+          'signerName',
+          'signerTitle',
+          'signerSizeScale'
+        ])
+        && cfg.keys().hasOnly([
+          'cardWidthMm',
+          'cardHeightMm',
+          'countPerPage',
+          'showWatermark',
+          'showPatches',
+          'borderStyle',
+          'showTitle',
+          'titleText',
+          'titleFontFamily',
+          'titleSizeScale',
+          'titleBold',
+          'titleItalic',
+          'titleAlign',
+          'titleColor',
+          'titleOffsetX',
+          'titleOffsetY',
+          'bodyText',
+          'bodyFontFamily',
+          'bodySizeScale',
+          'bodyBold',
+          'bodyItalic',
+          'bodyAlign',
+          'bodyColor',
+          'bodyOffsetX',
+          'bodyOffsetY',
+          'showDate',
+          'dateText',
+          'dateSizeScale',
+          'dateOffsetX',
+          'dateOffsetY',
+          'showSignatureBlock',
+          'includeCommanderSignature',
+          'signatureScale',
+          'signatureOffsetX',
+          'signatureOffsetY',
+          'signerName',
+          'signerTitle',
+          'signerSizeScale'
+        ])
+        && cfg.cardWidthMm is number && cfg.cardWidthMm >= 45 && cfg.cardWidthMm <= 290
+        && cfg.cardHeightMm is number && cfg.cardHeightMm >= 35 && cfg.cardHeightMm <= 290
+        && cfg.countPerPage is int && cfg.countPerPage >= 1 && cfg.countPerPage <= 24
+        && cfg.showWatermark is bool
+        && cfg.showPatches is bool
+        && cfg.borderStyle in ['oficial', 'luto', 'sem_borda']
+        && cfg.showTitle is bool
+        && cfg.titleText is string && cfg.titleText.size() <= 220
+        && cfg.titleFontFamily in ['serif', 'sans', 'cursive']
+        && cfg.titleSizeScale is number && cfg.titleSizeScale >= 0.4 && cfg.titleSizeScale <= 2.4
+        && cfg.titleBold is bool
+        && cfg.titleItalic is bool
+        && cfg.titleAlign in ['left', 'center', 'right']
+        && cfg.titleColor is string && cfg.titleColor.size() >= 4 && cfg.titleColor.size() <= 16 && cfg.titleColor.matches('^#[0-9a-fA-F]{3,8}$')
+        && cfg.titleOffsetX is number && cfg.titleOffsetX >= -60 && cfg.titleOffsetX <= 60
+        && cfg.titleOffsetY is number && cfg.titleOffsetY >= -45 && cfg.titleOffsetY <= 60
+        && cfg.bodyText is string && cfg.bodyText.size() <= 3000
+        && cfg.bodyFontFamily in ['serif', 'sans']
+        && cfg.bodySizeScale is number && cfg.bodySizeScale >= 0.4 && cfg.bodySizeScale <= 2.0
+        && cfg.bodyBold is bool
+        && cfg.bodyItalic is bool
+        && cfg.bodyAlign in ['justify', 'center', 'left', 'right']
+        && cfg.bodyColor is string && cfg.bodyColor.size() >= 4 && cfg.bodyColor.size() <= 16 && cfg.bodyColor.matches('^#[0-9a-fA-F]{3,8}$')
+        && cfg.bodyOffsetX is number && cfg.bodyOffsetX >= -50 && cfg.bodyOffsetX <= 50
+        && cfg.bodyOffsetY is number && cfg.bodyOffsetY >= -40 && cfg.bodyOffsetY <= 50
+        && cfg.showDate is bool
+        && cfg.dateText is string && cfg.dateText.size() <= 220
+        && cfg.dateSizeScale is number && cfg.dateSizeScale >= 0.5 && cfg.dateSizeScale <= 1.8
+        && cfg.dateOffsetX is number && cfg.dateOffsetX >= -50 && cfg.dateOffsetX <= 50
+        && cfg.dateOffsetY is number && cfg.dateOffsetY >= -45 && cfg.dateOffsetY <= 45
+        && cfg.showSignatureBlock is bool
+        && cfg.includeCommanderSignature is bool
+        && cfg.signatureScale is number && cfg.signatureScale >= 0.5 && cfg.signatureScale <= 2.0
+        && cfg.signatureOffsetX is number && cfg.signatureOffsetX >= -50 && cfg.signatureOffsetX <= 50
+        && cfg.signatureOffsetY is number && cfg.signatureOffsetY >= -45 && cfg.signatureOffsetY <= 45
+        && cfg.signerName is string && cfg.signerName.size() <= 180
+        && cfg.signerTitle is string && cfg.signerTitle.size() <= 220
+        && cfg.signerSizeScale is number && cfg.signerSizeScale >= 0.5 && cfg.signerSizeScale <= 1.8;
+    }
+
+    function isValidCustomCardTemplate(data, templateId) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'config',
+          'sectionScope',
+          'createdByUid',
+          'createdByName',
+          'updatedByUid',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'config',
+          'sectionScope',
+          'createdByUid',
+          'createdByName',
+          'updatedByUid',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == templateId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 60
+        && isValidCustomCardConfigMap(data.config)
+        && data.sectionScope == 'comsoc'
+        && isValidId(data.createdByUid)
+        && data.createdByName is string
+        && data.createdByName.size() >= 1
+        && data.createdByName.size() <= 80
+        && isValidId(data.updatedByUid)
+        && data.updatedByName is string
+        && data.updatedByName.size() >= 1
+        && data.updatedByName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /admins/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if false;
@@ -1527,6 +1693,38 @@ service cloud.firestore {
         ])
         && canAccessCartoes();
       allow delete: if isSignedIn() && isValidId(commanderId) && canAccessCartoes();
+    }
+
+    match /custom_card_templates/{templateId} {
+      allow get: if isSignedIn() && isValidId(templateId) && canAccessCartoes();
+      allow list: if isSignedIn() && resource.data.sectionScope == 'comsoc';
+      allow create: if isSignedIn()
+        && isValidId(templateId)
+        && isValidCustomCardTemplate(incoming(), templateId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canAccessCartoes();
+      allow update: if isSignedIn()
+        && isValidId(templateId)
+        && isValidCustomCardTemplate(incoming(), templateId)
+        && incoming().id == existing().id
+        && incoming().sectionScope == existing().sectionScope
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByName == existing().createdByName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'config',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && canAccessCartoes();
+      allow delete: if isSignedIn() && isValidId(templateId) && canAccessCartoes();
     }
 
     match /agenda_config/{configId} {

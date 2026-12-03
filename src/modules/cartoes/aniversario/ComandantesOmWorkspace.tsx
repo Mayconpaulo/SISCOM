@@ -43,6 +43,10 @@ import {
 } from '../../../shared/TabletRibbonPrimitives';
 import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
+import {
+  CartaoModelSwitcherSidebar,
+  CartaoModelSwitcherTablet,
+} from '../shared/CartaoModelSwitcher';
 import type { AniversarioAudience } from './aniversarioCard';
 import { MONTHS_PT } from './aniversariantesParser';
 import { CommanderCardPreview } from './CommanderCardPreview';
@@ -122,9 +126,6 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 }
 
 export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
-  onSwitchToBoasVindas,
-  onSwitchToPesames,
-  onSwitchToPromocao,
   onChangeAudience,
   externalDownloadSignal = 0,
 }) => {
@@ -1172,21 +1173,7 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
         tabletTopBar={
           <TabletRibbonRow>
             <TabletRibbonGroup>
-              <TabletRibbonSegment
-                ariaLabel="Modelo de cartão"
-                value="aniversario"
-                onChange={(val) => {
-                  if (val === 'boas_vindas') onSwitchToBoasVindas();
-                  if (val === 'pesames') onSwitchToPesames();
-                  if (val === 'promocao') onSwitchToPromocao();
-                }}
-                options={[
-                  { value: 'boas_vindas', label: 'Boas-Vindas' },
-                  { value: 'aniversario', label: 'Aniversário' },
-                  { value: 'pesames', label: 'Pêsames' },
-                  { value: 'promocao', label: 'Promoção' },
-                ]}
-              />
+              <CartaoModelSwitcherTablet />
             </TabletRibbonGroup>
 
             <TabletRibbonDivider />
@@ -1328,39 +1315,7 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
         sidebar={
           <div className="metal-surface lg:bg-transparent lg:border-0 lg:shadow-none rounded-xl lg:rounded-none p-4 sm:p-5 lg:p-1 space-y-5">
             {/* Card Model Switcher */}
-            <div className="space-y-2">
-              <span className="siscom-field-label">Modelo</span>
-              <div className="siscom-tab-track grid grid-cols-2 gap-1">
-                <button
-                  type="button"
-                  onClick={onSwitchToBoasVindas}
-                  className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
-                >
-                  Boas-Vindas
-                </button>
-                <button
-                  type="button"
-                  aria-current="page"
-                  className="min-h-[38px] rounded-[7px] text-xs font-medium transition-all px-1.5 bg-[#2D5A43] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_8px_-2px_rgba(0,0,0,0.5)] whitespace-nowrap"
-                >
-                  Aniversário
-                </button>
-                <button
-                  type="button"
-                  onClick={onSwitchToPesames}
-                  className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
-                >
-                  Pêsames
-                </button>
-                <button
-                  type="button"
-                  onClick={onSwitchToPromocao}
-                  className="min-h-[38px] rounded-[7px] text-xs font-medium transition-colors px-1.5 text-[#98A89F] hover:text-[#E4EAE6] whitespace-nowrap cursor-pointer"
-                >
-                  Promoção
-                </button>
-              </div>
-            </div>
+            <CartaoModelSwitcherSidebar />
 
             {/* Audience Switcher */}
             <section className="space-y-2 border-t border-white/8 pt-4">
