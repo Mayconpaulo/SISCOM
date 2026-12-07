@@ -12,6 +12,7 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Shield,
   Trash2,
   Type,
   Upload,
@@ -30,6 +31,12 @@ import {
   type StoredTableDocument,
   type TableColumnDef,
 } from './documentoExport';
+import {
+  createDefaultProntoArmamentoDocument,
+  sanitizeProntoArmamentoDocument,
+  type ProntoArmamentoDocument,
+} from './prontoArmamentoExport';
+import { ProntoArmamentoEditor } from './ProntoArmamentoEditor';
 import { AnimatePresence, motion } from 'motion/react';
 import { extractCrachaDocumentData } from './documentoFileParser';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
@@ -114,23 +121,44 @@ function sanitizeStoredDocument(raw: unknown): StoredTableDocument | null {
   };
 }
 
-function loadVaultDocuments(): StoredTableDocument[] {
-  const builtIn = createDefaultRelacaoDocument();
+type VaultDocument = StoredTableDocument | ProntoArmamentoDocument;
+
+function isProntoArmamentoDoc(doc: VaultDocument): doc is ProntoArmamentoDocument {
+  return 'kind' in doc && doc.kind === 'pronto-armamento';
+}
+
+function sanitizeVaultDocument(raw: unknown): VaultDocument | null {
+  if (!raw || typeof raw !== 'object') return null;
+  if ((raw as { kind?: unknown }).kind === 'pronto-armamento') {
+    return sanitizeProntoArmamentoDocument(raw);
+  }
+  return sanitizeStoredDocument(raw);
+}
+
+function loadVaultDocuments(): VaultDocument[] {
+  const builtInPronto = createDefaultProntoArmamentoDocument();
+  const builtInRelacao = createDefaultRelacaoDocument();
+  const defaults: VaultDocument[] = [builtInPronto, builtInRelacao];
   try {
     const raw = getSecureVaultItem(STORAGE_KEY);
-    if (!raw) return [builtIn];
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [builtIn];
+    if (!Array.isArray(parsed)) return defaults;
     const valid = parsed
-      .map(sanitizeStoredDocument)
-      .filter((d): d is StoredTableDocument => d !== null);
-    if (valid.length === 0) return [builtIn];
-    if (!valid.some((d) => d.id === builtIn.id)) {
-      return [builtIn, ...valid];
+      .map(sanitizeVaultDocument)
+      .filter((d): d is VaultDocument => d !== null);
+    if (valid.length === 0) return defaults;
+
+    const result: VaultDocument[] = [...valid];
+    if (!result.some((d) => d.id === builtInRelacao.id)) {
+      result.unshift(builtInRelacao);
     }
-    return valid;
+    if (!result.some((d) => d.id === builtInPronto.id)) {
+      result.unshift(builtInPronto);
+    }
+    return result;
   } catch {
-    return [builtIn];
+    return defaults;
   }
 }
 
@@ -207,7 +235,7 @@ export interface DocumentosVaultProps {
 
 export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownloadSignal }) => {
   const isTabletPortrait = useTabletPortrait();
-  const [documents, setDocuments] = useState<StoredTableDocument[]>(() => loadVaultDocuments());
+  const [documents, setDocuments] = useState<VaultDocument[]>(() => loadVaultDocuments());
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(() => (isTabletPortrait ? 100 : 85));
   const [exporting, setExporting] = useState<'pdf' | 'word' | 'csv' | null>(null);
@@ -233,13 +261,18 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
     [documents, selectedDocId]
   );
 
+  const activeTableDoc = useMemo(
+    () => (activeDoc && !isProntoArmamentoDoc(activeDoc) ? activeDoc : null),
+    [activeDoc]
+  );
+
   const [rowCountDraft, setRowCountDraft] = useState<string>('15');
 
   useEffect(() => {
-    if (activeDoc) {
-      setRowCountDraft(String(activeDoc.rowCount));
+    if (activeTableDoc) {
+      setRowCountDraft(String(activeTableDoc.rowCount));
     }
-  }, [activeDoc?.id, activeDoc?.rowCount]);
+  }, [activeTableDoc?.id, activeTableDoc?.rowCount]);
 
   useEffect(() => {
     try {
@@ -251,7 +284,7 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
 
   useEffect(() => {
     const handlePurged = () => {
-      setDocuments([createDefaultRelacaoDocument()]);
+      setDocuments([createDefaultProntoArmamentoDocument(), createDefaultRelacaoDocument()]);
       setSelectedDocId(null);
       setNotice(null);
     };
@@ -295,21 +328,36 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
     if (!selectedDocId) return;
     setDocuments((prev) =>
       prev.map((d) =>
-        d.id === selectedDocId ? { ...updater(d), updatedAt: new Date().toISOString() } : d
+        d.id === selectedDocId && !isProntoArmamentoDoc(d)
+          ? { ...updater(d), updatedAt: new Date().toISOString() }
+          : d
+      )
+    );
+  };
+
+  const updateActiveProntoDoc = (
+    updater: (doc: ProntoArmamentoDocument) => ProntoArmamentoDocument
+  ) => {
+    if (!selectedDocId) return;
+    setDocuments((prev) =>
+      prev.map((d) =>
+        d.id === selectedDocId && isProntoArmamentoDoc(d)
+          ? { ...updater(d), updatedAt: new Date().toISOString() }
+          : d
       )
     );
   };
 
   const handleDownloadPdf = async () => {
-    if (!activeDoc) return;
+    if (!activeTableDoc) return;
     setExporting('pdf');
     setNotice(null);
     try {
-      const blob = await generateLandscapePdfBlob(activeDoc);
+      const blob = await generateLandscapePdfBlob(activeTableDoc);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const slug = activeDoc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'documento';
+      const slug = activeTableDoc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'documento';
       a.download = `${slug}-a4-horizontal.pdf`;
       a.click();
       URL.revokeObjectURL(url);
@@ -317,7 +365,7 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
       void logActivity({
         module: 'documentos',
         action: 'export_pdf',
-        summary: `Exportou PDF do documento: ${activeDoc.title}`,
+        summary: `Exportou PDF do documento: ${activeTableDoc.title}`,
       });
     } catch {
       setNotice('Erro ao gerar PDF.');
@@ -327,22 +375,22 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
   };
 
   useEffect(() => {
-    if (externalDownloadSignal && externalDownloadSignal > 0 && activeDoc) {
+    if (externalDownloadSignal && externalDownloadSignal > 0 && activeTableDoc) {
       void handleDownloadPdf();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalDownloadSignal]);
 
   const handleDownloadWord = () => {
-    if (!activeDoc) return;
+    if (!activeTableDoc) return;
     setExporting('word');
     setNotice(null);
     try {
-      const blob = generateLandscapeWordBlob(activeDoc);
+      const blob = generateLandscapeWordBlob(activeTableDoc);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const slug = activeDoc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'documento';
+      const slug = activeTableDoc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'documento';
       a.download = `${slug}.doc`;
       a.click();
       URL.revokeObjectURL(url);
@@ -350,7 +398,7 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
       void logActivity({
         module: 'documentos',
         action: 'export_word',
-        summary: `Exportou Word do documento: ${activeDoc.title}`,
+        summary: `Exportou Word do documento: ${activeTableDoc.title}`,
       });
     } catch {
       setNotice('Erro ao gerar .doc.');
@@ -360,14 +408,14 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
   };
 
   const handleDownloadCsv = () => {
-    if (!activeDoc) return;
+    if (!activeTableDoc) return;
     setExporting('csv');
     try {
-      const blob = generateCsvBlob(activeDoc);
+      const blob = generateCsvBlob(activeTableDoc);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const slug = activeDoc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'documento';
+      const slug = activeTableDoc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'documento';
       a.download = `${slug}.csv`;
       a.click();
       URL.revokeObjectURL(url);
@@ -375,7 +423,7 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
       void logActivity({
         module: 'documentos',
         action: 'export_csv',
-        summary: `Exportou CSV do documento: ${activeDoc.title}`,
+        summary: `Exportou CSV do documento: ${activeTableDoc.title}`,
       });
     } finally {
       setExporting(null);
@@ -409,7 +457,26 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
     openDocument(newDoc.id, 'Documento criado.');
   };
 
-  const handleDuplicateDoc = (doc: StoredTableDocument) => {
+  const handleDuplicateDoc = (doc: VaultDocument) => {
+    if (isProntoArmamentoDoc(doc)) {
+      const copy: ProntoArmamentoDocument = {
+        ...doc,
+        id: `doc-pronto-${Date.now()}`,
+        title: `${doc.title} (Cópia)`,
+        isBuiltIn: false,
+        updatedAt: new Date().toISOString(),
+        headerLines: [...doc.headerLines],
+        vistoSlots: doc.vistoSlots.map((slot) => ({ ...slot })),
+        columnHeaders: { ...doc.columnHeaders },
+        items: doc.items.map((item) => ({ ...item })),
+        leftLacres: doc.leftLacres.map((l) => ({ ...l })),
+        rightLacres: doc.rightLacres.map((l) => ({ ...l })),
+      };
+      setDocuments((prev) => [copy, ...prev]);
+      openDocument(copy.id, 'Cópia criada.');
+      return;
+    }
+
     const copy: StoredTableDocument = {
       ...doc,
       id: `doc-${Date.now()}`,
@@ -587,62 +654,85 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
         </AnimatePresence>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {documents.map((doc) => (
-            <div
-              key={doc.id}
-              className="metal-surface rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-[#4A8A68]/50 transition-colors duration-200"
-            >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="w-9 h-9 rounded-lg siscom-liquid-subcard flex items-center justify-center text-[#83B499] shrink-0">
-                    <FileSpreadsheet className="w-4 h-4" />
+          {documents.map((doc) => {
+            const isPronto = isProntoArmamentoDoc(doc);
+            return (
+              <div
+                key={doc.id}
+                className="metal-surface rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-[#4A8A68]/50 transition-colors duration-200"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div
+                      className={`w-9 h-9 rounded-lg siscom-liquid-subcard flex items-center justify-center shrink-0 ${
+                        isPronto ? 'text-[#E5C17B]' : 'text-[#83B499]'
+                      }`}
+                    >
+                      {isPronto ? (
+                        <Shield className="w-4 h-4" />
+                      ) : (
+                        <FileSpreadsheet className="w-4 h-4" />
+                      )}
+                    </div>
+                    <span className="font-mono text-[11px] text-[#83B499]">
+                      {isPronto ? `${doc.items.length} itens · A4 Vertical` : `${doc.rowCount} linhas`}
+                    </span>
                   </div>
-                  <span className="font-mono text-[11px] text-[#83B499]">
-                    {doc.rowCount} linhas
-                  </span>
+
+                  <h3 className="font-display text-sm sm:text-base font-semibold text-[#E8EEEA] leading-snug">
+                    {doc.title}
+                  </h3>
                 </div>
 
-                <h3 className="font-display text-sm sm:text-base font-semibold text-[#E8EEEA] leading-snug">
-                  {doc.title}
-                </h3>
-              </div>
-
-              <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => openDocument(doc.id)}
-                  className="siscom-btn siscom-btn-primary flex-1 min-h-[40px] px-3 text-xs"
-                >
-                  <span>Abrir</span>
-                </button>
-
-                <button
-                  type="button"
-                  title="Duplicar documento"
-                  aria-label={`Duplicar ${doc.title}`}
-                  onClick={() => handleDuplicateDoc(doc)}
-                  className="siscom-btn siscom-btn-secondary min-h-[40px] min-w-[40px] px-0"
-                >
-                  <Copy className="w-4 h-4" />
-                </button>
-
-                {!doc.isBuiltIn && (
+                <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    title="Excluir documento"
-                    aria-label={`Excluir ${doc.title}`}
-                    onClick={() => handleDeleteDoc(doc.id)}
-                    className="siscom-btn siscom-btn-danger min-h-[40px] min-w-[40px] px-0"
+                    onClick={() => openDocument(doc.id)}
+                    className="siscom-btn siscom-btn-primary flex-1 min-h-[40px] px-3 text-xs"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <span>Abrir</span>
                   </button>
-                )}
+
+                  <button
+                    type="button"
+                    title="Duplicar documento"
+                    aria-label={`Duplicar ${doc.title}`}
+                    onClick={() => handleDuplicateDoc(doc)}
+                    className="siscom-btn siscom-btn-secondary min-h-[40px] min-w-[40px] px-0"
+                  >
+                    <Copy className="w-4 h-4" />
+                  </button>
+
+                  {!doc.isBuiltIn && (
+                    <button
+                      type="button"
+                      title="Excluir documento"
+                      aria-label={`Excluir ${doc.title}`}
+                      onClick={() => handleDeleteDoc(doc.id)}
+                      className="siscom-btn siscom-btn-danger min-h-[40px] min-w-[40px] px-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </motion.main>
       </div>
+    );
+  }
+
+  // ==================== PRONTO DO ARMAMENTO EDITOR VIEW ====================
+  if (isProntoArmamentoDoc(activeDoc)) {
+    return (
+      <ProntoArmamentoEditor
+        doc={activeDoc}
+        onUpdate={updateActiveProntoDoc}
+        onBackToFolder={closeDocumentToFolder}
+        externalDownloadSignal={externalDownloadSignal}
+      />
     );
   }
 

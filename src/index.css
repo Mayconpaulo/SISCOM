@@ -871,7 +871,8 @@
     page-break-after: avoid;
   }
 
-  .print-a4-sheet {
+  .print-a4-sheet,
+  .print-a4-portrait {
     width: 210mm !important;
     height: 297mm !important;
     margin: 0 !important;

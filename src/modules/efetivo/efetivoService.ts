@@ -15,15 +15,19 @@ import { OperationType, auth, db, handleFirestoreError } from '../../core/auth/f
 import { logActivity } from '../../core/audit/activityLogger';
 import {
   EFETIVO_DEFAULT_ROSTER,
-  EFETIVO_STATUS_META,
+  EFETIVO_STATUS_COLOR_KEYS,
   EfetivoConfig,
+  EfetivoCustomStatus,
   EfetivoMember,
   EfetivoMemberId,
   EfetivoRecord,
   EfetivoStatus,
+  EfetivoStatusColorKey,
   formatEfetivoMemberLabel,
   formatShortPtBrDate,
   isValidEfetivoMemberId,
+  isValidEfetivoStatusId,
+  resolveEfetivoStatusMeta,
   slugifyEfetivoMemberId,
 } from './efetivoTypes';
 
@@ -53,7 +57,43 @@ export function buildDefaultEfetivoConfig(): EfetivoConfig {
     id: 'settings',
     sectionScope: 'siscom',
     editorUids: [],
+    disabledStatuses: [],
+    customStatuses: [],
   };
+}
+
+function sanitizeCustomStatuses(raw: unknown): EfetivoCustomStatus[] {
+  if (!Array.isArray(raw)) return [];
+  const validColors = new Set<string>(EFETIVO_STATUS_COLOR_KEYS);
+  const out: EfetivoCustomStatus[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<EfetivoCustomStatus>;
+    const value = typeof obj.value === 'string' ? obj.value.trim() : '';
+    const label = typeof obj.label === 'string' ? obj.label.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    if (!isValidEfetivoStatusId(value) || !label || seen.has(value)) continue;
+    const shortLabel =
+      typeof obj.shortLabel === 'string' && obj.shortLabel.trim()
+        ? obj.shortLabel.replace(/\s+/g, ' ').trim().slice(0, 16)
+        : label.slice(0, 16);
+    const color: EfetivoStatusColorKey =
+      typeof obj.color === 'string' && validColors.has(obj.color)
+        ? (obj.color as EfetivoStatusColorKey)
+        : 'slate';
+    out.push({
+      value,
+      label,
+      shortLabel,
+      color,
+      needsDetail: Boolean(obj.needsDetail),
+      needsPeriod: Boolean(obj.needsPeriod),
+      resetsFolga: Boolean(obj.resetsFolga),
+    });
+    seen.add(value);
+    if (out.length >= 20) break;
+  }
+  return out;
 }
 
 export function subscribeEfetivoConfig(
@@ -76,10 +116,21 @@ export function subscribeEfetivoConfig(
             .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
             .slice(0, 40)
         : [];
+      const disabledStatuses = Array.isArray(raw.disabledStatuses)
+        ? Array.from(
+            new Set(
+              raw.disabledStatuses
+                .filter((s): s is string => typeof s === 'string' && isValidEfetivoStatusId(s))
+            )
+          ).slice(0, 20)
+        : [];
+      const customStatuses = sanitizeCustomStatuses(raw.customStatuses);
       onData({
         id: 'settings',
         sectionScope: 'siscom',
         editorUids,
+        disabledStatuses,
+        customStatuses,
         sheetSpreadsheetId:
           typeof raw.sheetSpreadsheetId === 'string' ? raw.sheetSpreadsheetId : '',
         sheetSpreadsheetTitle:
@@ -152,6 +203,59 @@ export async function saveEfetivoEditorUids(params: {
       summary:
         params.auditSummary ||
         `Atualizou lista de gestores autorizados no Pronto da Seção (${cleanUids.length})`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function saveEfetivoStatusTagsConfig(params: {
+  disabledStatuses: string[];
+  customStatuses: EfetivoCustomStatus[];
+  actorUid: string;
+  actorName: string;
+  auditSummary?: string;
+}): Promise<void> {
+  const path = `${CONFIG_COLLECTION}/${CONFIG_DOC_ID}`;
+  const ref = doc(db, CONFIG_COLLECTION, CONFIG_DOC_ID);
+  const cleanDisabled = Array.from(
+    new Set(
+      params.disabledStatuses
+        .map((s) => s.trim())
+        .filter((s) => isValidEfetivoStatusId(s))
+    )
+  ).slice(0, 20);
+  const cleanCustom = sanitizeCustomStatuses(params.customStatuses);
+  const cleanActorName = clampName(params.actorName, 'Administrador');
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        disabledStatuses: cleanDisabled,
+        customStatuses: cleanCustom,
+        updatedByUid: params.actorUid,
+        updatedByName: cleanActorName,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: CONFIG_DOC_ID,
+        sectionScope: 'siscom',
+        editorUids: [],
+        disabledStatuses: cleanDisabled,
+        customStatuses: cleanCustom,
+        updatedByUid: params.actorUid,
+        updatedByName: cleanActorName,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    void logActivity({
+      module: 'efetivo',
+      action: 'update_status_tags',
+      summary:
+        params.auditSummary || 'Atualizou as etiquetas do Pronto da Seção',
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -643,10 +747,11 @@ export function buildEfetivoRecordId(params: {
   status: EfetivoStatus;
   startDate: string;
   endDate: string;
+  needsPeriod?: boolean;
 }): string {
   const s = params.startDate.replace(/-/g, '');
   const e = params.endDate.replace(/-/g, '');
-  if (params.status === 'baixado' || params.status === 'ferias') {
+  if (params.needsPeriod || params.status === 'baixado' || params.status === 'ferias') {
     return `per_${params.memberId}_${params.status}_${s}_${e}`;
   }
   return `day_${params.memberId}_${s}`;
@@ -662,19 +767,26 @@ export async function saveEfetivoStatusRecord(params: {
   actorUid: string;
   actorName: string;
   existingRecordId?: string;
+  customStatuses?: readonly EfetivoCustomStatus[];
 }): Promise<string> {
   const currentUid = auth.currentUser?.uid;
   if (!currentUid || currentUid !== params.actorUid) {
     throw new Error('Sessão inválida. Faça login novamente.');
   }
 
-  const meta = EFETIVO_STATUS_META[params.status];
+  if (!isValidEfetivoStatusId(params.status)) {
+    throw new Error('Etiqueta de situação inválida.');
+  }
+
+  const meta = resolveEfetivoStatusMeta(params.status, params.customStatuses);
   const cleanDetail = params.detail.replace(/\s+/g, ' ').trim().slice(0, 160);
   if (meta.needsDetail && cleanDetail.length === 0) {
     throw new Error(
       params.status === 'servico'
         ? 'Informe qual serviço você está tirando.'
-        : 'Informe qual missão você está cumprindo.'
+        : params.status === 'missao'
+        ? 'Informe qual missão você está cumprindo.'
+        : `Informe o detalhe para ${meta.label}.`
     );
   }
 
@@ -699,6 +811,7 @@ export async function saveEfetivoStatusRecord(params: {
       status: params.status,
       startDate,
       endDate,
+      needsPeriod: meta.needsPeriod,
     });
 
   const path = `${RECORDS_COLLECTION}/${recordId}`;
@@ -755,7 +868,8 @@ export async function saveEfetivoStatusRecord(params: {
 
 export async function deleteEfetivoRecord(
   record: EfetivoRecord,
-  memberLabel: string
+  memberLabel: string,
+  customStatuses?: readonly EfetivoCustomStatus[]
 ): Promise<void> {
   if (record.isAutoDerived || record.id.startsWith('auto_')) {
     return;
@@ -763,10 +877,11 @@ export async function deleteEfetivoRecord(
   const path = `${RECORDS_COLLECTION}/${record.id}`;
   try {
     await deleteDoc(doc(db, RECORDS_COLLECTION, record.id));
+    const meta = resolveEfetivoStatusMeta(record.status, customStatuses);
     void logActivity({
       module: 'efetivo',
       action: 'delete_status',
-      summary: `Removeu registro de ${memberLabel} (${EFETIVO_STATUS_META[record.status].label})`,
+      summary: `Removeu registro de ${memberLabel} (${meta.label})`,
       detail:
         record.startDate === record.endDate
           ? formatShortPtBrDate(record.startDate)

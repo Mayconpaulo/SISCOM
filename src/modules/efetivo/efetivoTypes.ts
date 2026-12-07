@@ -2,16 +2,153 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type EfetivoMemberId = string;
 
-export type EfetivoStatus =
+export type EfetivoBuiltInStatus =
   | 'pronto'
-  | 'expediente'
-  | 'adm'
   | 'servico'
   | 'saindo_servico'
   | 'dispensado'
   | 'missao'
   | 'baixado'
   | 'ferias';
+
+export type EfetivoLegacyStatus = 'expediente' | 'adm';
+
+export type EfetivoStatus = EfetivoBuiltInStatus | EfetivoLegacyStatus | (string & {});
+
+export type EfetivoStatusColorKey =
+  | 'emerald'
+  | 'gold'
+  | 'orange'
+  | 'sky'
+  | 'violet'
+  | 'rose'
+  | 'cyan'
+  | 'indigo'
+  | 'blue'
+  | 'teal'
+  | 'amber'
+  | 'slate';
+
+export interface EfetivoCustomStatus {
+  value: string;
+  label: string;
+  shortLabel: string;
+  color: EfetivoStatusColorKey;
+  needsDetail: boolean;
+  needsPeriod: boolean;
+  resetsFolga: boolean;
+}
+
+export const EFETIVO_STATUS_COLOR_PRESETS: Record<
+  EfetivoStatusColorKey,
+  {
+    name: string;
+    dotClass: string;
+    badgeClass: string;
+    cellClass: string;
+    buttonActiveClass: string;
+  }
+> = {
+  emerald: {
+    name: 'Verde',
+    dotClass: 'bg-emerald-400',
+    badgeClass: 'bg-emerald-500/18 text-emerald-200 border-emerald-400/35',
+    cellClass: 'bg-emerald-500/14 border-emerald-400/30 text-emerald-100',
+    buttonActiveClass: 'bg-emerald-500/22 border-emerald-400/65 text-emerald-100',
+  },
+  gold: {
+    name: 'Ouro',
+    dotClass: 'bg-[#E5C17B]',
+    badgeClass: 'bg-[#C9A961]/20 text-[#F4E6C4] border-[#D8B46E]/45',
+    cellClass: 'bg-[#C9A961]/16 border-[#D8B46E]/35 text-[#F4E6C4]',
+    buttonActiveClass: 'bg-[#C9A961]/26 border-[#E5C17B]/75 text-[#FFF5DC]',
+  },
+  orange: {
+    name: 'Laranja',
+    dotClass: 'bg-orange-400',
+    badgeClass: 'bg-orange-500/20 text-orange-200 border-orange-400/42',
+    cellClass: 'bg-orange-500/16 border-orange-400/35 text-orange-100',
+    buttonActiveClass: 'bg-orange-500/26 border-orange-400/75 text-orange-50',
+  },
+  sky: {
+    name: 'Azul claro',
+    dotClass: 'bg-sky-400',
+    badgeClass: 'bg-sky-500/18 text-sky-200 border-sky-400/35',
+    cellClass: 'bg-sky-500/14 border-sky-400/30 text-sky-100',
+    buttonActiveClass: 'bg-sky-500/24 border-sky-400/70 text-sky-100',
+  },
+  violet: {
+    name: 'Violeta',
+    dotClass: 'bg-violet-400',
+    badgeClass: 'bg-violet-500/20 text-violet-200 border-violet-400/40',
+    cellClass: 'bg-violet-500/15 border-violet-400/30 text-violet-100',
+    buttonActiveClass: 'bg-violet-500/25 border-violet-400/70 text-violet-100',
+  },
+  rose: {
+    name: 'Vermelho',
+    dotClass: 'bg-rose-400',
+    badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
+    cellClass: 'bg-rose-500/15 border-rose-400/35 text-rose-100',
+    buttonActiveClass: 'bg-rose-500/25 border-rose-400/70 text-rose-100',
+  },
+  cyan: {
+    name: 'Ciano',
+    dotClass: 'bg-cyan-400',
+    badgeClass: 'bg-cyan-500/18 text-cyan-200 border-cyan-400/38',
+    cellClass: 'bg-cyan-500/14 border-cyan-400/30 text-cyan-100',
+    buttonActiveClass: 'bg-cyan-500/24 border-cyan-400/70 text-cyan-100',
+  },
+  indigo: {
+    name: 'Índigo',
+    dotClass: 'bg-indigo-400',
+    badgeClass: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/42',
+    cellClass: 'bg-indigo-500/18 border-indigo-400/38 text-indigo-100',
+    buttonActiveClass: 'bg-indigo-500/28 border-indigo-400/75 text-indigo-50',
+  },
+  blue: {
+    name: 'Azul',
+    dotClass: 'bg-blue-400',
+    badgeClass: 'bg-blue-500/20 text-blue-200 border-blue-400/42',
+    cellClass: 'bg-blue-500/18 border-blue-400/38 text-blue-100',
+    buttonActiveClass: 'bg-blue-500/28 border-blue-400/75 text-blue-50',
+  },
+  teal: {
+    name: 'Turquesa',
+    dotClass: 'bg-teal-400',
+    badgeClass: 'bg-teal-500/20 text-teal-200 border-teal-400/40',
+    cellClass: 'bg-teal-500/16 border-teal-400/35 text-teal-100',
+    buttonActiveClass: 'bg-teal-500/26 border-teal-400/70 text-teal-50',
+  },
+  amber: {
+    name: 'Âmbar',
+    dotClass: 'bg-amber-400',
+    badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
+    cellClass: 'bg-amber-500/16 border-amber-400/35 text-amber-100',
+    buttonActiveClass: 'bg-amber-500/26 border-amber-400/75 text-amber-50',
+  },
+  slate: {
+    name: 'Cinza',
+    dotClass: 'bg-slate-400',
+    badgeClass: 'bg-slate-500/20 text-slate-200 border-slate-400/40',
+    cellClass: 'bg-slate-500/15 border-slate-400/30 text-slate-100',
+    buttonActiveClass: 'bg-slate-500/25 border-slate-400/70 text-slate-100',
+  },
+};
+
+export const EFETIVO_STATUS_COLOR_KEYS: readonly EfetivoStatusColorKey[] = [
+  'emerald',
+  'gold',
+  'orange',
+  'sky',
+  'violet',
+  'rose',
+  'cyan',
+  'indigo',
+  'blue',
+  'teal',
+  'amber',
+  'slate',
+] as const;
 
 export const EFETIVO_DAILY_NOTIFY_HOUR = 6;
 export const EFETIVO_DAILY_NOTIFY_MINUTE = 30;
@@ -137,8 +274,12 @@ export interface EfetivoMember {
 export interface EfetivoConfig {
   id: 'settings';
   sectionScope: 'siscom';
-  /** UIDs of non-admin SISCOM users authorized to edit everyone's Pronto da Seção. */
+  /** UIDs of non-admin SISCOM users authorized to manage the Efetivo roster and sheet sync. */
   editorUids: string[];
+  /** Built-in status keys hidden by an administrator. */
+  disabledStatuses?: string[];
+  /** Custom status tags created by an administrator. */
+  customStatuses?: EfetivoCustomStatus[];
   /** Connected Google Sheets spreadsheet metadata (NEVER stores OAuth tokens). */
   sheetSpreadsheetId?: string;
   sheetSpreadsheetTitle?: string;
@@ -176,20 +317,21 @@ export interface EfetivoStatusMeta {
   value: EfetivoStatus;
   label: string;
   shortLabel: string;
+  color: EfetivoStatusColorKey;
   needsDetail: boolean;
   detailLabel: string;
   detailPlaceholder: string;
   needsPeriod: boolean;
+  resetsFolga: boolean;
+  isCustom?: boolean;
   dotClass: string;
   badgeClass: string;
   cellClass: string;
   buttonActiveClass: string;
 }
 
-export const EFETIVO_STATUS_ORDER: readonly EfetivoStatus[] = [
+export const EFETIVO_STATUS_ORDER: readonly EfetivoBuiltInStatus[] = [
   'pronto',
-  'expediente',
-  'adm',
   'servico',
   'saindo_servico',
   'dispensado',
@@ -198,130 +340,234 @@ export const EFETIVO_STATUS_ORDER: readonly EfetivoStatus[] = [
   'ferias',
 ] as const;
 
-export const EFETIVO_STATUS_META: Record<EfetivoStatus, EfetivoStatusMeta> = {
+export const EFETIVO_STATUS_META: Record<EfetivoBuiltInStatus, EfetivoStatusMeta> = {
   pronto: {
     value: 'pronto',
     label: 'Pronto',
     shortLabel: 'Pronto',
+    color: 'emerald',
     needsDetail: false,
     detailLabel: 'Observação (opcional)',
     detailPlaceholder: 'Opcional',
     needsPeriod: false,
-    dotClass: 'bg-emerald-400',
-    badgeClass: 'bg-emerald-500/18 text-emerald-200 border-emerald-400/35',
-    cellClass: 'bg-emerald-500/14 border-emerald-400/30 text-emerald-100',
-    buttonActiveClass: 'bg-emerald-500/22 border-emerald-400/65 text-emerald-100',
-  },
-  expediente: {
-    value: 'expediente',
-    label: 'Expediente (EXPD.)',
-    shortLabel: 'EXPD.',
-    needsDetail: false,
-    detailLabel: 'Observação (opcional)',
-    detailPlaceholder: 'Ex.: Meio expediente, expediente completo...',
-    needsPeriod: false,
-    dotClass: 'bg-indigo-400',
-    badgeClass: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/42',
-    cellClass: 'bg-indigo-500/18 border-indigo-400/38 text-indigo-100',
-    buttonActiveClass: 'bg-indigo-500/28 border-indigo-400/75 text-indigo-50',
-  },
-  adm: {
-    value: 'adm',
-    label: 'ADM',
-    shortLabel: 'ADM',
-    needsDetail: false,
-    detailLabel: 'Observação (opcional)',
-    detailPlaceholder: 'Ex.: Serviço administrativo...',
-    needsPeriod: false,
-    dotClass: 'bg-blue-400',
-    badgeClass: 'bg-blue-500/20 text-blue-200 border-blue-400/42',
-    cellClass: 'bg-blue-500/18 border-blue-400/38 text-blue-100',
-    buttonActiveClass: 'bg-blue-500/28 border-blue-400/75 text-blue-50',
+    resetsFolga: false,
+    ...EFETIVO_STATUS_COLOR_PRESETS.emerald,
   },
   servico: {
     value: 'servico',
     label: 'Serviço',
     shortLabel: 'Serviço',
+    color: 'gold',
     needsDetail: true,
     detailLabel: 'Qual serviço?',
     detailPlaceholder: 'Ex.: Guarda ao Quartel, Oficial de Dia, Cmt Gd...',
     needsPeriod: false,
-    dotClass: 'bg-[#E5C17B]',
-    badgeClass: 'bg-[#C9A961]/20 text-[#F4E6C4] border-[#D8B46E]/45',
-    cellClass: 'bg-[#C9A961]/16 border-[#D8B46E]/35 text-[#F4E6C4]',
-    buttonActiveClass: 'bg-[#C9A961]/26 border-[#E5C17B]/75 text-[#FFF5DC]',
+    resetsFolga: true,
+    ...EFETIVO_STATUS_COLOR_PRESETS.gold,
   },
   saindo_servico: {
     value: 'saindo_servico',
     label: 'Saindo de Serviço',
     shortLabel: 'Saindo de Sv',
+    color: 'orange',
     needsDetail: false,
     detailLabel: 'Serviço anterior (opcional)',
     detailPlaceholder: 'Ex.: Guarda ao Quartel, Oficial de Dia...',
     needsPeriod: false,
-    dotClass: 'bg-orange-400',
-    badgeClass: 'bg-orange-500/20 text-orange-200 border-orange-400/42',
-    cellClass: 'bg-orange-500/16 border-orange-400/35 text-orange-100',
-    buttonActiveClass: 'bg-orange-500/26 border-orange-400/75 text-orange-50',
+    resetsFolga: false,
+    ...EFETIVO_STATUS_COLOR_PRESETS.orange,
   },
   dispensado: {
     value: 'dispensado',
     label: 'Dispensado',
     shortLabel: 'Dispensado',
+    color: 'sky',
     needsDetail: false,
     detailLabel: 'Motivo (opcional)',
     detailPlaceholder: 'Ex.: Dispensa recompensa, pós-serviço...',
     needsPeriod: false,
-    dotClass: 'bg-sky-400',
-    badgeClass: 'bg-sky-500/18 text-sky-200 border-sky-400/35',
-    cellClass: 'bg-sky-500/14 border-sky-400/30 text-sky-100',
-    buttonActiveClass: 'bg-sky-500/24 border-sky-400/70 text-sky-100',
+    resetsFolga: false,
+    ...EFETIVO_STATUS_COLOR_PRESETS.sky,
   },
   missao: {
     value: 'missao',
     label: 'Missão',
     shortLabel: 'Missão',
+    color: 'violet',
     needsDetail: true,
     detailLabel: 'Qual missão?',
     detailPlaceholder: 'Ex.: Cobertura fotográfica, Apoio 9ª Bda, Solenidade...',
     needsPeriod: false,
-    dotClass: 'bg-violet-400',
-    badgeClass: 'bg-violet-500/20 text-violet-200 border-violet-400/40',
-    cellClass: 'bg-violet-500/15 border-violet-400/30 text-violet-100',
-    buttonActiveClass: 'bg-violet-500/25 border-violet-400/70 text-violet-100',
+    resetsFolga: false,
+    ...EFETIVO_STATUS_COLOR_PRESETS.violet,
   },
   baixado: {
     value: 'baixado',
     label: 'Baixado',
     shortLabel: 'Baixado',
+    color: 'rose',
     needsDetail: false,
     detailLabel: 'Observação (opcional)',
     detailPlaceholder: 'Ex.: Atestado médico, HCE...',
     needsPeriod: true,
-    dotClass: 'bg-rose-400',
-    badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
-    cellClass: 'bg-rose-500/15 border-rose-400/35 text-rose-100',
-    buttonActiveClass: 'bg-rose-500/25 border-rose-400/70 text-rose-100',
+    resetsFolga: false,
+    ...EFETIVO_STATUS_COLOR_PRESETS.rose,
   },
   ferias: {
     value: 'ferias',
     label: 'Férias',
     shortLabel: 'Férias',
+    color: 'cyan',
     needsDetail: false,
     detailLabel: 'Observação (opcional)',
     detailPlaceholder: 'Ex.: 1º período de férias regulamentares...',
     needsPeriod: true,
-    dotClass: 'bg-cyan-400',
-    badgeClass: 'bg-cyan-500/18 text-cyan-200 border-cyan-400/38',
-    cellClass: 'bg-cyan-500/14 border-cyan-400/30 text-cyan-100',
-    buttonActiveClass: 'bg-cyan-500/24 border-cyan-400/70 text-cyan-100',
+    resetsFolga: false,
+    ...EFETIVO_STATUS_COLOR_PRESETS.cyan,
+  },
+};
+
+/** Legacy metadata preserved only for displaying existing historical records or spreadsheet imports safely. */
+export const EFETIVO_LEGACY_STATUS_META: Record<EfetivoLegacyStatus, EfetivoStatusMeta> = {
+  expediente: {
+    value: 'expediente',
+    label: 'Expediente (EXPD.)',
+    shortLabel: 'EXPD.',
+    color: 'indigo',
+    needsDetail: false,
+    detailLabel: 'Observação (opcional)',
+    detailPlaceholder: 'Ex.: Meio expediente, expediente completo...',
+    needsPeriod: false,
+    resetsFolga: true,
+    ...EFETIVO_STATUS_COLOR_PRESETS.indigo,
+  },
+  adm: {
+    value: 'adm',
+    label: 'ADM',
+    shortLabel: 'ADM',
+    color: 'blue',
+    needsDetail: false,
+    detailLabel: 'Observação (opcional)',
+    detailPlaceholder: 'Ex.: Serviço administrativo...',
+    needsPeriod: false,
+    resetsFolga: true,
+    ...EFETIVO_STATUS_COLOR_PRESETS.blue,
   },
 };
 
 const VALID_MEMBER_ID_RE = /^[a-z0-9_-]{2,48}$/;
+const VALID_STATUS_ID_RE = /^[a-z0-9_]{2,32}$/;
 
 export function isValidEfetivoMemberId(value: string): boolean {
   return typeof value === 'string' && VALID_MEMBER_ID_RE.test(value);
+}
+
+export function isValidEfetivoStatusId(value: string): boolean {
+  return typeof value === 'string' && VALID_STATUS_ID_RE.test(value);
+}
+
+export function slugifyEfetivoStatusId(rawLabel: string): string {
+  const slug = rawLabel
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .replace(/_+/g, '_')
+    .slice(0, 28);
+  if (slug.length >= 2) return slug;
+  return `tag_${Date.now().toString(36).slice(-5)}`;
+}
+
+export function customStatusToMeta(custom: EfetivoCustomStatus): EfetivoStatusMeta {
+  const preset = EFETIVO_STATUS_COLOR_PRESETS[custom.color] || EFETIVO_STATUS_COLOR_PRESETS.slate;
+  const cleanLabel = custom.label.trim() || custom.value;
+  const cleanShort = (custom.shortLabel || '').trim() || cleanLabel.slice(0, 14);
+  return {
+    value: custom.value,
+    label: cleanLabel,
+    shortLabel: cleanShort,
+    color: custom.color in EFETIVO_STATUS_COLOR_PRESETS ? custom.color : 'slate',
+    needsDetail: Boolean(custom.needsDetail),
+    detailLabel: custom.needsDetail ? `Detalhe (${cleanLabel})` : 'Observação (opcional)',
+    detailPlaceholder: custom.needsDetail
+      ? `Informe o detalhe para ${cleanLabel}...`
+      : 'Observação opcional...',
+    needsPeriod: Boolean(custom.needsPeriod),
+    resetsFolga: Boolean(custom.resetsFolga),
+    isCustom: true,
+    ...preset,
+  };
+}
+
+export function buildActiveEfetivoStatuses(
+  config?: Pick<EfetivoConfig, 'disabledStatuses' | 'customStatuses'> | null
+): EfetivoStatusMeta[] {
+  const disabledSet = new Set(config?.disabledStatuses || []);
+  const out: EfetivoStatusMeta[] = [];
+  const seen = new Set<string>();
+
+  for (const key of EFETIVO_STATUS_ORDER) {
+    if (!disabledSet.has(key)) {
+      out.push(EFETIVO_STATUS_META[key]);
+      seen.add(key);
+    }
+  }
+
+  for (const custom of config?.customStatuses || []) {
+    if (!isValidEfetivoStatusId(custom.value) || seen.has(custom.value)) continue;
+    out.push(customStatusToMeta(custom));
+    seen.add(custom.value);
+  }
+
+  return out;
+}
+
+export function buildHiddenBuiltInEfetivoStatuses(
+  config?: Pick<EfetivoConfig, 'disabledStatuses'> | null
+): EfetivoStatusMeta[] {
+  const disabledSet = new Set(config?.disabledStatuses || []);
+  return EFETIVO_STATUS_ORDER.filter((key) => disabledSet.has(key)).map(
+    (key) => EFETIVO_STATUS_META[key]
+  );
+}
+
+export function resolveEfetivoStatusMeta(
+  status: string,
+  customStatuses?: readonly EfetivoCustomStatus[]
+): EfetivoStatusMeta {
+  if (customStatuses && customStatuses.length > 0) {
+    const customMatch = customStatuses.find((c) => c.value === status);
+    if (customMatch) return customStatusToMeta(customMatch);
+  }
+
+  if (status in EFETIVO_STATUS_META) {
+    return EFETIVO_STATUS_META[status as EfetivoBuiltInStatus];
+  }
+
+  if (status in EFETIVO_LEGACY_STATUS_META) {
+    return EFETIVO_LEGACY_STATUS_META[status as EfetivoLegacyStatus];
+  }
+
+  const fallbackLabel =
+    status
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (ch) => ch.toUpperCase())
+      .slice(0, 32) || 'Situação';
+
+  return {
+    value: status,
+    label: fallbackLabel,
+    shortLabel: fallbackLabel.slice(0, 14),
+    color: 'slate',
+    needsDetail: false,
+    detailLabel: 'Observação (opcional)',
+    detailPlaceholder: 'Opcional',
+    needsPeriod: false,
+    resetsFolga: false,
+    isCustom: true,
+    ...EFETIVO_STATUS_COLOR_PRESETS.slate,
+  };
 }
 
 export function slugifyEfetivoMemberId(rawName: string): string {
@@ -774,33 +1020,36 @@ export function formatRecordPeriodLabel(record: EfetivoRecord): string {
 
 /**
  * Statuses that reset the military folga (duty rest) counter back to 0 on that day,
- * matching the "ESCALA MEIO EXPEDIENTE" spreadsheet rules (EXPD., ADM, Serviço).
+ * matching the "ESCALA MEIO EXPEDIENTE" spreadsheet rules and any custom tags with `resetsFolga: true`.
  */
-export function doesStatusResetFolga(status: EfetivoStatus): boolean {
+export function doesStatusResetFolga(
+  status: EfetivoStatus,
+  customStatuses?: readonly EfetivoCustomStatus[]
+): boolean {
+  if (customStatuses && customStatuses.length > 0) {
+    const customMatch = customStatuses.find((c) => c.value === status);
+    if (customMatch) return Boolean(customMatch.resetsFolga);
+  }
   return status === 'expediente' || status === 'adm' || status === 'servico';
 }
 
 export interface EfetivoFolgaDayCell {
-  /** Current folga count on this date (0 on EXPD./ADM/Serviço; increments on non-holiday weekdays). */
+  /** Current folga count on this date (0 on duty/reset tags; increments on non-holiday weekdays). */
   folgaCount: number;
   /** True when this date is a weekend or Brazilian holiday with no duty override (rendered as "X" in spreadsheet). */
   isOffDayX: boolean;
-  /** Exact token written to the Google Sheet cell for this day (e.g., "EXPD.", "ADM", "BAIXADO", "FÉRIAS", "X", or "1".."17"). */
+  /** Exact token written to the Google Sheet cell for this day. */
   sheetCode: string;
 }
 
 /**
  * Computes the spreadsheet-compatible "Contagem de Folga de Serviço" for a member across a set of dates.
- * Rules match ESCALA MEIO EXPEDIENTE:
- * - EXPD., ADM, and Serviço reset folga to 0 (next working day becomes 1).
- * - Weekends and Brazilian holidays are marked "X" and do NOT increment folga.
- * - Baixado and Férias pause folga without incrementing.
- * - Normal working days (Pronto, Dispensado, Missão, Saindo de Serviço, or blank weekday) increment folga by +1.
  */
 export function computeMemberFolgaMap(
   member: Pick<EfetivoMember, 'id' | 'folgaOffset' | 'folgaOffsetDate'>,
   targetDateKeys: string[],
-  records: EfetivoRecord[]
+  records: EfetivoRecord[],
+  customStatuses?: readonly EfetivoCustomStatus[]
 ): Record<string, EfetivoFolgaDayCell> {
   if (targetDateKeys.length === 0) return {};
 
@@ -814,7 +1063,7 @@ export function computeMemberFolgaMap(
       (r) =>
         !r.isAutoDerived &&
         r.memberId === member.id &&
-        doesStatusResetFolga(r.status) &&
+        doesStatusResetFolga(r.status, customStatuses) &&
         r.startDate <= lastTarget
     )
     .map((r) => r.startDate)
@@ -872,11 +1121,12 @@ export function computeMemberFolgaMap(
     let sheetCode = '';
     let isOffDayX = false;
 
-    if (rec && doesStatusResetFolga(rec.status)) {
+    if (rec && doesStatusResetFolga(rec.status, customStatuses)) {
       counter = 0;
       if (rec.status === 'expediente') sheetCode = 'EXPD.';
       else if (rec.status === 'adm') sheetCode = 'ADM';
-      else sheetCode = 'SV';
+      else if (rec.status === 'servico') sheetCode = 'SV';
+      else sheetCode = resolveEfetivoStatusMeta(rec.status, customStatuses).shortLabel.toUpperCase();
     } else if (rec && rec.status === 'baixado') {
       sheetCode = 'BAIXADO';
     } else if (rec && rec.status === 'ferias') {
@@ -886,12 +1136,16 @@ export function computeMemberFolgaMap(
       if (rec && rec.status === 'saindo_servico') sheetCode = 'SSV';
       else if (rec && rec.status === 'missao') sheetCode = 'MISSÃO';
       else if (rec && rec.status === 'dispensado') sheetCode = 'DISP.';
+      else if (rec && rec.status !== 'pronto')
+        sheetCode = resolveEfetivoStatusMeta(rec.status, customStatuses).shortLabel.toUpperCase();
       else sheetCode = 'X';
     } else {
       counter += 1;
       if (rec && rec.status === 'saindo_servico') sheetCode = 'SSV';
       else if (rec && rec.status === 'missao') sheetCode = 'MISSÃO';
       else if (rec && rec.status === 'dispensado') sheetCode = 'DISP.';
+      else if (rec && rec.status !== 'pronto')
+        sheetCode = resolveEfetivoStatusMeta(rec.status, customStatuses).shortLabel.toUpperCase();
       else sheetCode = String(counter);
     }
 

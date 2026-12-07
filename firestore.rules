@@ -1371,17 +1371,65 @@ service cloud.firestore {
         || (
           isActiveSiscomUser()
           && isValidEfetivoMemberId(memberId)
-          && exists(/databases/$(database)/documents/efetivo_members/$(memberId))
-          && get(/databases/$(database)/documents/efetivo_members/$(memberId)).data.linkedUid == request.auth.uid
           && (
-            !('active' in get(/databases/$(database)/documents/efetivo_members/$(memberId)).data)
+            !exists(/databases/$(database)/documents/efetivo_members/$(memberId))
+            || !('active' in get(/databases/$(database)/documents/efetivo_members/$(memberId)).data)
             || get(/databases/$(database)/documents/efetivo_members/$(memberId)).data.active == true
           )
-          && (
-            !('canSelfEdit' in get(/databases/$(database)/documents/efetivo_members/$(memberId)).data)
-            || get(/databases/$(database)/documents/efetivo_members/$(memberId)).data.canSelfEdit == true
-          )
         );
+    }
+
+    function isValidEfetivoStatusId(value) {
+      return value is string
+        && value.size() >= 2
+        && value.size() <= 32
+        && value.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidEfetivoCustomStatus(item) {
+      return item is map
+        && item.keys().hasAll([
+          'value',
+          'label',
+          'shortLabel',
+          'color',
+          'needsDetail',
+          'needsPeriod',
+          'resetsFolga'
+        ])
+        && item.keys().hasOnly([
+          'value',
+          'label',
+          'shortLabel',
+          'color',
+          'needsDetail',
+          'needsPeriod',
+          'resetsFolga'
+        ])
+        && isValidEfetivoStatusId(item.value)
+        && item.label is string
+        && item.label.size() >= 1
+        && item.label.size() <= 40
+        && item.shortLabel is string
+        && item.shortLabel.size() >= 1
+        && item.shortLabel.size() <= 16
+        && item.color in [
+          'emerald',
+          'gold',
+          'orange',
+          'sky',
+          'violet',
+          'rose',
+          'cyan',
+          'indigo',
+          'blue',
+          'teal',
+          'amber',
+          'slate'
+        ]
+        && item.needsDetail is bool
+        && item.needsPeriod is bool
+        && item.resetsFolga is bool;
     }
 
     function isValidEfetivoConfig(data, configId) {
@@ -1397,6 +1445,8 @@ service cloud.firestore {
           'id',
           'sectionScope',
           'editorUids',
+          'disabledStatuses',
+          'customStatuses',
           'sheetSpreadsheetId',
           'sheetSpreadsheetTitle',
           'sheetTabName',
@@ -1418,6 +1468,34 @@ service cloud.firestore {
           || (
             isValidId(data.editorUids[0])
             && isValidId(data.editorUids[data.editorUids.size() - 1])
+          )
+        )
+        && (
+          !('disabledStatuses' in data)
+          || (
+            data.disabledStatuses is list
+            && data.disabledStatuses.size() <= 20
+            && (
+              data.disabledStatuses.size() == 0
+              || (
+                isValidEfetivoStatusId(data.disabledStatuses[0])
+                && isValidEfetivoStatusId(data.disabledStatuses[data.disabledStatuses.size() - 1])
+              )
+            )
+          )
+        )
+        && (
+          !('customStatuses' in data)
+          || (
+            data.customStatuses is list
+            && data.customStatuses.size() <= 20
+            && (
+              data.customStatuses.size() == 0
+              || (
+                isValidEfetivoCustomStatus(data.customStatuses[0])
+                && isValidEfetivoCustomStatus(data.customStatuses[data.customStatuses.size() - 1])
+              )
+            )
           )
         )
         && (!('sheetSpreadsheetId' in data) || (data.sheetSpreadsheetId is string && data.sheetSpreadsheetId.size() <= 160))
@@ -1535,7 +1613,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.id == recordId
         && isValidEfetivoMemberId(data.memberId)
-        && data.status in ['pronto', 'expediente', 'adm', 'servico', 'saindo_servico', 'dispensado', 'missao', 'baixado', 'ferias']
+        && isValidEfetivoStatusId(data.status)
         && data.detail is string
         && data.detail.size() <= 160
         && ((!(data.status in ['servico', 'missao'])) || data.detail.size() >= 1)
@@ -2125,6 +2203,8 @@ service cloud.firestore {
             isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'editorUids',
+              'disabledStatuses',
+              'customStatuses',
               'sheetSpreadsheetId',
               'sheetSpreadsheetTitle',
               'sheetTabName',

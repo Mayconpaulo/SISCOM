@@ -23,6 +23,7 @@ import {
   saveEfetivoEditorUids,
   saveEfetivoSheetsConfig,
   saveEfetivoStatusRecord,
+  saveEfetivoStatusTagsConfig,
   subscribeEfetivoConfig,
   subscribeEfetivoMembers,
   subscribeEfetivoRecords,
@@ -33,12 +34,18 @@ import {
   EFETIVO_DAILY_NOTIFY_HOUR,
   EFETIVO_DAILY_NOTIFY_MINUTE,
   EFETIVO_POPUP_CUTOFF_HOUR,
+  EFETIVO_STATUS_ORDER,
   EfetivoConfig,
+  EfetivoCustomStatus,
   EfetivoFolgaDayCell,
   EfetivoMember,
   EfetivoMemberId,
   EfetivoRecord,
   EfetivoStatus,
+  EfetivoStatusColorKey,
+  EfetivoStatusMeta,
+  buildActiveEfetivoStatuses,
+  buildHiddenBuiltInEfetivoStatuses,
   collectCoveredDatesForMember,
   computeMemberFolgaMap,
   doesAccountMatchMember,
@@ -48,7 +55,9 @@ import {
   isWithinEfetivoPopupWindow,
   parseRankAndWarName,
   resolveActiveMemberForAccount,
+  resolveEfetivoStatusMeta,
   resolveMemberRecordForDate,
+  slugifyEfetivoStatusId,
 } from './efetivoTypes';
 
 const POPUP_DISMISSED_STORAGE_PREFIX = 'siscom_efetivo_popup_dismissed_v1_';
@@ -60,6 +69,9 @@ export interface EfetivoContextValue {
   removedMembers: EfetivoMember[];
   records: EfetivoRecord[];
   efetivoConfig: EfetivoConfig;
+  activeStatuses: EfetivoStatusMeta[];
+  hiddenBuiltInStatuses: EfetivoStatusMeta[];
+  resolveStatusMeta: (status: string) => EfetivoStatusMeta;
   loading: boolean;
   todayKey: string;
   /** True for SISCOM Admins (bootstrapped owner or role === 'admin') — can delegate who edits all. */
@@ -134,6 +146,16 @@ export interface EfetivoContextValue {
     targetLabel: string,
     allow: boolean
   ) => Promise<void>;
+  addCustomStatusTag: (params: {
+    label: string;
+    shortLabel?: string;
+    color: EfetivoStatusColorKey;
+    needsDetail: boolean;
+    needsPeriod: boolean;
+    resetsFolga: boolean;
+  }) => Promise<string>;
+  removeStatusTag: (statusValue: string) => Promise<void>;
+  restoreBuiltInStatusTag: (statusValue: string) => Promise<void>;
   saveSheetsConfig: (params: {
     sheetSpreadsheetId: string;
     sheetSpreadsheetTitle: string;
@@ -507,10 +529,25 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return map;
   }, [members, records, todayKey]);
 
+  const activeStatuses = useMemo(
+    () => buildActiveEfetivoStatuses(efetivoConfig),
+    [efetivoConfig]
+  );
+
+  const hiddenBuiltInStatuses = useMemo(
+    () => buildHiddenBuiltInEfetivoStatuses(efetivoConfig),
+    [efetivoConfig]
+  );
+
+  const resolveStatusMeta = useCallback(
+    (status: string) => resolveEfetivoStatusMeta(status, efetivoConfig.customStatuses),
+    [efetivoConfig.customStatuses]
+  );
+
   const todayFolgaByMember = useMemo(() => {
     const map: Record<EfetivoMemberId, EfetivoFolgaDayCell> = {};
     for (const m of members) {
-      const computed = computeMemberFolgaMap(m, [todayKey], records);
+      const computed = computeMemberFolgaMap(m, [todayKey], records, efetivoConfig.customStatuses);
       map[m.id] = computed[todayKey] || {
         folgaCount: 0,
         isOffDayX: false,
@@ -518,7 +555,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       };
     }
     return map;
-  }, [members, records, todayKey]);
+  }, [members, records, todayKey, efetivoConfig.customStatuses]);
 
   const myTodayRecord = myMemberId ? todayStatusByMember[myMemberId] ?? null : null;
 
@@ -704,16 +741,10 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     (memberId: EfetivoMemberId): boolean => {
       if (!account?.active) return false;
       if (isOwnerEditor) return true;
-      if (myMemberId === memberId) {
-        const slot = members.find((m) => m.id === memberId);
-        if (!slot || slot.active === false) return false;
-        if (slot.canSelfEdit === false) return false;
-        if (slot.linkedUid === account.uid) return true;
-        if (!slot.linkedUid && memberId !== 'paulo_silva') return true;
-      }
-      return false;
+      const slot = members.find((m) => m.id === memberId);
+      return Boolean(slot && slot.active !== false);
     },
-    [account?.active, account?.uid, isOwnerEditor, myMemberId, members]
+    [account?.active, isOwnerEditor, members]
   );
 
   const dismissDailyCheckinForToday = useCallback(() => {
@@ -738,21 +769,15 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       const parsedOwn = parseRankAndWarName(account.displayName || '');
 
-      if (!isOwnerEditor) {
-        if (targetMember.canSelfEdit === false) {
-          throw new Error(
-            'A edição do seu pronto está restrita aos gestores autorizados da seção.'
-          );
-        }
-        if (targetMember.linkedUid && targetMember.linkedUid !== account.uid) {
-          throw new Error('Você só pode alterar o seu próprio pronto.');
-        }
-        if (params.memberId === 'paulo_silva') {
-          throw new Error(
-            'Somente gestores autorizados podem alterar o pronto de outros militares.'
-          );
-        }
-        if (!targetMember.linkedUid || (!targetMember.rank && parsedOwn.rank)) {
+      if (
+        !isOwnerEditor &&
+        params.memberId === myMemberId &&
+        params.memberId !== 'paulo_silva' &&
+        targetMember.canSelfEdit !== false &&
+        (!targetMember.linkedUid ||
+          (targetMember.linkedUid === account.uid && !targetMember.rank && parsedOwn.rank))
+      ) {
+        try {
           await claimOwnEfetivoMember({
             memberId: params.memberId,
             uid: account.uid,
@@ -760,6 +785,8 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
             displayName: account.displayName,
             inferredRank: parsedOwn.rank,
           });
+        } catch {
+          // Non-fatal: status update still proceeds for any active user
         }
       }
 
@@ -773,6 +800,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         actorUid: account.uid,
         actorName: account.displayName || account.username,
         existingRecordId: params.existingRecordId,
+        customStatuses: efetivoConfig.customStatuses,
       });
 
       if (efetivoConfig.sheetSpreadsheetId) {
@@ -787,7 +815,15 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         markPopupDismissedStorage(account.uid, todayKey);
       }
     },
-    [account, members, isOwnerEditor, myMemberId, todayKey, efetivoConfig.sheetSpreadsheetId]
+    [
+      account,
+      members,
+      isOwnerEditor,
+      myMemberId,
+      todayKey,
+      efetivoConfig.sheetSpreadsheetId,
+      efetivoConfig.customStatuses,
+    ]
   );
 
   const removeMemberRecord = useCallback(
@@ -799,12 +835,18 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         members.find((m) => m.id === record.memberId) ||
         removedMembers.find((m) => m.id === record.memberId);
       const label = target ? formatEfetivoMemberLabel(target) : record.memberId;
-      await deleteEfetivoRecord(record, label);
+      await deleteEfetivoRecord(record, label, efetivoConfig.customStatuses);
       if (efetivoConfig.sheetSpreadsheetId) {
         setHasPendingSheetSync(true);
       }
     },
-    [canEditMember, members, removedMembers, efetivoConfig.sheetSpreadsheetId]
+    [
+      canEditMember,
+      members,
+      removedMembers,
+      efetivoConfig.sheetSpreadsheetId,
+      efetivoConfig.customStatuses,
+    ]
   );
 
   const addMemberToRoster = useCallback(
@@ -977,6 +1019,143 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [account, isEfetivoAdmin, efetivoConfig.editorUids]
   );
 
+  const addCustomStatusTag = useCallback(
+    async (params: {
+      label: string;
+      shortLabel?: string;
+      color: EfetivoStatusColorKey;
+      needsDetail: boolean;
+      needsPeriod: boolean;
+      resetsFolga: boolean;
+    }): Promise<string> => {
+      if (!account?.uid || !isEfetivoAdmin) {
+        throw new Error('Somente administradores podem adicionar etiquetas.');
+      }
+      const cleanLabel = params.label.replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (!cleanLabel) {
+        throw new Error('Informe o nome da nova etiqueta.');
+      }
+      const cleanShort =
+        (params.shortLabel || '').replace(/\s+/g, ' ').trim().slice(0, 16) ||
+        cleanLabel.slice(0, 14);
+
+      const currentDisabled = efetivoConfig.disabledStatuses || [];
+      const currentCustom = efetivoConfig.customStatuses || [];
+      if (currentCustom.length >= 20) {
+        throw new Error('Limite máximo de 20 etiquetas personalizadas atingido.');
+      }
+
+      const baseSlug = slugifyEfetivoStatusId(cleanLabel);
+      const isBuiltIn = (EFETIVO_STATUS_ORDER as readonly string[]).includes(baseSlug);
+
+      // If it matches a currently hidden built-in status, simply restore it
+      if (isBuiltIn && currentDisabled.includes(baseSlug)) {
+        const nextDisabled = currentDisabled.filter((s) => s !== baseSlug);
+        await saveEfetivoStatusTagsConfig({
+          disabledStatuses: nextDisabled,
+          customStatuses: currentCustom,
+          actorUid: account.uid,
+          actorName: account.displayName || account.username,
+          auditSummary: `Reativou etiqueta "${cleanLabel}" no Pronto da Seção`,
+        });
+        return baseSlug;
+      }
+
+      const usedIds = new Set<string>([
+        ...EFETIVO_STATUS_ORDER,
+        ...currentCustom.map((c) => c.value),
+      ]);
+      let candidateId = baseSlug;
+      let suffix = 2;
+      while (usedIds.has(candidateId) && suffix < 99) {
+        candidateId = `${baseSlug.slice(0, 28)}_${suffix}`;
+        suffix++;
+      }
+
+      const newTag: EfetivoCustomStatus = {
+        value: candidateId,
+        label: cleanLabel,
+        shortLabel: cleanShort,
+        color: params.color,
+        needsDetail: Boolean(params.needsDetail),
+        needsPeriod: Boolean(params.needsPeriod),
+        resetsFolga: Boolean(params.resetsFolga),
+      };
+
+      await saveEfetivoStatusTagsConfig({
+        disabledStatuses: currentDisabled,
+        customStatuses: [...currentCustom, newTag],
+        actorUid: account.uid,
+        actorName: account.displayName || account.username,
+        auditSummary: `Adicionou etiqueta "${cleanLabel}" no Pronto da Seção`,
+      });
+      return candidateId;
+    },
+    [account, isEfetivoAdmin, efetivoConfig.disabledStatuses, efetivoConfig.customStatuses]
+  );
+
+  const removeStatusTag = useCallback(
+    async (statusValue: string) => {
+      if (!account?.uid || !isEfetivoAdmin) {
+        throw new Error('Somente administradores podem remover etiquetas.');
+      }
+      if (activeStatuses.length <= 1) {
+        throw new Error('Mantenha pelo menos uma etiqueta ativa no Pronto da Seção.');
+      }
+      const currentDisabled = efetivoConfig.disabledStatuses || [];
+      const currentCustom = efetivoConfig.customStatuses || [];
+      const meta = resolveEfetivoStatusMeta(statusValue, currentCustom);
+      const isBuiltIn = (EFETIVO_STATUS_ORDER as readonly string[]).includes(statusValue);
+
+      if (isBuiltIn) {
+        const nextDisabled = Array.from(new Set([...currentDisabled, statusValue]));
+        await saveEfetivoStatusTagsConfig({
+          disabledStatuses: nextDisabled,
+          customStatuses: currentCustom,
+          actorUid: account.uid,
+          actorName: account.displayName || account.username,
+          auditSummary: `Removeu etiqueta "${meta.label}" do Pronto da Seção`,
+        });
+      } else {
+        const nextCustom = currentCustom.filter((c) => c.value !== statusValue);
+        await saveEfetivoStatusTagsConfig({
+          disabledStatuses: currentDisabled,
+          customStatuses: nextCustom,
+          actorUid: account.uid,
+          actorName: account.displayName || account.username,
+          auditSummary: `Removeu etiqueta personalizada "${meta.label}" do Pronto da Seção`,
+        });
+      }
+    },
+    [
+      account,
+      isEfetivoAdmin,
+      activeStatuses.length,
+      efetivoConfig.disabledStatuses,
+      efetivoConfig.customStatuses,
+    ]
+  );
+
+  const restoreBuiltInStatusTag = useCallback(
+    async (statusValue: string) => {
+      if (!account?.uid || !isEfetivoAdmin) {
+        throw new Error('Somente administradores podem restaurar etiquetas.');
+      }
+      const currentDisabled = efetivoConfig.disabledStatuses || [];
+      const currentCustom = efetivoConfig.customStatuses || [];
+      const meta = resolveEfetivoStatusMeta(statusValue, currentCustom);
+      const nextDisabled = currentDisabled.filter((s) => s !== statusValue);
+      await saveEfetivoStatusTagsConfig({
+        disabledStatuses: nextDisabled,
+        customStatuses: currentCustom,
+        actorUid: account.uid,
+        actorName: account.displayName || account.username,
+        auditSummary: `Restaurou etiqueta "${meta.label}" no Pronto da Seção`,
+      });
+    },
+    [account, isEfetivoAdmin, efetivoConfig.disabledStatuses, efetivoConfig.customStatuses]
+  );
+
   const saveSheetsConfig = useCallback(
     async (params: {
       sheetSpreadsheetId: string;
@@ -1124,6 +1303,9 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       removedMembers,
       records,
       efetivoConfig,
+      activeStatuses,
+      hiddenBuiltInStatuses,
+      resolveStatusMeta,
       loading,
       todayKey,
       isEfetivoAdmin,
@@ -1165,6 +1347,9 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       removeMemberFromRoster,
       restoreMemberToRoster,
       toggleGlobalEditorPermission,
+      addCustomStatusTag,
+      removeStatusTag,
+      restoreBuiltInStatusTag,
       saveSheetsConfig,
       applySheetPullToSiscom,
     }),
@@ -1173,6 +1358,9 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       removedMembers,
       records,
       efetivoConfig,
+      activeStatuses,
+      hiddenBuiltInStatuses,
+      resolveStatusMeta,
       loading,
       todayKey,
       isEfetivoAdmin,
@@ -1209,6 +1397,9 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       removeMemberFromRoster,
       restoreMemberToRoster,
       toggleGlobalEditorPermission,
+      addCustomStatusTag,
+      removeStatusTag,
+      restoreBuiltInStatusTag,
       saveSheetsConfig,
       applySheetPullToSiscom,
     ]

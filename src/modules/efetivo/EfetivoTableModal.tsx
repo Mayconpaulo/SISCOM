@@ -14,6 +14,7 @@ import {
   Plus,
   RotateCcw,
   ShieldCheck,
+  Tag,
   Trash2,
   Unlock,
   UserCog,
@@ -27,12 +28,13 @@ import { EfetivoSheetsSyncPanel } from './EfetivoSheetsSyncPanel';
 import { EfetivoStatusForm } from './EfetivoStatusForm';
 import {
   EFETIVO_RANK_SUGGESTIONS,
-  EFETIVO_STATUS_META,
-  EFETIVO_STATUS_ORDER,
+  EFETIVO_STATUS_COLOR_KEYS,
+  EFETIVO_STATUS_COLOR_PRESETS,
   EfetivoFolgaDayCell,
   EfetivoMember,
   EfetivoMemberId,
   EfetivoRecord,
+  EfetivoStatusColorKey,
   addDaysToKey,
   buildDateKeysRange,
   computeMemberFolgaMap,
@@ -51,7 +53,7 @@ import {
 } from './efetivoTypes';
 
 type RangeMode = 'week' | 'fortnight' | 'month';
-type ManageTab = 'roster' | 'permissions';
+type ManageTab = 'roster' | 'tags' | 'permissions';
 
 interface CellEditorTarget {
   member: EfetivoMember;
@@ -73,6 +75,9 @@ export const EfetivoTableModal: React.FC = () => {
     removedMembers,
     records,
     efetivoConfig,
+    activeStatuses,
+    hiddenBuiltInStatuses,
+    resolveStatusMeta,
     todayKey,
     isEfetivoAdmin,
     isOwnerEditor,
@@ -94,6 +99,9 @@ export const EfetivoTableModal: React.FC = () => {
     removeMemberFromRoster,
     restoreMemberToRoster,
     toggleGlobalEditorPermission,
+    addCustomStatusTag,
+    removeStatusTag,
+    restoreBuiltInStatusTag,
   } = useEfetivo();
 
   const [rangeMode, setRangeMode] = useState<RangeMode>('week');
@@ -108,6 +116,16 @@ export const EfetivoTableModal: React.FC = () => {
   const [newNotify0630, setNewNotify0630] = useState(true);
   const [newCanSelfEdit, setNewCanSelfEdit] = useState(true);
   const [addingMember, setAddingMember] = useState(false);
+
+  // Admin status tags form state
+  const [newTagLabel, setNewTagLabel] = useState('');
+  const [newTagShortLabel, setNewTagShortLabel] = useState('');
+  const [newTagColor, setNewTagColor] = useState<EfetivoStatusColorKey>('teal');
+  const [newTagNeedsDetail, setNewTagNeedsDetail] = useState(false);
+  const [newTagNeedsPeriod, setNewTagNeedsPeriod] = useState(false);
+  const [newTagResetsFolga, setNewTagResetsFolga] = useState(false);
+  const [savingTag, setSavingTag] = useState(false);
+  const [busyTagKey, setBusyTagKey] = useState<string | null>(null);
 
   const [draftsByMember, setDraftsByMember] = useState<Record<string, MemberEditDraft>>({});
   const [savingMemberId, setSavingMemberId] = useState<EfetivoMemberId | null>(null);
@@ -150,7 +168,7 @@ export const EfetivoTableModal: React.FC = () => {
     setAnchorKey((prev) => addDaysToKey(prev, direction * step));
   };
 
-  // Active multi-day Baixado / Férias periods overlapping the visible range
+  // Active multi-day period records overlapping the visible range
   const visiblePeriods = useMemo(() => {
     if (dateKeys.length === 0) return [];
     const first = dateKeys[0];
@@ -160,20 +178,23 @@ export const EfetivoTableModal: React.FC = () => {
       .filter(
         (r) =>
           activeIds.has(r.memberId) &&
-          (r.status === 'baixado' || r.status === 'ferias') &&
+          (r.startDate !== r.endDate ||
+            r.status === 'baixado' ||
+            r.status === 'ferias' ||
+            resolveStatusMeta(r.status).needsPeriod) &&
           r.endDate >= first &&
           r.startDate <= last
       )
       .sort((a, b) => a.startDate.localeCompare(b.startDate));
-  }, [records, dateKeys, members]);
+  }, [records, dateKeys, members, resolveStatusMeta]);
 
   const folgaByMemberByDate = useMemo(() => {
     const out: Record<EfetivoMemberId, Record<string, EfetivoFolgaDayCell>> = {};
     for (const m of members) {
-      out[m.id] = computeMemberFolgaMap(m, dateKeys, records);
+      out[m.id] = computeMemberFolgaMap(m, dateKeys, records, efetivoConfig.customStatuses);
     }
     return out;
-  }, [members, dateKeys, records]);
+  }, [members, dateKeys, records, efetivoConfig.customStatuses]);
 
   const maxTodayFolga = useMemo(() => {
     let max = 0;
@@ -247,6 +268,66 @@ export const EfetivoTableModal: React.FC = () => {
       setManageError(err instanceof Error ? err.message : 'Erro ao adicionar militar.');
     } finally {
       setAddingMember(false);
+    }
+  };
+
+  const handleAddStatusTag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setManageError(null);
+    setManageNotice(null);
+    const cleanLabel = newTagLabel.trim();
+    if (!cleanLabel) {
+      setManageError('Informe o nome da nova etiqueta.');
+      return;
+    }
+    setSavingTag(true);
+    try {
+      await addCustomStatusTag({
+        label: cleanLabel,
+        shortLabel: newTagShortLabel.trim() || undefined,
+        color: newTagColor,
+        needsDetail: newTagNeedsDetail,
+        needsPeriod: newTagNeedsPeriod,
+        resetsFolga: newTagResetsFolga,
+      });
+      setNewTagLabel('');
+      setNewTagShortLabel('');
+      setNewTagNeedsDetail(false);
+      setNewTagNeedsPeriod(false);
+      setNewTagResetsFolga(false);
+      setManageNotice(`Etiqueta "${cleanLabel}" adicionada ao Pronto da Seção.`);
+    } catch (err) {
+      setManageError(err instanceof Error ? err.message : 'Erro ao adicionar etiqueta.');
+    } finally {
+      setSavingTag(false);
+    }
+  };
+
+  const handleRemoveStatusTag = async (statusValue: string, label: string) => {
+    setManageError(null);
+    setManageNotice(null);
+    setBusyTagKey(statusValue);
+    try {
+      await removeStatusTag(statusValue);
+      setManageNotice(`Etiqueta "${label}" removida.`);
+    } catch (err) {
+      setManageError(err instanceof Error ? err.message : 'Erro ao remover etiqueta.');
+    } finally {
+      setBusyTagKey(null);
+    }
+  };
+
+  const handleRestoreStatusTag = async (statusValue: string, label: string) => {
+    setManageError(null);
+    setManageNotice(null);
+    setBusyTagKey(statusValue);
+    try {
+      await restoreBuiltInStatusTag(statusValue);
+      setManageNotice(`Etiqueta "${label}" restaurada.`);
+    } catch (err) {
+      setManageError(err instanceof Error ? err.message : 'Erro ao restaurar etiqueta.');
+    } finally {
+      setBusyTagKey(null);
     }
   };
 
@@ -641,6 +722,20 @@ export const EfetivoTableModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
+                      setManageTab('tags');
+                      setManageError(null);
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                      manageTab === 'tags'
+                        ? 'bg-[#C9A961]/24 text-[#F6E6BF] border border-[#D8B46E]/45'
+                        : 'text-[#9EB0A6] hover:text-white'
+                    }`}
+                  >
+                    Etiquetas ({activeStatuses.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
                       setManageTab('permissions');
                       setManageError(null);
                     }}
@@ -1020,16 +1115,245 @@ export const EfetivoTableModal: React.FC = () => {
                   </div>
                 )}
               </div>
+            ) : manageTab === 'tags' ? (
+              /* Tab 2: Etiquetas do Efetivo (Admin Add / Remove / Restore) */
+              <div className="space-y-4">
+                {!isEfetivoAdmin ? (
+                  <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 text-xs text-[#A8B8AF]">
+                    Apenas administradores do sistema podem adicionar ou remover etiquetas do Pronto da Seção.
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleAddStatusTag}
+                    className="rounded-xl border border-white/[0.08] bg-[#0A110D]/90 p-3.5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#DFBC75]">
+                        <Tag className="w-3.5 h-3.5" />
+                        <span>Adicionar nova etiqueta</span>
+                      </div>
+                      {newTagLabel.trim() && (
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium ${
+                            EFETIVO_STATUS_COLOR_PRESETS[newTagColor].badgeClass
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              EFETIVO_STATUS_COLOR_PRESETS[newTagColor].dotClass
+                            }`}
+                          />
+                          <span>{newTagLabel.trim()}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                      <div className="sm:col-span-5 space-y-1">
+                        <label className="text-[10px] font-medium text-[#9EB0A6]">
+                          Nome da etiqueta *
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={40}
+                          value={newTagLabel}
+                          onChange={(e) => setNewTagLabel(e.target.value)}
+                          placeholder="Ex.: Curso, Sobreaviso, Afastado..."
+                          className="siscom-input !min-h-[36px] text-xs"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-3 space-y-1">
+                        <label className="text-[10px] font-medium text-[#9EB0A6]">
+                          Sigla / texto curto
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={16}
+                          value={newTagShortLabel}
+                          onChange={(e) => setNewTagShortLabel(e.target.value)}
+                          placeholder="Opcional"
+                          className="siscom-input !min-h-[36px] text-xs"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-4 space-y-1">
+                        <label className="text-[10px] font-medium text-[#9EB0A6]">
+                          Cor ({EFETIVO_STATUS_COLOR_PRESETS[newTagColor].name})
+                        </label>
+                        <div className="flex flex-wrap items-center gap-1.5 min-h-[36px] px-2 py-1 rounded-lg border border-white/[0.08] bg-[#0D1511]">
+                          {EFETIVO_STATUS_COLOR_KEYS.map((colorKey) => {
+                            const preset = EFETIVO_STATUS_COLOR_PRESETS[colorKey];
+                            const selected = newTagColor === colorKey;
+                            return (
+                              <button
+                                key={colorKey}
+                                type="button"
+                                title={preset.name}
+                                aria-label={`Cor ${preset.name}`}
+                                onClick={() => setNewTagColor(colorKey)}
+                                className={`w-5 h-5 rounded-full flex items-center justify-center transition-transform cursor-pointer ${
+                                  selected
+                                    ? 'ring-2 ring-white scale-110'
+                                    : 'opacity-75 hover:opacity-100'
+                                }`}
+                              >
+                                <span className={`w-3.5 h-3.5 rounded-full ${preset.dotClass}`} />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#B6C5BC]">
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newTagNeedsDetail}
+                            onChange={(e) => setNewTagNeedsDetail(e.target.checked)}
+                            className="accent-[#C9A961]"
+                          />
+                          <span>Exigir descrição</span>
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newTagNeedsPeriod}
+                            onChange={(e) => setNewTagNeedsPeriod(e.target.checked)}
+                            className="accent-[#C9A961]"
+                          />
+                          <span>Período de datas</span>
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newTagResetsFolga}
+                            onChange={(e) => setNewTagResetsFolga(e.target.checked)}
+                            className="accent-[#C9A961]"
+                          />
+                          <span>Zera folga</span>
+                        </label>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={savingTag || !newTagLabel.trim()}
+                        className="siscom-btn siscom-btn-primary !min-h-[34px] !px-3 text-xs"
+                      >
+                        {savingTag ? (
+                          <SiscomSpinner className="w-3.5 h-3.5" />
+                        ) : (
+                          <Plus className="w-3.5 h-3.5" />
+                        )}
+                        <span>Adicionar etiqueta</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Active Tags List */}
+                <div className="rounded-xl border border-white/[0.08] bg-[#0A110D]/90 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#F4E6C4]">
+                      Etiquetas ativas no Pronto da Seção ({activeStatuses.length})
+                    </span>
+                    <span className="text-[10px] text-[#8FA197]">
+                      Aplicadas imediatamente no pop-up, bolinha e tabela
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {activeStatuses.map((item) => {
+                      const busy = busyTagKey === item.value;
+                      return (
+                        <div
+                          key={item.value}
+                          className="rounded-lg border border-white/[0.08] bg-[#0D1511]/90 px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${item.badgeClass}`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${item.dotClass}`} />
+                                <span>{item.label}</span>
+                              </span>
+                              {item.isCustom && (
+                                <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/[0.06] text-[#9EB0A6]">
+                                  Personalizada
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#84968C]">
+                              <span>Sigla: {item.shortLabel}</span>
+                              {item.needsDetail && <span>· Exige descrição</span>}
+                              {item.needsPeriod && <span>· Período</span>}
+                              {item.resetsFolga && <span>· Zera folga</span>}
+                            </div>
+                          </div>
+
+                          {isEfetivoAdmin && (
+                            <button
+                              type="button"
+                              disabled={busy || activeStatuses.length <= 1}
+                              onClick={() => void handleRemoveStatusTag(item.value, item.label)}
+                              title={
+                                activeStatuses.length <= 1
+                                  ? 'Mantenha ao menos uma etiqueta ativa'
+                                  : `Remover etiqueta ${item.label}`
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-rose-400/30 bg-rose-500/12 text-rose-200 hover:bg-rose-500/22 disabled:opacity-40 text-[10px] font-medium transition-colors cursor-pointer shrink-0"
+                            >
+                              {busy ? (
+                                <SiscomSpinner className="w-3 h-3" />
+                              ) : (
+                                <Trash2 className="w-3 h-3" />
+                              )}
+                              <span>Remover</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Hidden Built-in Tags (1-click Restore for Admin) */}
+                {isEfetivoAdmin && hiddenBuiltInStatuses.length > 0 && (
+                  <div className="pt-1 border-t border-white/[0.08] space-y-2">
+                    <div className="text-[11px] font-medium text-[#8FA197]">
+                      Etiquetas padrão removidas (clique para restaurar)
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {hiddenBuiltInStatuses.map((item) => (
+                        <button
+                          key={item.value}
+                          type="button"
+                          disabled={busyTagKey === item.value}
+                          onClick={() => void handleRestoreStatusTag(item.value, item.label)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.09] text-xs text-[#C8D4CD] transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3 text-[#E5C17B]" />
+                          <span className={`w-1.5 h-1.5 rounded-full ${item.dotClass}`} />
+                          <span>{item.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             ) : (
-              /* Tab 2: Quem pode mudar (Global Editors + Per-member Self-Edit) */
+              /* Tab 3: Quem pode mudar (Global Editors + Per-member Self-Edit) */
               <div className="space-y-4">
                 <div className="rounded-xl border border-white/[0.08] bg-[#0A110D]/90 p-3.5 space-y-3">
                   <div>
                     <div className="text-xs font-semibold text-[#F4E6C4]">
-                      Quem pode mudar o pronto de TODOS os militares
+                      Gestores da tabela e sincronização
                     </div>
                     <p className="text-[11px] text-[#98A89F] mt-0.5">
-                      Administradores já têm acesso total. Ative abaixo outros militares ou usuários que também poderão editar o pronto de toda a seção e gerenciar participantes.
+                      Todos os usuários ativos já podem alterar a situação de qualquer militar (hoje, dias anteriores ou próximos). Ative abaixo quem também pode gerenciar participantes, ordem da tabela e sincronização com o Google Sheets.
                     </p>
                   </div>
 
@@ -1176,22 +1500,17 @@ export const EfetivoTableModal: React.FC = () => {
 
         {/* Legend Bar */}
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          {EFETIVO_STATUS_ORDER.map((key) => {
-            const meta = EFETIVO_STATUS_META[key];
-            return (
-              <span
-                key={key}
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border ${meta.badgeClass}`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
-                <span>{meta.label}</span>
-              </span>
-            );
-          })}
+          {activeStatuses.map((meta) => (
+            <span
+              key={meta.value}
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border ${meta.badgeClass}`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+              <span>{meta.label}</span>
+            </span>
+          ))}
           <span className="text-[#8FA197] ml-auto">
-            {isOwnerEditor
-              ? 'Clique em qualquer célula para editar hoje, próximos dias ou períodos'
-              : 'Clique em qualquer dia da sua linha (hoje ou próximos dias) para editar sua disponibilidade'}
+            Clique em qualquer célula (dias anteriores, hoje ou próximos) para editar a situação de qualquer militar
           </span>
         </div>
 
@@ -1318,7 +1637,7 @@ export const EfetivoTableModal: React.FC = () => {
 
                       {dateKeys.map((dk) => {
                         const rec = resolveMemberRecordForDate(member.id, dk, records);
-                        const meta = rec ? EFETIVO_STATUS_META[rec.status] : null;
+                        const meta = rec ? resolveStatusMeta(rec.status) : null;
                         const folgaCell = folgaByMemberByDate[member.id]?.[dk];
                         const isToday = dk === todayKey;
                         const isWeekend = isWeekendDateKey(dk);
@@ -1442,7 +1761,7 @@ export const EfetivoTableModal: React.FC = () => {
             <div className="flex flex-wrap gap-2">
               {visiblePeriods.map((rec) => {
                 const m = members.find((x) => x.id === rec.memberId);
-                const meta = EFETIVO_STATUS_META[rec.status];
+                const meta = resolveStatusMeta(rec.status);
                 const editable = m ? canEditMember(m.id) : false;
                 return (
                   <button
@@ -1501,8 +1820,20 @@ export const EfetivoTableModal: React.FC = () => {
             </div>
 
             <EfetivoStatusForm
+              allowDateChange
               defaultDateKey={cellEditor.dateKey}
               todayKey={todayKey}
+              onDateChange={(nextKey) => {
+                setCellEditor((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        dateKey: nextKey,
+                        existingRecord: resolveMemberRecordForDate(prev.member.id, nextKey, records),
+                      }
+                    : null
+                );
+              }}
               initialRecord={cellEditor.existingRecord}
               submitLabel="Salvar alteração"
               secondaryLabel="Cancelar"

@@ -21,7 +21,6 @@ import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import { useEfetivo } from './EfetivoContext';
 import { EfetivoStatusForm } from './EfetivoStatusForm';
 import {
-  EFETIVO_STATUS_META,
   EfetivoFolgaDayCell,
   EfetivoMember,
   EfetivoMemberId,
@@ -46,6 +45,8 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
   const {
     members,
     records,
+    efetivoConfig,
+    resolveStatusMeta,
     todayKey,
     isOwnerEditor,
     myMember,
@@ -104,6 +105,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     }
   }, [popoverOpen, todayKey]);
 
+  const yesterdayKey = useMemo(() => addDaysToKey(todayKey, -1), [todayKey]);
   const tomorrowKey = useMemo(() => addDaysToKey(todayKey, 1), [todayKey]);
 
   const selectedStatusByMember = useMemo(() => {
@@ -117,7 +119,12 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
   const selectedFolgaByMember = useMemo(() => {
     const map: Record<EfetivoMemberId, EfetivoFolgaDayCell> = {};
     for (const m of members) {
-      const computed = computeMemberFolgaMap(m, [selectedDateKey], records);
+      const computed = computeMemberFolgaMap(
+        m,
+        [selectedDateKey],
+        records,
+        efetivoConfig.customStatuses
+      );
       map[m.id] = computed[selectedDateKey] || {
         folgaCount: 0,
         isOffDayX: false,
@@ -125,7 +132,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
       };
     }
     return map;
-  }, [members, records, selectedDateKey]);
+  }, [members, records, selectedDateKey, efetivoConfig.customStatuses]);
 
   const prontoSelectedCount = useMemo(() => {
     let count = 0;
@@ -139,9 +146,10 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
 
   const selectedDateLabel = useMemo(() => {
     if (selectedDateKey === todayKey) return `Hoje, ${formatFullPtBrDate(selectedDateKey)}`;
+    if (selectedDateKey === yesterdayKey) return `Ontem, ${formatFullPtBrDate(selectedDateKey)}`;
     if (selectedDateKey === tomorrowKey) return `Amanhã, ${formatFullPtBrDate(selectedDateKey)}`;
     return `${formatWeekdayShortPtBr(selectedDateKey)}, ${formatFullPtBrDate(selectedDateKey)}`;
-  }, [selectedDateKey, todayKey, tomorrowKey]);
+  }, [selectedDateKey, todayKey, yesterdayKey, tomorrowKey]);
 
   const editingMember: EfetivoMember | null = editingMemberId
     ? members.find((m) => m.id === editingMemberId) ?? null
@@ -345,11 +353,22 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                     <ChevronLeft className="w-4 h-4" />
                   </button>
 
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDateKey(yesterdayKey)}
+                      className={`px-1.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        selectedDateKey === yesterdayKey
+                          ? 'bg-[#C9A961]/24 text-[#FFF2CE] border border-[#D8B46E]/50'
+                          : 'text-[#9EB0A6] hover:text-white hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      Ontem
+                    </button>
                     <button
                       type="button"
                       onClick={() => setSelectedDateKey(todayKey)}
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`px-1.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                         selectedDateKey === todayKey
                           ? 'bg-[#C9A961]/24 text-[#FFF2CE] border border-[#D8B46E]/50'
                           : 'text-[#9EB0A6] hover:text-white hover:bg-white/[0.06]'
@@ -360,7 +379,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedDateKey(tomorrowKey)}
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`px-1.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                         selectedDateKey === tomorrowKey
                           ? 'bg-[#C9A961]/24 text-[#FFF2CE] border border-[#D8B46E]/50'
                           : 'text-[#9EB0A6] hover:text-white hover:bg-white/[0.06]'
@@ -375,7 +394,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                         if (e.target.value) setSelectedDateKey(e.target.value);
                       }}
                       aria-label="Escolher data para visualizar ou editar"
-                      className="w-[116px] rounded-md border border-white/[0.1] bg-[#0F1914] px-1.5 py-0.5 text-[11px] font-mono text-[#E7EFEA] tabular-nums focus:outline-none focus:border-[#D8B46E]/60"
+                      className="w-[108px] rounded-md border border-white/[0.1] bg-[#0F1914] px-1.5 py-0.5 text-[11px] font-mono text-[#E7EFEA] tabular-nums focus:outline-none focus:border-[#D8B46E]/60"
                     />
                   </div>
 
@@ -420,7 +439,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                   <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#0A110D]/75 overflow-hidden max-h-[300px] overflow-y-auto">
                     {members.map((member) => {
                       const rec = selectedStatusByMember[member.id];
-                      const meta = rec ? EFETIVO_STATUS_META[rec.status] : null;
+                      const meta = rec ? resolveStatusMeta(rec.status) : null;
                       const folgaCell = selectedFolgaByMember[member.id];
                       const editable = canEditMember(member.id);
                       const isMe = member.id === myMemberId;
@@ -521,11 +540,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                               )}
                               {editable && (
                                 <span
-                                  title={
-                                    isMe
-                                      ? 'Alterar minha condição (hoje ou próximos dias)'
-                                      : `Alterar condição de ${fullLabel}`
-                                  }
+                                  title={`Alterar condição de ${fullLabel} (hoje, dias anteriores ou próximos)`}
                                   className="w-6 h-6 rounded-md flex items-center justify-center text-[#98A89F] hover:text-[#E5C17B]"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
@@ -587,11 +602,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                 {/* Footer bar */}
                 <div className="flex items-center justify-between gap-2 pt-0.5 px-0.5">
                   <span className="text-[11px] text-[#8FA197]">
-                    {isOwnerEditor
-                      ? 'Clique em qualquer militar para editar o dia'
-                      : canSelfUpdateOwn
-                      ? 'Use as setas ou clique no seu nome p/ próximos dias'
-                      : 'Visualização do pronto da seção'}
+                    Clique em qualquer militar para editar hoje, dias anteriores ou próximos
                   </span>
                   <button
                     type="button"

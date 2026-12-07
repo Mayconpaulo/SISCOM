@@ -1740,18 +1740,10 @@
         },
         "status": {
           "type": "string",
-          "enum": [
-            "pronto",
-            "expediente",
-            "adm",
-            "servico",
-            "saindo_servico",
-            "dispensado",
-            "missao",
-            "baixado",
-            "ferias"
-          ],
-          "description": "Condição do militar no dia ou período"
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Condição do militar no dia ou período (etiqueta padrão ou personalizada pelo administrador)"
         },
         "detail": {
           "type": "string",
@@ -1855,7 +1847,23 @@
             "maxLength": 128,
             "pattern": "^[a-zA-Z0-9_\\-]+$"
           },
-          "description": "Lista de UIDs de contas SISCOM autorizadas por administradores a alterar o pronto de todos os militares e gerenciar participantes"
+          "description": "Lista de UIDs de contas SISCOM autorizadas por administradores a gerenciar participantes e sincronização"
+        },
+        "disabledStatuses": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 32,
+            "pattern": "^[a-z0-9_]+$"
+          },
+          "description": "Lista de identificadores de etiquetas padrão ocultadas pelo administrador"
+        },
+        "customStatuses": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "Lista de etiquetas personalizadas criadas pelo administrador para o Pronto da Seção"
         },
         "sheetSpreadsheetId": {
           "type": "string",

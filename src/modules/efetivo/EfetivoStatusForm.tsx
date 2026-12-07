@@ -13,12 +13,12 @@ import {
   LogOut,
   Palmtree,
   Shield,
+  Tag,
   Trash2,
 } from 'lucide-react';
 import { SiscomSpinner } from '../../shared/ui';
+import { useEfetivo } from './EfetivoContext';
 import {
-  EFETIVO_STATUS_META,
-  EFETIVO_STATUS_ORDER,
   EfetivoRecord,
   EfetivoStatus,
   addDaysToKey,
@@ -46,7 +46,7 @@ interface EfetivoStatusFormProps {
   }) => Promise<void>;
 }
 
-const STATUS_ICONS: Record<EfetivoStatus, React.ReactNode> = {
+const STATUS_ICONS: Record<string, React.ReactNode> = {
   pronto: <CheckCircle2 className="w-4 h-4 shrink-0" />,
   expediente: <ClipboardCheck className="w-4 h-4 shrink-0" />,
   adm: <Building2 className="w-4 h-4 shrink-0" />,
@@ -71,8 +71,12 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
   compact = false,
   onSubmit,
 }) => {
+  const { activeStatuses, resolveStatusMeta } = useEfetivo();
+  const defaultStatusValue: EfetivoStatus = activeStatuses[0]?.value ?? 'pronto';
   const effectiveTodayKey = todayKey || formatLocalDateKey(new Date());
-  const [status, setStatus] = useState<EfetivoStatus>(initialRecord?.status ?? 'pronto');
+  const [status, setStatus] = useState<EfetivoStatus>(
+    initialRecord?.status ?? defaultStatusValue
+  );
   const [detail, setDetail] = useState<string>(initialRecord?.detail ?? '');
   const [startDate, setStartDate] = useState<string>(
     initialRecord && !initialRecord.isAutoDerived ? initialRecord.startDate : defaultDateKey
@@ -87,7 +91,7 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
   const detailInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    setStatus(initialRecord?.status ?? 'pronto');
+    setStatus(initialRecord?.status ?? defaultStatusValue);
     setDetail(initialRecord?.detail ?? '');
     setStartDate(
       initialRecord && !initialRecord.isAutoDerived ? initialRecord.startDate : defaultDateKey
@@ -104,9 +108,10 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
     initialRecord?.endDate,
     initialRecord?.isAutoDerived,
     defaultDateKey,
+    defaultStatusValue,
   ]);
 
-  const meta = EFETIVO_STATUS_META[status];
+  const meta = resolveStatusMeta(status);
   const isAutoRecord = Boolean(initialRecord?.isAutoDerived);
   const activeSingleDate = startDate || defaultDateKey;
   const nextDayAfterServico = addDaysToKey(activeSingleDate, 1);
@@ -126,7 +131,7 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
     if (prevWasAuto && next !== 'saindo_servico' && detail.startsWith('Pós:')) {
       setDetail('');
     }
-    const nextMeta = EFETIVO_STATUS_META[next];
+    const nextMeta = resolveStatusMeta(next);
     if (nextMeta.needsPeriod) {
       const baseDate = startDate || defaultDateKey;
       setStartDate(baseDate);
@@ -151,7 +156,9 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
       setErrorMsg(
         status === 'servico'
           ? 'Digite qual serviço antes de salvar.'
-          : 'Digite qual missão antes de salvar.'
+          : status === 'missao'
+          ? 'Digite qual missão antes de salvar.'
+          : `Digite o detalhe para ${meta.label} antes de salvar.`
       );
       detailInputRef.current?.focus();
       return;
@@ -195,24 +202,24 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
     }
   };
 
+  const yesterdayKey = addDaysToKey(effectiveTodayKey, -1);
   const tomorrowKey = addDaysToKey(effectiveTodayKey, 1);
-  const plusTwoKey = addDaysToKey(effectiveTodayKey, 2);
 
   return (
     <form onSubmit={handleSubmit} className={compact ? 'space-y-3' : 'space-y-4'}>
-      {/* Single-day date picker when editing availability for today or upcoming days */}
+      {/* Single-day date picker when editing availability for previous, current, or upcoming days */}
       {allowDateChange && !meta.needsPeriod && (
         <div className="rounded-xl border border-white/[0.09] bg-[#0A110D]/80 p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#E5C17B]">
               <CalendarDays className="w-3.5 h-3.5 shrink-0" />
-              <span>Dia da disponibilidade</span>
+              <span>Data da situação</span>
             </span>
             <div className="flex items-center gap-1">
               {[
+                { key: yesterdayKey, label: 'Ontem' },
                 { key: effectiveTodayKey, label: 'Hoje' },
                 { key: tomorrowKey, label: 'Amanhã' },
-                { key: plusTwoKey, label: formatShortPtBrDate(plusTwoKey) },
               ].map((chip) => {
                 const isSelected = activeSingleDate === chip.key;
                 return (
@@ -259,16 +266,15 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
         </div>
       )}
 
-      {/* 7 Status Options Grid */}
+      {/* Dynamic Active Status Options Grid */}
       <div className={`grid ${compact ? 'grid-cols-2 gap-1.5' : 'grid-cols-2 sm:grid-cols-3 gap-2'}`}>
-        {EFETIVO_STATUS_ORDER.map((key) => {
-          const item = EFETIVO_STATUS_META[key];
-          const active = status === key;
+        {activeStatuses.map((item) => {
+          const active = status === item.value;
           return (
             <button
-              key={key}
+              key={item.value}
               type="button"
-              onClick={() => handleSelectStatus(key)}
+              onClick={() => handleSelectStatus(item.value)}
               className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-left flex items-center gap-1.5 transition-all cursor-pointer ${
                 active
                   ? `${item.buttonActiveClass} shadow-[0_6px_18px_rgba(0,0,0,0.35)]`
@@ -276,19 +282,21 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
               }`}
             >
               <span className={`w-2 h-2 rounded-full shrink-0 ${item.dotClass}`} />
-              <span className="opacity-90 shrink-0">{STATUS_ICONS[key]}</span>
+              <span className="opacity-90 shrink-0">
+                {STATUS_ICONS[item.value] || <Tag className="w-4 h-4 shrink-0" />}
+              </span>
               <span className="text-xs font-semibold truncate">{item.label}</span>
             </button>
           );
         })}
       </div>
 
-      {/* Folga reset hint for EXPD. and ADM */}
-      {(status === 'expediente' || status === 'adm') && (
+      {/* Folga reset hint for custom/legacy tags that reset folga */}
+      {meta.resetsFolga && status !== 'servico' && (
         <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/12 px-3 py-2 flex items-start gap-2 text-[11px] text-indigo-100 leading-snug">
           <Info className="w-3.5 h-3.5 text-indigo-300 shrink-0 mt-0.5" />
           <span>
-            Marcar <strong>{meta.shortLabel}</strong> zera a contagem de folga neste dia — o próximo dia útil reinicia automaticamente em <strong>1</strong> (igual à planilha de escala).
+            Marcar <strong>{meta.shortLabel}</strong> zera a contagem de folga neste dia — o próximo dia útil reinicia automaticamente em <strong>1</strong>.
           </span>
         </div>
       )}
