@@ -297,6 +297,8 @@ export interface EfetivoRecord {
   id: string;
   memberId: EfetivoMemberId;
   status: EfetivoStatus;
+  /** Additional simultaneous statuses on the same day (e.g. Saindo de Serviço + Pronto or Missão). */
+  secondaryStatuses?: EfetivoStatus[];
   detail: string;
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
@@ -311,6 +313,28 @@ export interface EfetivoRecord {
   isAutoDerived?: boolean;
   /** Source date (YYYY-MM-DD) that originated an auto-derived status. */
   autoSourceDate?: string;
+}
+
+export function getRecordStatuses(
+  rec?: Pick<EfetivoRecord, 'status' | 'secondaryStatuses'> | null
+): EfetivoStatus[] {
+  if (!rec || !rec.status) return [];
+  const out: EfetivoStatus[] = [rec.status];
+  if (Array.isArray(rec.secondaryStatuses)) {
+    for (const s of rec.secondaryStatuses) {
+      if (s && !out.includes(s)) {
+        out.push(s);
+      }
+    }
+  }
+  return out;
+}
+
+export function recordHasStatus(
+  rec: Pick<EfetivoRecord, 'status' | 'secondaryStatuses'> | null | undefined,
+  target: EfetivoStatus
+): boolean {
+  return getRecordStatuses(rec).includes(target);
 }
 
 export interface EfetivoStatusMeta {
@@ -386,7 +410,7 @@ export const EFETIVO_STATUS_META: Record<EfetivoBuiltInStatus, EfetivoStatusMeta
     detailLabel: 'Motivo (opcional)',
     detailPlaceholder: 'Ex.: Dispensa recompensa, pós-serviço...',
     needsPeriod: false,
-    resetsFolga: true,
+    resetsFolga: false,
     ...EFETIVO_STATUS_COLOR_PRESETS.sky,
   },
   missao: {
@@ -968,7 +992,7 @@ export function resolveMemberRecordForDate(
 
   const prevDateKey = addDaysToKey(dateKey, -1);
   const prevExplicit = resolveExplicitMemberRecordForDate(memberId, prevDateKey, records);
-  if (prevExplicit && prevExplicit.status === 'servico') {
+  if (prevExplicit && recordHasStatus(prevExplicit, 'servico')) {
     return {
       id: `auto_saindo_${memberId}_${dateKey}`,
       memberId,
@@ -1019,11 +1043,9 @@ export function formatRecordPeriodLabel(record: EfetivoRecord): string {
 }
 
 /**
- * Statuses that reset the military folga (meio expediente rest) counter back to 0 on that day,
- * matching the "ESCALA MEIO EXPEDIENTE" spreadsheet rules:
- * - Pronto (EXPD.) and Dispensado (ADM) reset the counter to 0 (next workday becomes 1).
- * - Legacy `expediente` and `adm` also reset the counter.
- * - Serviço (X in the spreadsheet) pauses the counter without resetting it.
+ * Statuses that reset the military folga (meio expediente rest) counter back to 0 on that day:
+ * - Pronto / Expediente (EXPD.) resets the counter to 0 (next workday becomes 1).
+ * - Serviço (X), Dispensado (DISP.), Missão, Baixado, and Férias pause the counter without resetting it.
  * - Any custom tag with `resetsFolga: true` also resets the counter.
  */
 export function doesStatusResetFolga(
@@ -1034,50 +1056,89 @@ export function doesStatusResetFolga(
     const customMatch = customStatuses.find((c) => c.value === status);
     if (customMatch) return Boolean(customMatch.resetsFolga);
   }
-  return (
-    status === 'pronto' ||
-    status === 'dispensado' ||
-    status === 'expediente' ||
-    status === 'adm'
-  );
+  return status === 'pronto' || status === 'expediente';
+}
+
+export function doesRecordResetFolga(
+  rec: Pick<EfetivoRecord, 'status' | 'secondaryStatuses'> | null | undefined,
+  customStatuses?: readonly EfetivoCustomStatus[]
+): boolean {
+  return getRecordStatuses(rec).some((s) => doesStatusResetFolga(s, customStatuses));
+}
+
+export function formatRecordStatusLabels(
+  rec: Pick<EfetivoRecord, 'status' | 'secondaryStatuses'>,
+  customStatuses?: readonly EfetivoCustomStatus[],
+  short = false
+): string {
+  return getRecordStatuses(rec)
+    .map((s) => {
+      const meta = resolveEfetivoStatusMeta(s, customStatuses);
+      return short ? meta.shortLabel : meta.label;
+    })
+    .join(' + ');
 }
 
 export interface EfetivoFolgaDayCell {
-  /** Current folga count on this date (0 on EXPD./ADM reset tags; increments on non-holiday weekdays). */
+  /** Current folga count on this date (0 on EXPD. reset tags; increments on non-holiday weekdays). */
   folgaCount: number;
   /** True when this date is a weekend, holiday, or sheet-wide off-day with no explicit status (rendered as "X"). */
   isOffDayX: boolean;
-  /** Exact token written to the Google Sheet cell for this day (EXPD., ADM, X, BAIXADO, FÉRIAS, or folga number). */
+  /** Exact token written to the Google Sheet cell for this day (EXPD., DISP., X, SSV, MISSÃO, BAIXADO, FÉRIAS, combined with +, or folga number). */
   sheetCode: string;
 }
 
 /**
- * Maps an explicit SISCOM status to its Google Sheets cell token according to the section's
- * ESCALA MEIO EXPEDIENTE conventions:
+ * Maps a SISCOM status to its Google Sheets cell token:
  * - pronto / expediente -> "EXPD."
- * - dispensado / adm    -> "ADM"
+ * - dispensado          -> "DISP."
  * - servico             -> "X"
+ * - saindo_servico      -> "SSV"
+ * - missao              -> "MISSÃO"
  * - baixado             -> "BAIXADO"
  * - ferias              -> "FÉRIAS"
- * - missao              -> "MISSÃO"
- * - saindo_servico      -> "SSV"
  */
 export function statusToSheetCode(
   status: EfetivoStatus,
   customStatuses?: readonly EfetivoCustomStatus[]
 ): string {
   if (status === 'pronto' || status === 'expediente') return 'EXPD.';
-  if (status === 'dispensado' || status === 'adm') return 'ADM';
+  if (status === 'dispensado' || status === 'adm') return 'DISP.';
   if (status === 'servico') return 'X';
+  if (status === 'saindo_servico') return 'SSV';
+  if (status === 'missao') return 'MISSÃO';
   if (status === 'baixado') return 'BAIXADO';
   if (status === 'ferias') return 'FÉRIAS';
-  if (status === 'missao') return 'MISSÃO';
-  if (status === 'saindo_servico') return 'SSV';
   return resolveEfetivoStatusMeta(status, customStatuses).shortLabel.toUpperCase();
 }
 
 /**
+ * Formats one or more statuses on the same day into a spreadsheet cell value.
+ * Places SSV first when combined (e.g., "SSV + EXPD.", "SSV + MISSÃO").
+ */
+export function statusesToSheetCode(
+  statuses: readonly EfetivoStatus[],
+  customStatuses?: readonly EfetivoCustomStatus[]
+): string {
+  if (statuses.length === 0) return '';
+  const ordered = [...statuses].sort((a, b) => {
+    if (a === 'saindo_servico' && b !== 'saindo_servico') return -1;
+    if (b === 'saindo_servico' && a !== 'saindo_servico') return 1;
+    return 0;
+  });
+  const tokens: string[] = [];
+  for (const s of ordered) {
+    const token = statusToSheetCode(s, customStatuses);
+    if (token && !tokens.includes(token)) {
+      tokens.push(token);
+    }
+  }
+  return tokens.join(' + ');
+}
+
+/**
  * Computes the spreadsheet-compatible "Contagem de Folga de Serviço" for a member across a set of dates.
+ * Includes auto-derived "Saindo de Serviço" (SSV) on the day after "Serviço" so Google Sheets always shows SSV.
  */
 export function computeMemberFolgaMap(
   member: Pick<EfetivoMember, 'id' | 'folgaOffset' | 'folgaOffsetDate'>,
@@ -1098,7 +1159,7 @@ export function computeMemberFolgaMap(
       (r) =>
         !r.isAutoDerived &&
         r.memberId === member.id &&
-        doesStatusResetFolga(r.status, customStatuses) &&
+        doesRecordResetFolga(r, customStatuses) &&
         r.startDate <= lastTarget
     )
     .map((r) => r.startDate)
@@ -1145,45 +1206,49 @@ export function computeMemberFolgaMap(
   let guard = 0;
   while (cur <= lastTarget && guard < 400) {
     guard++;
-    // If we hit the explicit offsetDate mid-walk and no duty occurred on offsetDate, sync offset cleanly
+    // If we hit the explicit offsetDate mid-walk, sync offset cleanly
     if (offsetDate && cur === offsetDate && walkStart !== offsetDate) {
       counter = Math.max(0, Math.min(365, Math.floor(member.folgaOffset || 0)));
     }
 
-    // Use explicit persisted records so auto-derived "Saindo de Serviço" does not overwrite spreadsheet folga numbers
-    const rec = resolveExplicitMemberRecordForDate(member.id, cur, records);
+    // Resolve effective record including auto-derived "Saindo de Serviço" so Sheets receives "SSV"
+    const rec = resolveMemberRecordForDate(member.id, cur, records);
+    const statuses = getRecordStatuses(rec);
     const isOffDay =
       !isEfetivoNotificationDay(parseDateKeyLocal(cur)) || Boolean(extraOffDayKeys?.has(cur));
 
     let sheetCode = '';
     let isOffDayX = false;
 
-    if (rec && doesStatusResetFolga(rec.status, customStatuses)) {
-      counter = 0;
-      sheetCode = statusToSheetCode(rec.status, customStatuses);
-    } else if (rec && rec.status === 'servico') {
-      // Serviço marks "X" on the spreadsheet and pauses the folga counter for that day
-      sheetCode = 'X';
-    } else if (rec && rec.status === 'baixado') {
-      sheetCode = 'BAIXADO';
-    } else if (rec && rec.status === 'ferias') {
-      sheetCode = 'FÉRIAS';
-    } else if (rec && rec.status === 'missao') {
-      sheetCode = 'MISSÃO';
+    if (statuses.length > 0) {
+      sheetCode = statusesToSheetCode(statuses, customStatuses);
+      const resets = statuses.some((s) => doesStatusResetFolga(s, customStatuses));
+      const pauses = statuses.some(
+        (s) =>
+          s === 'servico' ||
+          s === 'baixado' ||
+          s === 'ferias' ||
+          s === 'missao' ||
+          s === 'dispensado' ||
+          s === 'adm'
+      );
+
+      if (resets) {
+        counter = 0;
+      } else if (pauses) {
+        // Pauses folga counter without resetting
+      } else if (isOffDay) {
+        isOffDayX = true;
+      } else {
+        // E.g. pure SSV (Saindo de Serviço) on a workday continues counting meio-expediente folga
+        counter += 1;
+      }
     } else if (isOffDay) {
       isOffDayX = true;
-      if (rec) {
-        sheetCode = statusToSheetCode(rec.status, customStatuses);
-      } else {
-        sheetCode = 'X';
-      }
+      sheetCode = 'X';
     } else {
       counter += 1;
-      if (rec) {
-        sheetCode = statusToSheetCode(rec.status, customStatuses);
-      } else {
-        sheetCode = String(counter);
-      }
+      sheetCode = String(counter);
     }
 
     if (targetSet.has(cur)) {
@@ -1199,4 +1264,5 @@ export function computeMemberFolgaMap(
 
   return result;
 }
+
 

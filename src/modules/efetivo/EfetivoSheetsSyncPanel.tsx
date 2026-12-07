@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   FileUp,
   LogOut,
+  Palette,
   Plus,
   RefreshCw,
   Save,
@@ -28,7 +29,9 @@ import {
   EscalaSyncPlan,
   GoogleSheetTabInfo,
   applyPushToGoogleSheet,
+  applySiscomColorsAndLegendToExistingSheet,
   buildEscalaSyncPlan,
+  buildSiscomSheetLegendItems,
   createEscalaGoogleSpreadsheet,
   extractSpreadsheetId,
   fetchSpreadsheetMetadata,
@@ -68,6 +71,14 @@ type PendingConfirmation =
   | {
       kind: 'create_sheet';
       title: string;
+      year: number;
+      month: number;
+    }
+  | {
+      kind: 'apply_colors';
+      spreadsheetId: string;
+      spreadsheetTitle: string;
+      tabName: string;
       year: number;
       month: number;
     };
@@ -349,7 +360,29 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
     const monthLabel = MONTH_NAMES_PT[selectedMonth - 1] || String(selectedMonth);
     setPendingConfirmation({
       kind: 'create_sheet',
-      title: `ESCALA MEIO EXPEDIENTE - ${monthLabel.toUpperCase()} ${selectedYear}`,
+      title: `SISCOM PRONTO DA SEÇÃO - ${monthLabel.toUpperCase()} ${selectedYear}`,
+      year: selectedYear,
+      month: selectedMonth,
+    });
+  };
+
+  const handleOpenApplyColorsConfirmation = () => {
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    if (!googleSession.connected) {
+      setErrorMsg('Conecte sua conta Google primeiro.');
+      return;
+    }
+    const cleanId = extractSpreadsheetId(sheetInput);
+    if (!cleanId || !selectedTab.trim()) {
+      setErrorMsg('Informe a planilha e selecione a aba primeiro.');
+      return;
+    }
+    setPendingConfirmation({
+      kind: 'apply_colors',
+      spreadsheetId: cleanId,
+      spreadsheetTitle: sheetTitle.trim() || 'Planilha de Escala',
+      tabName: selectedTab.trim(),
       year: selectedYear,
       month: selectedMonth,
     });
@@ -423,7 +456,7 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
         });
         setSheetInput(created.spreadsheetId);
         setSheetTitle(created.title);
-        setTabs([{ sheetId: 0, title: created.tabName }]);
+        setTabs([{ sheetId: created.sheetId, title: created.tabName }]);
         setSelectedTab(created.tabName);
 
         await saveSheetsConfig({
@@ -434,12 +467,27 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
           sheetMonth: pendingConfirmation.month,
           sheetLastSyncedAt: nowIso,
           sheetLastSyncedBy: actorName,
-          auditSummary: `Criou e vinculou planilha Google Sheets "${created.title}" (${members.length} militares)`,
+          auditSummary: `Criou e vinculou planilha SISCOM Google Sheets "${created.title}" com cores e legenda (${members.length} militares)`,
         });
         clearPendingSheetSync();
         setPendingConfirmation(null);
         setNoticeMsg(
-          `Planilha "${created.title}" criada no Google Sheets com ${members.length} militares e vinculada ao SISCOM.`
+          `Planilha "${created.title}" criada no Google Sheets com cores automáticas, legenda de cores e ${members.length} militares — já vinculada ao SISCOM.`
+        );
+        return;
+      }
+
+      if (pendingConfirmation.kind === 'apply_colors') {
+        await applySiscomColorsAndLegendToExistingSheet({
+          spreadsheetId: pendingConfirmation.spreadsheetId,
+          tabName: pendingConfirmation.tabName,
+          year: pendingConfirmation.year,
+          month: pendingConfirmation.month,
+          customStatuses: efetivoConfig.customStatuses,
+        });
+        setPendingConfirmation(null);
+        setNoticeMsg(
+          `Formatação de cores automáticas e Legenda de Cores aplicadas na aba "${pendingConfirmation.tabName}".`
         );
         return;
       }
@@ -550,13 +598,18 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
           <FileSpreadsheet className="w-4 h-4 text-[#83B499] shrink-0" />
           <div>
             <div className="text-xs font-semibold text-[#F4E6C4]">
-              Sincronização automática com Google Sheets — Escala Meio Expediente
+              Sincronização automática com Google Sheets — Pronto da Seção
             </div>
             <div className="text-[11px] text-[#98A89F]">
-              Mapeamento adaptado: <strong className="text-[#DCE5DF]">Pronto ↔ EXPD.</strong> ·{' '}
-              <strong className="text-[#DCE5DF]">Dispensado ↔ ADM</strong> ·{' '}
-              <strong className="text-[#DCE5DF]">Serviço ↔ X</strong> (detalhe do serviço fica salvo no SISCOM) ·{' '}
-              <strong className="text-[#DCE5DF]">Baixado / Férias</strong>. Ao fazer login no Google ou voltar à aba, o SISCOM puxa alterações da planilha automaticamente.
+              Códigos oficiais:{' '}
+              <strong className="text-[#DCE5DF]">Pronto ↔ EXPD.</strong> ·{' '}
+              <strong className="text-[#DCE5DF]">Dispensado ↔ DISP.</strong> ·{' '}
+              <strong className="text-[#DCE5DF]">Serviço ↔ X</strong> ·{' '}
+              <strong className="text-[#DCE5DF]">Saindo de Serviço ↔ SSV</strong> ·{' '}
+              <strong className="text-[#DCE5DF]">Missão ↔ MISSÃO</strong> ·{' '}
+              <strong className="text-[#DCE5DF]">Baixado</strong> ·{' '}
+              <strong className="text-[#DCE5DF]">Férias</strong> ·{' '}
+              <strong className="text-[#DCE5DF]">Combinados com "+"</strong> (ex.: SSV + EXPD.).
             </div>
           </div>
         </div>
@@ -840,10 +893,25 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
             type="button"
             disabled={!googleSession.connected || preparingAction !== null}
             onClick={handleOpenCreateSheetConfirmation}
-            className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-3 text-xs disabled:opacity-50"
+            className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-3 text-xs border-[#83B499]/40 text-[#C6EAD4] hover:bg-[#2D5A43]/25 disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Criar nova planilha</span>
+            <span>Criar planilha SISCOM (cores + legenda)</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={
+              !googleSession.connected ||
+              !resolvedSpreadsheetId ||
+              !selectedTab.trim() ||
+              preparingAction !== null
+            }
+            onClick={handleOpenApplyColorsConfirmation}
+            className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-3 text-xs disabled:opacity-50"
+          >
+            <Palette className="w-3.5 h-3.5 text-[#DFBC75]" />
+            <span>Aplicar cores e legenda na aba</span>
           </button>
 
           <button
@@ -881,7 +949,9 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
             <div className="min-w-0 flex-1 space-y-1">
               <div className="text-xs font-semibold text-[#FFF2CE]">
                 {pendingConfirmation.kind === 'create_sheet'
-                  ? 'Confirmar criação de nova planilha no Google Sheets'
+                  ? 'Confirmar criação da nova planilha SISCOM (com cores e legenda)'
+                  : pendingConfirmation.kind === 'apply_colors'
+                  ? 'Confirmar aplicação de cores automáticas e Legenda de Cores'
                   : pendingConfirmation.kind === 'csv_import'
                   ? 'Confirmar importação do arquivo CSV para o SISCOM'
                   : pendingConfirmation.kind === 'pull'
@@ -892,18 +962,48 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
               </div>
 
               {pendingConfirmation.kind === 'create_sheet' ? (
-                <div className="text-[11px] text-[#E3D5B1] space-y-1">
+                <div className="text-[11px] text-[#E3D5B1] space-y-2">
                   <p>
-                    Será criada uma nova planilha no seu Google Drive chamada{' '}
-                    <strong className="text-white">{pendingConfirmation.title}</strong> com o modelo
-                    oficial de <strong>ESCALA MEIO EXPEDIENTE</strong>, incluindo{' '}
-                    <strong>{members.length} militares</strong>, feriados/finais de semana (X) e
-                    contagem de folga.
+                    Será criada uma nova planilha completa no seu Google Drive chamada{' '}
+                    <strong className="text-white">{pendingConfirmation.title}</strong> com{' '}
+                    <strong>{members.length} militares</strong>, formatação condicional automática por cor, cabeçalho congelado, finais de semana/feriados e a tabela{' '}
+                    <strong className="text-white">LEGENDA DE CORES</strong> abaixo do efetivo.
                   </p>
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {buildSiscomSheetLegendItems(efetivoConfig.customStatuses).map((item) => (
+                      <span
+                        key={item.code}
+                        style={{ backgroundColor: item.bgHex, color: item.fgHex }}
+                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold"
+                      >
+                        {item.code} — {item.label}
+                      </span>
+                    ))}
+                  </div>
                   <p className="text-[10px] text-[#C8B996]">
                     Militares incluídos:{' '}
                     {members.map((m) => formatEfetivoMemberLabel(m)).join(', ')}.
                   </p>
+                </div>
+              ) : pendingConfirmation.kind === 'apply_colors' ? (
+                <div className="text-[11px] text-[#E3D5B1] space-y-2">
+                  <p>
+                    Serão aplicadas regras de cores automáticas (formatação condicional) na aba{' '}
+                    <strong className="text-white">{pendingConfirmation.tabName}</strong> da planilha{' '}
+                    <strong className="text-white">{pendingConfirmation.spreadsheetTitle}</strong> e gravada a tabela{' '}
+                    <strong className="text-white">LEGENDA DE CORES</strong> logo abaixo da lista de militares.
+                  </p>
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {buildSiscomSheetLegendItems(efetivoConfig.customStatuses).map((item) => (
+                      <span
+                        key={item.code}
+                        style={{ backgroundColor: item.bgHex, color: item.fgHex }}
+                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold"
+                      >
+                        {item.code} — {item.label}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               ) : (
                 <div className="text-[11px] text-[#E3D5B1] space-y-1.5">

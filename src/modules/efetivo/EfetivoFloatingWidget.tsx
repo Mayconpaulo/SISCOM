@@ -32,6 +32,8 @@ import {
   formatRecordPeriodLabel,
   formatShortPtBrDate,
   formatWeekdayShortPtBr,
+  getRecordStatuses,
+  recordHasStatus,
   resolveMemberRecordForDate,
 } from './efetivoTypes';
 
@@ -137,7 +139,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
   const prontoSelectedCount = useMemo(() => {
     let count = 0;
     for (const m of members) {
-      if (selectedStatusByMember[m.id]?.status === 'pronto') {
+      if (recordHasStatus(selectedStatusByMember[m.id], 'pronto')) {
         count++;
       }
     }
@@ -319,17 +321,17 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                         }
                       : undefined
                   }
-                  onSubmit={async ({ status, detail, startDate, endDate }) => {
+                  onSubmit={async ({ status, secondaryStatuses, detail, startDate, endDate }) => {
                     await saveMemberStatus({
                       memberId: editingMember.id,
                       status,
+                      secondaryStatuses,
                       detail,
                       startDate,
                       endDate,
                       existingRecordId:
                         editingRecord &&
                         !editingRecord.isAutoDerived &&
-                        editingRecord.status === status &&
                         editingRecord.startDate === startDate &&
                         editingRecord.endDate === endDate
                           ? editingRecord.id
@@ -439,7 +441,9 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                   <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#0A110D]/75 overflow-hidden max-h-[300px] overflow-y-auto">
                     {members.map((member) => {
                       const rec = selectedStatusByMember[member.id];
-                      const meta = rec ? resolveStatusMeta(rec.status) : null;
+                      const recStatuses = getRecordStatuses(rec);
+                      const recMetas = recStatuses.map((s) => resolveStatusMeta(s));
+                      const meta = recMetas[0] ?? null;
                       const folgaCell = selectedFolgaByMember[member.id];
                       const editable = canEditMember(member.id);
                       const isMe = member.id === myMemberId;
@@ -522,17 +526,22 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                                   {folgaCell.isOffDayX && !meta ? 'X' : `F:${folgaCell.folgaCount}`}
                                 </span>
                               )}
-                              {meta ? (
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${meta.badgeClass}`}
-                                >
-                                  <span>{meta.shortLabel}</span>
-                                  {rec?.isAutoDerived && (
-                                    <span className="text-[9px] uppercase tracking-wide opacity-80">
-                                      auto
+                              {recMetas.length > 0 ? (
+                                <div className="flex flex-wrap items-center justify-end gap-1 max-w-[175px]">
+                                  {recMetas.map((stMeta, idx) => (
+                                    <span
+                                      key={stMeta.value}
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${stMeta.badgeClass}`}
+                                    >
+                                      <span>{stMeta.shortLabel}</span>
+                                      {idx === 0 && rec?.isAutoDerived && (
+                                        <span className="text-[9px] uppercase tracking-wide opacity-80">
+                                          auto
+                                        </span>
+                                      )}
                                     </span>
-                                  )}
-                                </span>
+                                  ))}
+                                </div>
                               ) : (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-white/[0.1] bg-white/[0.04] text-[11px] text-[#8FA197]">
                                   Não informado

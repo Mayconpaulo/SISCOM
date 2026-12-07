@@ -24,6 +24,7 @@ import {
   EfetivoStatus,
   EfetivoStatusColorKey,
   formatEfetivoMemberLabel,
+  formatRecordStatusLabels,
   formatShortPtBrDate,
   isValidEfetivoMemberId,
   isValidEfetivoStatusId,
@@ -410,9 +411,20 @@ export function subscribeEfetivoRecords(
       for (const d of snap.docs) {
         const data = d.data() as EfetivoRecord;
         if (!data || !isValidEfetivoMemberId(data.memberId)) continue;
+        const cleanSecondary = Array.isArray(data.secondaryStatuses)
+          ? Array.from(
+              new Set(
+                data.secondaryStatuses.filter(
+                  (s): s is EfetivoStatus =>
+                    typeof s === 'string' && isValidEfetivoStatusId(s) && s !== data.status
+                )
+              )
+            ).slice(0, 4)
+          : [];
         records.push({
           ...data,
           id: data.id || d.id,
+          ...(cleanSecondary.length > 0 ? { secondaryStatuses: cleanSecondary } : {}),
         });
       }
       onData(records);
@@ -761,6 +773,7 @@ export async function saveEfetivoStatusRecord(params: {
   memberId: EfetivoMemberId;
   memberLabel: string;
   status: EfetivoStatus;
+  secondaryStatuses?: EfetivoStatus[];
   detail: string;
   startDate: string;
   endDate: string;
@@ -778,20 +791,34 @@ export async function saveEfetivoStatusRecord(params: {
     throw new Error('Etiqueta de situação inválida.');
   }
 
-  const meta = resolveEfetivoStatusMeta(params.status, params.customStatuses);
+  const cleanSecondary = Array.isArray(params.secondaryStatuses)
+    ? Array.from(
+        new Set(
+          params.secondaryStatuses
+            .map((s) => (typeof s === 'string' ? s.trim() : ''))
+            .filter((s) => isValidEfetivoStatusId(s) && s !== params.status)
+        )
+      ).slice(0, 4)
+    : [];
+
+  const allStatuses: EfetivoStatus[] = [params.status, ...cleanSecondary];
+  const allMetas = allStatuses.map((s) => resolveEfetivoStatusMeta(s, params.customStatuses));
+  const detailRequiredMeta = allMetas.find((m) => m.needsDetail);
+  const needsPeriod = allMetas.some((m) => m.needsPeriod);
+
   const cleanDetail = params.detail.replace(/\s+/g, ' ').trim().slice(0, 160);
-  if (meta.needsDetail && cleanDetail.length === 0) {
+  if (detailRequiredMeta && cleanDetail.length === 0) {
     throw new Error(
-      params.status === 'servico'
+      detailRequiredMeta.value === 'servico'
         ? 'Informe qual serviço você está tirando.'
-        : params.status === 'missao'
+        : detailRequiredMeta.value === 'missao'
         ? 'Informe qual missão você está cumprindo.'
-        : `Informe o detalhe para ${meta.label}.`
+        : `Informe o detalhe para ${detailRequiredMeta.label}.`
     );
   }
 
   const startDate = params.startDate.trim();
-  const endDate = meta.needsPeriod ? params.endDate.trim() || startDate : startDate;
+  const endDate = needsPeriod ? params.endDate.trim() || startDate : startDate;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
     throw new Error('Informe datas válidas.');
   }
@@ -811,7 +838,7 @@ export async function saveEfetivoStatusRecord(params: {
       status: params.status,
       startDate,
       endDate,
-      needsPeriod: meta.needsPeriod,
+      needsPeriod,
     });
 
   const path = `${RECORDS_COLLECTION}/${recordId}`;
@@ -823,6 +850,7 @@ export async function saveEfetivoStatusRecord(params: {
     if (snap.exists()) {
       await updateDoc(ref, {
         status: params.status,
+        secondaryStatuses: cleanSecondary,
         detail: cleanDetail,
         startDate,
         endDate,
@@ -835,6 +863,7 @@ export async function saveEfetivoStatusRecord(params: {
         id: recordId,
         memberId: params.memberId,
         status: params.status,
+        secondaryStatuses: cleanSecondary,
         detail: cleanDetail,
         startDate,
         endDate,
@@ -853,10 +882,12 @@ export async function saveEfetivoStatusRecord(params: {
         ? formatShortPtBrDate(startDate)
         : `${formatShortPtBrDate(startDate)} a ${formatShortPtBrDate(endDate)}`;
 
+    const combinedLabel = allMetas.map((m) => m.label).join(' + ');
+
     void logActivity({
       module: 'efetivo',
       action: 'set_status',
-      summary: `${params.memberLabel}: ${meta.label} (${periodText})`,
+      summary: `${params.memberLabel}: ${combinedLabel} (${periodText})`,
       detail: cleanDetail || undefined,
     });
 
@@ -877,11 +908,11 @@ export async function deleteEfetivoRecord(
   const path = `${RECORDS_COLLECTION}/${record.id}`;
   try {
     await deleteDoc(doc(db, RECORDS_COLLECTION, record.id));
-    const meta = resolveEfetivoStatusMeta(record.status, customStatuses);
+    const combinedLabel = formatRecordStatusLabels(record, customStatuses, false);
     void logActivity({
       module: 'efetivo',
       action: 'delete_status',
-      summary: `Removeu registro de ${memberLabel} (${meta.label})`,
+      summary: `Removeu registro de ${memberLabel} (${combinedLabel})`,
       detail:
         record.startDate === record.endDate
           ? formatShortPtBrDate(record.startDate)

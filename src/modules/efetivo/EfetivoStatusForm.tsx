@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Briefcase,
   Building2,
@@ -10,6 +10,7 @@ import {
   Compass,
   HeartPulse,
   Info,
+  Layers,
   LogOut,
   Palmtree,
   Shield,
@@ -25,6 +26,8 @@ import {
   formatFullPtBrDate,
   formatLocalDateKey,
   formatShortPtBrDate,
+  getRecordStatuses,
+  statusesToSheetCode,
 } from './efetivoTypes';
 
 interface EfetivoStatusFormProps {
@@ -40,6 +43,7 @@ interface EfetivoStatusFormProps {
   compact?: boolean;
   onSubmit: (payload: {
     status: EfetivoStatus;
+    secondaryStatuses: EfetivoStatus[];
     detail: string;
     startDate: string;
     endDate: string;
@@ -71,12 +75,19 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
   compact = false,
   onSubmit,
 }) => {
-  const { activeStatuses, resolveStatusMeta } = useEfetivo();
+  const { activeStatuses, efetivoConfig, resolveStatusMeta } = useEfetivo();
   const defaultStatusValue: EfetivoStatus = activeStatuses[0]?.value ?? 'pronto';
   const effectiveTodayKey = todayKey || formatLocalDateKey(new Date());
-  const [status, setStatus] = useState<EfetivoStatus>(
-    initialRecord?.status ?? defaultStatusValue
-  );
+
+  const initialStatusesKey = useMemo(() => {
+    const list = getRecordStatuses(initialRecord);
+    return list.length > 0 ? list.join('|') : defaultStatusValue;
+  }, [initialRecord, defaultStatusValue]);
+
+  const [selectedStatuses, setSelectedStatuses] = useState<EfetivoStatus[]>(() => {
+    const list = getRecordStatuses(initialRecord);
+    return list.length > 0 ? list : [defaultStatusValue];
+  });
   const [detail, setDetail] = useState<string>(initialRecord?.detail ?? '');
   const [startDate, setStartDate] = useState<string>(
     initialRecord && !initialRecord.isAutoDerived ? initialRecord.startDate : defaultDateKey
@@ -91,7 +102,8 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
   const detailInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    setStatus(initialRecord?.status ?? defaultStatusValue);
+    const list = getRecordStatuses(initialRecord);
+    setSelectedStatuses(list.length > 0 ? list : [defaultStatusValue]);
     setDetail(initialRecord?.detail ?? '');
     setStartDate(
       initialRecord && !initialRecord.isAutoDerived ? initialRecord.startDate : defaultDateKey
@@ -102,7 +114,7 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
     setErrorMsg(null);
   }, [
     initialRecord?.id,
-    initialRecord?.status,
+    initialStatusesKey,
     initialRecord?.detail,
     initialRecord?.startDate,
     initialRecord?.endDate,
@@ -111,7 +123,23 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
     defaultStatusValue,
   ]);
 
-  const meta = resolveStatusMeta(status);
+  const selectedMetas = useMemo(
+    () => selectedStatuses.map((s) => resolveStatusMeta(s)),
+    [selectedStatuses, resolveStatusMeta]
+  );
+  const detailMeta = useMemo(
+    () => selectedMetas.find((m) => m.needsDetail) ?? null,
+    [selectedMetas]
+  );
+  const periodMeta = useMemo(
+    () => selectedMetas.find((m) => m.needsPeriod) ?? null,
+    [selectedMetas]
+  );
+  const resetFolgaMeta = useMemo(
+    () => selectedMetas.find((m) => m.resetsFolga) ?? null,
+    [selectedMetas]
+  );
+  const hasServico = selectedStatuses.includes('servico');
   const isAutoRecord = Boolean(initialRecord?.isAutoDerived);
   const activeSingleDate = startDate || defaultDateKey;
   const nextDayAfterServico = addDaysToKey(activeSingleDate, 1);
@@ -124,60 +152,97 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
     onDateChange?.(nextKey);
   };
 
-  const handleSelectStatus = (next: EfetivoStatus) => {
-    const prevWasAuto = isAutoRecord && status === 'saindo_servico';
-    setStatus(next);
+  const handleToggleStatus = (clicked: EfetivoStatus) => {
     setErrorMsg(null);
-    if (prevWasAuto && next !== 'saindo_servico' && detail.startsWith('Pós:')) {
+    const alreadySelected = selectedStatuses.includes(clicked);
+    const clickedMeta = resolveStatusMeta(clicked);
+
+    let nextList: EfetivoStatus[];
+    if (alreadySelected) {
+      // Always keep at least 1 status selected
+      if (selectedStatuses.length <= 1) return;
+      nextList = selectedStatuses.filter((s) => s !== clicked);
+    } else {
+      if (selectedStatuses.length >= 5) {
+        setErrorMsg('Selecione no máximo 5 situações simultâneas no mesmo dia.');
+        return;
+      }
+      nextList = [...selectedStatuses, clicked];
+    }
+
+    // Order SSV first if combined, and if a status needs detail (servico/missao) put it first unless SSV is present
+    // Wait: Firestore rule checks `!(data.status in ['servico', 'missao']) || data.detail.size() >= 1`,
+    // and our client validates detail whenever ANY selected status needs detail, so keeping insertion order with SSV first is super clean!
+    nextList = [...nextList].sort((a, b) => {
+      if (a === 'saindo_servico' && b !== 'saindo_servico') return -1;
+      if (b === 'saindo_servico' && a !== 'saindo_servico') return 1;
+      return 0;
+    });
+
+    setSelectedStatuses(nextList);
+
+    if (
+      isAutoRecord &&
+      !nextList.includes('saindo_servico') &&
+      detail.startsWith('Pós:')
+    ) {
       setDetail('');
     }
-    const nextMeta = resolveStatusMeta(next);
-    if (nextMeta.needsPeriod) {
+
+    const nextNeedsPeriod = nextList.some((s) => resolveStatusMeta(s).needsPeriod);
+    if (nextNeedsPeriod) {
       const baseDate = startDate || defaultDateKey;
       setStartDate(baseDate);
       if (!endDate || endDate <= baseDate) {
-        setEndDate(addDaysToKey(baseDate, next === 'ferias' ? 14 : 2));
+        setEndDate(addDaysToKey(baseDate, nextList.includes('ferias') ? 14 : 2));
       }
     } else {
       const baseDate = allowDateChange ? startDate || defaultDateKey : defaultDateKey;
       setStartDate(baseDate);
       setEndDate(baseDate);
     }
-    if (nextMeta.needsDetail) {
+
+    if (!alreadySelected && clickedMeta.needsDetail) {
       window.setTimeout(() => detailInputRef.current?.focus(), 40);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (selectedStatuses.length === 0) return;
     const cleanDetail = detail.trim();
 
-    if (meta.needsDetail && !cleanDetail) {
+    if (detailMeta && !cleanDetail) {
       setErrorMsg(
-        status === 'servico'
+        detailMeta.value === 'servico'
           ? 'Digite qual serviço antes de salvar.'
-          : status === 'missao'
+          : detailMeta.value === 'missao'
           ? 'Digite qual missão antes de salvar.'
-          : `Digite o detalhe para ${meta.label} antes de salvar.`
+          : `Digite o detalhe para ${detailMeta.label} antes de salvar.`
       );
       detailInputRef.current?.focus();
       return;
     }
 
+    const needsPeriod = Boolean(periodMeta);
     const effectiveStart =
-      meta.needsPeriod || allowDateChange ? startDate || defaultDateKey : defaultDateKey;
-    const effectiveEnd = meta.needsPeriod ? endDate || effectiveStart : effectiveStart;
+      needsPeriod || allowDateChange ? startDate || defaultDateKey : defaultDateKey;
+    const effectiveEnd = needsPeriod ? endDate || effectiveStart : effectiveStart;
 
     if (effectiveEnd < effectiveStart) {
       setErrorMsg('A data final não pode ser anterior à data inicial.');
       return;
     }
 
+    const primaryStatus = selectedStatuses[0];
+    const secondaryStatuses = selectedStatuses.slice(1);
+
     setSaving(true);
     setErrorMsg(null);
     try {
       await onSubmit({
-        status,
+        status: primaryStatus,
+        secondaryStatuses,
         detail: cleanDetail,
         startDate: effectiveStart,
         endDate: effectiveEnd,
@@ -204,11 +269,12 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
 
   const yesterdayKey = addDaysToKey(effectiveTodayKey, -1);
   const tomorrowKey = addDaysToKey(effectiveTodayKey, 1);
+  const combinedSheetPreview = statusesToSheetCode(selectedStatuses, efetivoConfig.customStatuses);
 
   return (
     <form onSubmit={handleSubmit} className={compact ? 'space-y-3' : 'space-y-4'}>
       {/* Single-day date picker when editing availability for previous, current, or upcoming days */}
-      {allowDateChange && !meta.needsPeriod && (
+      {allowDateChange && !periodMeta && (
         <div className="rounded-xl border border-white/[0.09] bg-[#0A110D]/80 p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#E5C17B]">
@@ -255,26 +321,35 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
         <div className="rounded-xl border border-orange-400/35 bg-orange-500/12 px-3 py-2 flex items-start gap-2 text-[11px] text-orange-100 leading-snug">
           <Info className="w-3.5 h-3.5 text-orange-300 shrink-0 mt-0.5" />
           <span>
-            Etiqueta <strong>Saindo de Serviço</strong> gerada automaticamente por causa do serviço em{' '}
+            Etiqueta <strong>Saindo de Serviço (SSV)</strong> gerada automaticamente por causa do serviço em{' '}
             <strong>
               {formatShortPtBrDate(
                 initialRecord?.autoSourceDate || addDaysToKey(activeSingleDate, -1)
               )}
             </strong>
-            . Escolha outra condição abaixo caso precise substituir este dia.
+            . Clique em <strong>Pronto</strong> ou <strong>Missão</strong> para combinar com Saindo de Serviço, ou desmarque SSV para substituir.
           </span>
         </div>
       )}
 
-      {/* Dynamic Active Status Options Grid */}
+      {/* Multi-select helper header */}
+      <div className="flex items-center justify-between gap-2 text-[11px] text-[#9EB0A6] px-0.5">
+        <span className="inline-flex items-center gap-1.5">
+          <Layers className="w-3.5 h-3.5 text-[#DFBC75] shrink-0" />
+          <span>Pode marcar mais de uma situação (ex.: Saindo de Sv + Pronto ou Missão)</span>
+        </span>
+      </div>
+
+      {/* Dynamic Active Status Options Grid (Multi-Select Toggles) */}
       <div className={`grid ${compact ? 'grid-cols-2 gap-1.5' : 'grid-cols-2 sm:grid-cols-3 gap-2'}`}>
         {activeStatuses.map((item) => {
-          const active = status === item.value;
+          const active = selectedStatuses.includes(item.value);
           return (
             <button
               key={item.value}
               type="button"
-              onClick={() => handleSelectStatus(item.value)}
+              aria-pressed={active}
+              onClick={() => handleToggleStatus(item.value)}
               className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-left flex items-center gap-1.5 transition-all cursor-pointer ${
                 active
                   ? `${item.buttonActiveClass} shadow-[0_6px_18px_rgba(0,0,0,0.35)]`
@@ -285,27 +360,48 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
               <span className="opacity-90 shrink-0">
                 {STATUS_ICONS[item.value] || <Tag className="w-4 h-4 shrink-0" />}
               </span>
-              <span className="text-xs font-semibold truncate">{item.label}</span>
+              <span className="text-xs font-semibold truncate flex-1">{item.label}</span>
+              {active && <Check className="w-3.5 h-3.5 shrink-0 opacity-90" />}
             </button>
           );
         })}
       </div>
 
-      {/* Folga reset hint for custom/legacy tags that reset folga */}
-      {meta.resetsFolga && status !== 'servico' && (
-        <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/12 px-3 py-2 flex items-start gap-2 text-[11px] text-indigo-100 leading-snug">
-          <Info className="w-3.5 h-3.5 text-indigo-300 shrink-0 mt-0.5" />
-          <span>
-            Marcar <strong>{meta.shortLabel}</strong> zera a contagem de folga neste dia — o próximo dia útil reinicia automaticamente em <strong>1</strong>.
+      {/* Live preview when multiple statuses are combined */}
+      {selectedMetas.length > 1 && (
+        <div className="rounded-xl border border-indigo-400/35 bg-indigo-500/12 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-indigo-100">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-indigo-200/90 font-medium">Combinado:</span>
+            {selectedMetas.map((m) => (
+              <span
+                key={m.value}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${m.badgeClass}`}
+              >
+                {m.shortLabel}
+              </span>
+            ))}
+          </div>
+          <span className="font-mono text-[10px] text-indigo-200">
+            Planilha: <strong className="text-white">{combinedSheetPreview}</strong>
           </span>
         </div>
       )}
 
-      {/* Text input for Serviço / Missão */}
-      {meta.needsDetail && (
+      {/* Folga reset hint */}
+      {resetFolgaMeta && !hasServico && (
+        <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 flex items-start gap-2 text-[11px] text-emerald-100 leading-snug">
+          <Info className="w-3.5 h-3.5 text-emerald-300 shrink-0 mt-0.5" />
+          <span>
+            Marcar <strong>{resetFolgaMeta.shortLabel}</strong> (EXPD. na planilha) zera a contagem de folga neste dia — o próximo dia útil reinicia em <strong>1</strong>.
+          </span>
+        </div>
+      )}
+
+      {/* Text input for Serviço / Missão / custom detail tags */}
+      {detailMeta && (
         <div className="space-y-1.5">
           <label className="block text-[11px] font-medium uppercase tracking-wider text-[#DFBC75]">
-            {meta.detailLabel}
+            {detailMeta.detailLabel}
           </label>
           <input
             ref={detailInputRef}
@@ -316,15 +412,15 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
               setDetail(e.target.value);
               if (errorMsg) setErrorMsg(null);
             }}
-            placeholder={meta.detailPlaceholder}
+            placeholder={detailMeta.detailPlaceholder}
             className="siscom-input !min-h-[42px] text-sm"
           />
-          {status === 'servico' && (
+          {hasServico && (
             <p className="text-[11px] text-orange-200/90 flex items-center gap-1.5 pt-0.5">
               <LogOut className="w-3.5 h-3.5 text-orange-300 shrink-0" />
               <span>
                 Em <strong>{formatShortPtBrDate(nextDayAfterServico)}</strong> (dia seguinte), a etiqueta{' '}
-                <strong>Saindo de Serviço</strong> aparecerá automaticamente.
+                <strong>Saindo de Serviço (SSV)</strong> aparecerá automaticamente no SISCOM e na planilha.
               </span>
             </p>
           )}
@@ -332,12 +428,12 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
       )}
 
       {/* Period date range for Baixado / Férias */}
-      {meta.needsPeriod && (
+      {periodMeta && (
         <div className="rounded-xl border border-white/[0.1] bg-[#0A110D]/75 p-3 space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-medium text-[#E5C17B]">
             <CalendarRange className="w-4 h-4 shrink-0" />
             <span>
-              Período de {meta.label.toLowerCase()} (dispensa informar novamente durante esses dias)
+              Período de {periodMeta.label.toLowerCase()} (dispensa informar novamente durante esses dias)
             </span>
           </div>
 
@@ -385,19 +481,21 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
             </p>
           )}
 
-          <div className="space-y-1 pt-0.5">
-            <label className="block text-[10px] uppercase tracking-wider text-[#98A89F]">
-              {meta.detailLabel}
-            </label>
-            <input
-              type="text"
-              maxLength={160}
-              value={detail}
-              onChange={(e) => setDetail(e.target.value)}
-              placeholder={meta.detailPlaceholder}
-              className="siscom-input !min-h-[38px] text-xs"
-            />
-          </div>
+          {!detailMeta && (
+            <div className="space-y-1 pt-0.5">
+              <label className="block text-[10px] uppercase tracking-wider text-[#98A89F]">
+                {periodMeta.detailLabel}
+              </label>
+              <input
+                type="text"
+                maxLength={160}
+                value={detail}
+                onChange={(e) => setDetail(e.target.value)}
+                placeholder={periodMeta.detailPlaceholder}
+                className="siscom-input !min-h-[38px] text-xs"
+              />
+            </div>
+          )}
         </div>
       )}
 

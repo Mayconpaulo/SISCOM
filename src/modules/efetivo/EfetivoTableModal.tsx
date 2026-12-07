@@ -41,14 +41,17 @@ import {
   formatEfetivoMemberLabel,
   formatFullPtBrDate,
   formatRecordPeriodLabel,
+  formatRecordStatusLabels,
   formatShortPtBrDate,
   formatWeekdayShortPtBr,
   getMondayOfWeekKey,
   getMonthDateKeys,
+  getRecordStatuses,
   isBrazilianHolidayDate,
   isWeekendDateKey,
   parseDateKeyLocal,
   parseRankAndWarName,
+  recordHasStatus,
   resolveMemberRecordForDate,
 } from './efetivoTypes';
 
@@ -1565,7 +1568,7 @@ export const EfetivoTableModal: React.FC = () => {
                   </span>
                 </th>
                 <th
-                  title="Dias de folga acumulados até hoje (zera em EXPD., ADM ou Serviço)"
+                  title="Dias de folga acumulados até hoje (zera em Pronto / EXPD.)"
                   className="sticky left-[170px] z-20 bg-[#0E1712] px-2 py-2.5 text-center font-semibold text-[#DFBC75] border-r border-white/[0.12] w-[66px] min-w-[66px]"
                 >
                   <div className="text-[10px] uppercase tracking-wider">Folga</div>
@@ -1676,7 +1679,9 @@ export const EfetivoTableModal: React.FC = () => {
 
                       {dateKeys.map((dk) => {
                         const rec = resolveMemberRecordForDate(member.id, dk, records);
-                        const meta = rec ? resolveStatusMeta(rec.status) : null;
+                        const recStatuses = getRecordStatuses(rec);
+                        const recMetas = recStatuses.map((s) => resolveStatusMeta(s));
+                        const meta = recMetas[0] ?? null;
                         const folgaCell = folgaByMemberByDate[member.id]?.[dk];
                         const isToday = dk === todayKey;
                         const isWeekend = isWeekendDateKey(dk);
@@ -1688,8 +1693,12 @@ export const EfetivoTableModal: React.FC = () => {
                             : `Folga: ${folgaCell.folgaCount} dia(s)`
                           : '';
 
+                        const combinedLabel = rec
+                          ? formatRecordStatusLabels(rec, efetivoConfig.customStatuses, false)
+                          : '';
+
                         const tooltip = rec
-                          ? `${fullLabel} (${formatFullPtBrDate(dk)}): ${meta?.label}${
+                          ? `${fullLabel} (${formatFullPtBrDate(dk)}): ${combinedLabel}${
                               rec.isAutoDerived && rec.autoSourceDate
                                 ? ` (automático pelo serviço em ${formatShortPtBrDate(rec.autoSourceDate)})`
                                 : ''
@@ -1725,7 +1734,7 @@ export const EfetivoTableModal: React.FC = () => {
                                   existingRecord: rec,
                                 });
                               }}
-                              className={`w-full min-h-[42px] rounded-lg border px-1.5 py-1 text-left transition-all flex flex-col justify-center ${
+                              className={`w-full min-h-[42px] rounded-lg border px-1.5 py-1 text-left transition-all flex flex-col justify-center gap-0.5 ${
                                 meta
                                   ? `${meta.cellClass}`
                                   : isOffDay
@@ -1748,7 +1757,7 @@ export const EfetivoTableModal: React.FC = () => {
                                         ? meta.shortLabel.slice(0, 6)
                                         : meta.shortLabel}
                                     </span>
-                                    {rec?.status === 'pronto' &&
+                                    {recordHasStatus(rec, 'pronto') &&
                                       folgaCell &&
                                       !folgaCell.isOffDayX && (
                                         <span className="ml-auto font-mono text-[10px] font-bold text-[#F4E6C4]/90 tabular-nums shrink-0">
@@ -1761,6 +1770,21 @@ export const EfetivoTableModal: React.FC = () => {
                                       </span>
                                     )}
                                   </div>
+                                  {recMetas.length > 1 && (
+                                    <div className="flex flex-wrap items-center gap-0.5 pl-2">
+                                      {recMetas.slice(1).map((extraMeta) => (
+                                        <span
+                                          key={extraMeta.value}
+                                          className={`inline-flex items-center gap-1 px-1 py-0 rounded border text-[9px] font-semibold leading-tight ${extraMeta.badgeClass}`}
+                                        >
+                                          +{' '}
+                                          {rangeMode === 'month'
+                                            ? extraMeta.shortLabel.slice(0, 5)
+                                            : extraMeta.shortLabel}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
                                   {rec?.detail && rangeMode !== 'month' && (
                                     <span className="text-[10px] opacity-85 truncate pl-2.5">
                                       {rec.detail}
@@ -1885,18 +1909,18 @@ export const EfetivoTableModal: React.FC = () => {
                     }
                   : undefined
               }
-              onSubmit={async ({ status, detail, startDate, endDate }) => {
+              onSubmit={async ({ status, secondaryStatuses, detail, startDate, endDate }) => {
                 const existing = cellEditor.existingRecord;
                 await saveMemberStatus({
                   memberId: cellEditor.member.id,
                   status,
+                  secondaryStatuses,
                   detail,
                   startDate,
                   endDate,
                   existingRecordId:
                     existing &&
                     !existing.isAutoDerived &&
-                    existing.status === status &&
                     existing.startDate === startDate &&
                     existing.endDate === endDate
                       ? existing.id

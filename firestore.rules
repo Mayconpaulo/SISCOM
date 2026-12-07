@@ -1599,6 +1599,7 @@ service cloud.firestore {
           'id',
           'memberId',
           'status',
+          'secondaryStatuses',
           'detail',
           'startDate',
           'endDate',
@@ -1614,6 +1615,20 @@ service cloud.firestore {
         && data.id == recordId
         && isValidEfetivoMemberId(data.memberId)
         && isValidEfetivoStatusId(data.status)
+        && (
+          !('secondaryStatuses' in data)
+          || (
+            data.secondaryStatuses is list
+            && data.secondaryStatuses.size() <= 4
+            && (
+              data.secondaryStatuses.size() == 0
+              || (
+                isValidEfetivoStatusId(data.secondaryStatuses[0])
+                && isValidEfetivoStatusId(data.secondaryStatuses[data.secondaryStatuses.size() - 1])
+              )
+            )
+          )
+        )
         && data.detail is string
         && data.detail.size() <= 160
         && ((!(data.status in ['servico', 'missao'])) || data.detail.size() >= 1)
@@ -2344,6 +2359,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status',
+          'secondaryStatuses',
           'detail',
           'startDate',
           'endDate',

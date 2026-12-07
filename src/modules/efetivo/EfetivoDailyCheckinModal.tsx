@@ -88,10 +88,11 @@ export const EfetivoDailyCheckinModal: React.FC = () => {
             submitLabel="Confirmar pronto"
             secondaryLabel="Responder depois"
             onSecondary={dismissDailyCheckinForToday}
-            onSubmit={async ({ status, detail, startDate, endDate }) => {
+            onSubmit={async ({ status, secondaryStatuses, detail, startDate, endDate }) => {
               await saveMemberStatus({
                 memberId: myMember.id,
                 status,
+                secondaryStatuses,
                 detail,
                 startDate,
                 endDate,

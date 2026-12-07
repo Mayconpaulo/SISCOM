@@ -68,11 +68,12 @@ import {
   isEfetivoNotificationDay,
   isWithinEfetivoPopupWindow,
   parseRankAndWarName,
+  recordHasStatus,
   resolveActiveMemberForAccount,
   resolveEfetivoStatusMeta,
   resolveMemberRecordForDate,
   slugifyEfetivoStatusId,
-  statusToSheetCode,
+  statusesToSheetCode,
 } from './efetivoTypes';
 
 export interface PendingAutoSheetPush {
@@ -152,6 +153,7 @@ export interface EfetivoContextValue {
   saveMemberStatus: (params: {
     memberId: EfetivoMemberId;
     status: EfetivoStatus;
+    secondaryStatuses?: EfetivoStatus[];
     detail: string;
     startDate: string;
     endDate: string;
@@ -634,7 +636,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const rec = todayStatusByMember[m.id];
       if (rec) {
         informed++;
-        if (rec.status === 'pronto') pronto++;
+        if (recordHasStatus(rec, 'pronto')) pronto++;
       }
     }
     return { prontoTodayCount: pronto, informedTodayCount: informed };
@@ -922,6 +924,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     async (params: {
       memberId: EfetivoMemberId;
       status: EfetivoStatus;
+      secondaryStatuses?: EfetivoStatus[];
       detail: string;
       startDate: string;
       endDate: string;
@@ -954,10 +957,15 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
       }
 
+      const cleanSecondary = Array.isArray(params.secondaryStatuses)
+        ? Array.from(new Set(params.secondaryStatuses.filter((s) => s && s !== params.status))).slice(0, 4)
+        : [];
+
       const savedId = await saveEfetivoStatusRecord({
         memberId: params.memberId,
         memberLabel: formatEfetivoMemberLabel(targetMember),
         status: params.status,
+        secondaryStatuses: cleanSecondary,
         detail: params.detail,
         startDate: params.startDate,
         endDate: params.endDate,
@@ -980,6 +988,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
           id: savedId,
           memberId: params.memberId,
           status: params.status,
+          ...(cleanSecondary.length > 0 ? { secondaryStatuses: cleanSecondary } : {}),
           detail: params.detail,
           startDate: params.startDate,
           endDate: params.endDate,
@@ -1001,8 +1010,11 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ),
           optimisticRecord,
         ];
-        const statusMeta = resolveEfetivoStatusMeta(params.status, efetivoConfig.customStatuses);
-        const sheetToken = statusToSheetCode(params.status, efetivoConfig.customStatuses);
+        const allStatuses: EfetivoStatus[] = [params.status, ...cleanSecondary];
+        const combinedLabel = allStatuses
+          .map((s) => resolveEfetivoStatusMeta(s, efetivoConfig.customStatuses).label)
+          .join(' + ');
+        const sheetToken = statusesToSheetCode(allStatuses, efetivoConfig.customStatuses);
         const dateLabel =
           params.startDate === params.endDate
             ? formatShortPtBrDate(params.startDate)
@@ -1010,7 +1022,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         void prepareAutoSheetPushAfterEdit(
           nextRecords,
           members,
-          `${formatEfetivoMemberLabel(targetMember)} · ${dateLabel} → ${statusMeta.label} (${sheetToken} na planilha)`
+          `${formatEfetivoMemberLabel(targetMember)} · ${dateLabel} → ${combinedLabel} (${sheetToken} na planilha)`
         );
       } else if (efetivoConfig.sheetSpreadsheetId) {
         setHasPendingSheetSync(true);
@@ -1478,17 +1490,20 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
             updatedOffsets++;
           }
 
-          for (const [dk, status] of Object.entries(item.row.statusesByDate)) {
+          for (const [dk, statuses] of Object.entries(item.row.statusesByDate)) {
+            if (!Array.isArray(statuses) || statuses.length === 0) continue;
+            const primary = statuses[0];
+            const secondary = statuses.slice(1);
             await saveEfetivoStatusRecord({
               memberId: newId,
               memberLabel: item.cleanName,
-              status,
-              detail:
-                status === 'servico'
-                  ? 'Serviço (Planilha)'
-                  : status === 'missao'
-                  ? 'Missão (Planilha)'
-                  : '',
+              status: primary,
+              secondaryStatuses: secondary,
+              detail: statuses.includes('servico')
+                ? 'Serviço (Planilha)'
+                : statuses.includes('missao')
+                ? 'Missão (Planilha)'
+                : '',
               startDate: dk,
               endDate: dk,
               actorUid: account.uid,
@@ -1526,7 +1541,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
       }
 
-      // 3. Upsert pulled statuses (EXPD. -> Pronto, ADM -> Dispensado, weekday X -> Serviço, BAIXADO, FÉRIAS) into SISCOM
+      // 3. Upsert pulled statuses (EXPD. -> Pronto, DISP. -> Dispensado, weekday X -> Serviço, SSV, MISSÃO, BAIXADO, FÉRIAS, combined +) into SISCOM
       for (const rec of plan.recordsToPullToSiscom) {
         const member = members.find((m) => m.id === rec.memberId);
         const label = member ? formatEfetivoMemberLabel(member) : rec.memberName;
@@ -1534,6 +1549,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
           memberId: rec.memberId,
           memberLabel: label,
           status: rec.status,
+          secondaryStatuses: rec.secondaryStatuses,
           detail: rec.detail,
           startDate: rec.dateKey,
           endDate: rec.dateKey,

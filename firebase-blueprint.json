@@ -1743,7 +1743,18 @@
           "minLength": 2,
           "maxLength": 32,
           "pattern": "^[a-z0-9_]+$",
-          "description": "Condição do militar no dia ou período (etiqueta padrão ou personalizada pelo administrador)"
+          "description": "Condição principal do militar no dia ou período (etiqueta padrão ou personalizada pelo administrador)"
+        },
+        "secondaryStatuses": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 32,
+            "pattern": "^[a-z0-9_]+$"
+          },
+          "description": "Condições adicionais simultâneas no mesmo dia (ex.: Saindo de Serviço + Pronto ou Missão)"
         },
         "detail": {
           "type": "string",
