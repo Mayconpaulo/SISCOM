@@ -27,6 +27,8 @@ const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 export interface GoogleSheetTabInfo {
   sheetId: number;
   title: string;
+  frozenRowCount?: number;
+  frozenColumnCount?: number;
 }
 
 export interface GoogleSpreadsheetMetadata {
@@ -348,18 +350,29 @@ export async function fetchSpreadsheetMetadata(
   }
   const url = `${SHEETS_API_BASE}/${encodeURIComponent(
     cleanId
-  )}?fields=properties.title,sheets(properties(sheetId,title))`;
+  )}?fields=properties.title,sheets(properties(sheetId,title,gridProperties(frozenRowCount,frozenColumnCount)))`;
 
   const data = await googleWorkspaceApiFetch<{
     spreadsheetId?: string;
     properties?: { title?: string };
-    sheets?: Array<{ properties?: { sheetId?: number; title?: string } }>;
+    sheets?: Array<{
+      properties?: {
+        sheetId?: number;
+        title?: string;
+        gridProperties?: {
+          frozenRowCount?: number;
+          frozenColumnCount?: number;
+        };
+      };
+    }>;
   }>(url);
 
   const tabs: GoogleSheetTabInfo[] = (data.sheets || [])
     .map((s) => ({
       sheetId: s.properties?.sheetId ?? 0,
       title: s.properties?.title || '',
+      frozenRowCount: s.properties?.gridProperties?.frozenRowCount ?? 0,
+      frozenColumnCount: s.properties?.gridProperties?.frozenColumnCount ?? 0,
     }))
     .filter((t) => Boolean(t.title));
 
@@ -1069,6 +1082,7 @@ function buildSiscomSheetStylingRequests(params: {
   legendStartRowIndex0: number;
   legendItems: SheetLegendItem[];
   customStatuses?: readonly EfetivoCustomStatus[];
+  frozenColumnCount?: number;
 }): unknown[] {
   const {
     sheetId,
@@ -1082,6 +1096,7 @@ function buildSiscomSheetStylingRequests(params: {
     legendStartRowIndex0,
     legendItems,
     customStatuses,
+    frozenColumnCount = 0,
   } = params;
 
   const totalCols = totalDayCols + 1; // Col A + day columns
@@ -1098,20 +1113,23 @@ function buildSiscomSheetStylingRequests(params: {
   const borderGray = hexToRgbColor('#CBD5E1');
   const legendHeaderBg = hexToRgbColor('#1F4633');
 
-  // 1. Optional merged institutional title banner on row 1
+  // 1. Optional institutional title banner on row 1 (never merge across frozen/unfrozen column boundary)
   if (typeof bannerRowIndex0 === 'number') {
-    requests.push({
-      mergeCells: {
-        range: {
-          sheetId,
-          startRowIndex: bannerRowIndex0,
-          endRowIndex: bannerRowIndex0 + 1,
-          startColumnIndex: 0,
-          endColumnIndex: totalCols,
+    const bannerMergeStartCol = Math.max(1, frozenColumnCount);
+    if (totalCols > bannerMergeStartCol + 1) {
+      requests.push({
+        mergeCells: {
+          range: {
+            sheetId,
+            startRowIndex: bannerRowIndex0,
+            endRowIndex: bannerRowIndex0 + 1,
+            startColumnIndex: bannerMergeStartCol,
+            endColumnIndex: totalCols,
+          },
+          mergeType: 'MERGE_ALL',
         },
-        mergeType: 'MERGE_ALL',
-      },
-    });
+      });
+    }
     requests.push({
       repeatCell: {
         range: {
@@ -1456,19 +1474,35 @@ function buildSiscomSheetStylingRequests(params: {
 
   // 7. Color Legend Table (LEGENDA DE CORES) below the roster
   const legendDescEndCol = Math.min(totalCols, 10);
-  // Header row of legend
-  requests.push({
-    mergeCells: {
-      range: {
-        sheetId,
-        startRowIndex: legendStartRowIndex0,
-        endRowIndex: legendStartRowIndex0 + 1,
-        startColumnIndex: 2,
-        endColumnIndex: legendDescEndCol,
+  const canMergeLegendDesc = frozenColumnCount <= 2 && legendDescEndCol > 3;
+
+  if (canMergeLegendDesc) {
+    // Clear any prior partial merges in the legend description columns before applying clean row merges
+    requests.push({
+      unmergeCells: {
+        range: {
+          sheetId,
+          startRowIndex: legendStartRowIndex0,
+          endRowIndex: legendStartRowIndex0 + 1 + legendItems.length,
+          startColumnIndex: 2,
+          endColumnIndex: legendDescEndCol,
+        },
       },
-      mergeType: 'MERGE_ALL',
-    },
-  });
+    });
+    // Header row of legend
+    requests.push({
+      mergeCells: {
+        range: {
+          sheetId,
+          startRowIndex: legendStartRowIndex0,
+          endRowIndex: legendStartRowIndex0 + 1,
+          startColumnIndex: 2,
+          endColumnIndex: legendDescEndCol,
+        },
+        mergeType: 'MERGE_ALL',
+      },
+    });
+  }
   requests.push({
     repeatCell: {
       range: {
@@ -1497,19 +1531,21 @@ function buildSiscomSheetStylingRequests(params: {
   // Individual legend rows with actual color swatch cells
   legendItems.forEach((item, idx) => {
     const r0 = legendStartRowIndex0 + 1 + idx;
-    // Merge description across columns C..J
-    requests.push({
-      mergeCells: {
-        range: {
-          sheetId,
-          startRowIndex: r0,
-          endRowIndex: r0 + 1,
-          startColumnIndex: 2,
-          endColumnIndex: legendDescEndCol,
+    // Merge description across columns C..J (only when not crossing frozen column boundaries)
+    if (canMergeLegendDesc) {
+      requests.push({
+        mergeCells: {
+          range: {
+            sheetId,
+            startRowIndex: r0,
+            endRowIndex: r0 + 1,
+            startColumnIndex: 2,
+            endColumnIndex: legendDescEndCol,
+          },
+          mergeType: 'MERGE_ALL',
         },
-        mergeType: 'MERGE_ALL',
-      },
-    });
+      });
+    }
     // Col A: Status Label
     requests.push({
       repeatCell: {
@@ -1664,7 +1700,7 @@ export async function createEscalaGoogleSpreadsheet(params: {
   const dateKeys = monthInfo.keys;
   const legendItems = buildSiscomSheetLegendItems(params.customStatuses);
 
-  const row1Banner = [`SISCOM — PRONTO DA SEÇÃO / ESCALA (${tabName})`];
+  const row1Banner = ['SISCOM', `PRONTO DA SEÇÃO — ESCALA (${tabName})`];
   const row2Days = ['DIAS', ...dateKeys.map((dk) => String(parseInt(dk.slice(8, 10), 10)))];
   const row3Weekdays = [
     'MILITAR',
@@ -1760,6 +1796,7 @@ export async function createEscalaGoogleSpreadsheet(params: {
     legendStartRowIndex0,
     legendItems,
     customStatuses: params.customStatuses,
+    frozenColumnCount: 1,
   });
 
   await googleWorkspaceApiFetch(
@@ -1850,6 +1887,7 @@ export async function applySiscomColorsAndLegendToExistingSheet(params: {
     legendStartRowIndex0,
     legendItems,
     customStatuses: params.customStatuses,
+    frozenColumnCount: tab.frozenColumnCount ?? 0,
   });
 
   await googleWorkspaceApiFetch(`${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}:batchUpdate`, {
