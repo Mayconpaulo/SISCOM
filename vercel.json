@@ -28,6 +28,15 @@
     },
     "api/commanders/apply.ts": {
       "includeFiles": "firebase-applet-config.json"
+    },
+    "api/autoridades/index.ts": {
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/autoridades/preview.ts": {
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/autoridades/apply.ts": {
+      "includeFiles": "firebase-applet-config.json"
     }
   },
   "crons": [
