@@ -198,18 +198,18 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         <div
           className={`w-full flex items-center justify-between gap-2 ${
             isTabletPortrait
-              ? 'max-w-none px-4 h-[62px]'
-              : 'max-w-[1340px] mx-auto px-4 sm:px-6 lg:px-8 h-[58px] sm:h-[64px] sm:gap-4'
+              ? 'max-w-none px-4 h-[54px]'
+              : 'max-w-[1340px] mx-auto px-3 sm:px-6 lg:px-8 h-[50px] sm:h-[54px] sm:gap-4'
           }`}
         >
           {/* Left: Institutional identity & crests */}
-          <div className="flex items-center gap-2 sm:gap-3.5 min-w-0">
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
               <motion.div
                 layoutId="siscom-crest"
                 transition={CREST_LAYOUT_TRANSITION}
                 className={`${
-                  isTabletPortrait ? 'w-10 h-10' : 'w-8 h-8 sm:w-10 sm:h-10'
+                  isTabletPortrait ? 'w-8 h-8' : 'w-7 h-7 sm:w-8 sm:h-8'
                 } flex items-center justify-center shrink-0`}
               >
                 <motion.img
@@ -228,7 +228,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   layoutId="siscom-wordmark"
                   transition={CREST_LAYOUT_TRANSITION}
                   className={`metallic-wordmark font-display font-extrabold tracking-[0.16em] uppercase ${
-                    isTabletPortrait ? 'text-[21px]' : 'text-[17px] sm:text-[21px]'
+                    isTabletPortrait ? 'text-[18px]' : 'text-[16px] sm:text-[19px]'
                   }`}
                 >
                   SISCOM
@@ -236,8 +236,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <span
                   className={`text-[#AEBEB5] tracking-[0.01em] mt-0.5 truncate ${
                     isTabletPortrait
-                      ? 'text-[11px]'
-                      : 'text-[10px] sm:text-[11px] max-w-[132px] sm:max-w-none'
+                      ? 'text-[10.5px]'
+                      : 'text-[9.5px] sm:text-[10.5px] max-w-[126px] sm:max-w-none'
                   }`}
                 >
                   Seção de Comunicação Social
@@ -247,15 +247,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
             <div
               aria-hidden="true"
-              className="h-6 sm:h-8 w-px bg-white/[0.12] mx-0.5 shrink-0"
+              className="h-5 sm:h-7 w-px bg-white/[0.12] mx-0.5 shrink-0"
             />
 
-            <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 shrink-0">
               <img
                 src={BATTALION_CREST_SRC}
                 alt="Brasão do 1º Batalhão de Infantaria Mecanizado (Escola)"
                 className={`${
-                  isTabletPortrait ? 'h-9' : 'h-7 sm:h-9'
+                  isTabletPortrait ? 'h-7' : 'h-6 sm:h-8'
                 } w-auto object-contain shrink-0 select-none`}
               />
               {!isTabletPortrait && (
@@ -325,34 +325,38 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       <main
         className={`relative z-10 flex-1 w-full flex flex-col ${
           isTabletPortrait
-            ? 'max-w-none px-4 pt-5 pb-5 gap-5'
-            : 'max-w-[1340px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 lg:pt-10 pb-8 sm:pb-12 gap-6 sm:gap-8'
+            ? 'max-w-none px-4 pt-3.5 pb-4 gap-3.5'
+            : 'max-w-[1340px] mx-auto px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-3.5 lg:pt-4 pb-3 sm:pb-4 gap-2.5 sm:gap-3.5'
         }`}
       >
         {/* Greeting + Modern Command Search */}
         <div
           className={`flex flex-col ${
             isTabletPortrait
-              ? 'gap-3.5'
-              : 'md:flex-row md:items-end md:justify-between gap-4 md:gap-8'
+              ? 'sm:flex-row sm:items-end sm:justify-between gap-2.5'
+              : 'md:flex-row md:items-end md:justify-between gap-2 md:gap-6'
           }`}
         >
           <motion.div
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.22, delay: 0.02, ease: SISCOM_EASE }}
-            className="min-w-0 space-y-1"
+            className="min-w-0 space-y-0.5"
           >
             {todayLabel && (
-              <p className={`${isTabletPortrait ? 'text-sm' : 'text-xs'} font-medium text-[#A2B2A9] capitalize tracking-wide tabular-nums`}>
+              <p
+                className={`${
+                  isTabletPortrait ? 'text-[11px]' : 'text-[10.5px] sm:text-[11px]'
+                } font-medium text-[#A2B2A9] capitalize tracking-wide tabular-nums`}
+              >
                 {todayLabel}
               </p>
             )}
             <h2
-              className={`font-display font-bold tracking-[-0.025em] leading-[1.15] text-[#F3F7F4] ${
+              className={`font-display font-bold tracking-[-0.025em] leading-[1.14] text-[#F3F7F4] ${
                 isTabletPortrait
-                  ? 'text-[32px]'
-                  : 'text-[25px] sm:text-[29px] lg:text-[34px]'
+                  ? 'text-[23px]'
+                  : 'text-[19px] sm:text-[23px] lg:text-[26px]'
               }`}
             >
               {greeting},{' '}
@@ -365,7 +369,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.22, delay: 0.04, ease: SISCOM_EASE }}
             className={
-              isTabletPortrait ? 'w-full' : 'w-full md:w-[368px] lg:w-[420px] shrink-0'
+              isTabletPortrait
+                ? 'w-full sm:w-[290px] shrink-0'
+                : 'w-full md:w-[340px] lg:w-[390px] shrink-0'
             }
           >
             <CommandSearch
@@ -413,8 +419,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <div
               className={
                 isTabletPortrait
-                  ? 'grid grid-cols-2 gap-4'
-                  : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-4.5'
+                  ? 'grid grid-cols-4 gap-2.5'
+                  : 'grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-1.5 sm:gap-2.5 lg:gap-3'
               }
             >
               <AnimatePresence mode="popLayout" initial={false}>
@@ -426,47 +432,47 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       <motion.div
                         layoutId={`module-surface-${card.id}`}
                         transition={MODULE_EXPAND_TRANSITION}
-                        className="absolute inset-0 rounded-2xl pointer-events-none"
+                        className="absolute inset-0 rounded-xl sm:rounded-2xl pointer-events-none"
                       />
 
                       {/* Subtle top-right directional affordance */}
                       <span
                         aria-hidden="true"
-                        className={`absolute top-3.5 right-3.5 z-10 transition-all duration-200 ${
+                        className={`absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 z-10 transition-all duration-200 ${
                           card.externalUrl
                             ? 'text-[#84958C] group-hover:text-[#E7C580]'
                             : 'text-[#84958C]/0 -translate-x-0.5 translate-y-0.5 group-hover:text-[#E7C580]/85 group-hover:translate-x-0 group-hover:translate-y-0'
                         }`}
                       >
                         {card.externalUrl ? (
-                          <ExternalLink className={isTabletPortrait ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
+                          <ExternalLink className={isTabletPortrait ? 'w-3 h-3' : 'w-2.5 h-2.5 sm:w-3 sm:h-3'} />
                         ) : (
-                          <ArrowUpRight className={isTabletPortrait ? 'w-5 h-5' : 'w-4 h-4'} />
+                          <ArrowUpRight className={isTabletPortrait ? 'w-3.5 h-3.5' : 'w-3 h-3 sm:w-3.5 sm:h-3.5'} />
                         )}
                       </span>
 
                       <motion.div
                         layoutId={`module-icon-${card.id}`}
                         transition={MODULE_LOCKUP_TRANSITION}
-                        className={`relative z-10 siscom-icon-vessel rounded-2xl shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${
+                        className={`relative z-10 siscom-icon-vessel shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${
                           isTabletPortrait
-                            ? 'w-16 h-16'
-                            : 'w-12 h-12 sm:w-[54px] sm:h-[54px] lg:w-14 lg:h-14'
+                            ? 'w-9 h-9 rounded-xl'
+                            : 'w-7 h-7 sm:w-9 sm:h-9 lg:w-10 lg:h-10 rounded-lg sm:rounded-xl'
                         }`}
                       >
                         {card.renderIcon(
-                          isTabletPortrait ? 'w-9 h-9' : 'w-7 h-7 sm:w-[30px] sm:h-[30px]'
+                          isTabletPortrait ? 'w-5 h-5' : 'w-4 h-4 sm:w-5 sm:h-5 lg:w-[22px] lg:h-[22px]'
                         )}
                       </motion.div>
 
-                      <div className="relative z-10 w-full min-w-0 px-1">
+                      <div className="relative z-10 w-full min-w-0 px-0.5">
                         <motion.span
                           layoutId={`module-title-${card.id}`}
                           transition={MODULE_LOCKUP_TRANSITION}
-                          className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-snug text-center ${
+                          className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-tight text-center truncate ${
                             isTabletPortrait
-                              ? 'text-[19px]'
-                              : 'text-[15px] sm:text-[16.5px] lg:text-[17.5px]'
+                              ? 'text-[13px]'
+                              : 'text-[11px] sm:text-[13px] lg:text-[13.5px]'
                           }`}
                         >
                           {card.title}
@@ -476,8 +482,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   );
 
                   const cardClasses = isTabletPortrait
-                    ? 'p-6 flex flex-col items-center justify-center text-center gap-4 min-h-[168px]'
-                    : 'p-4 sm:p-5 lg:p-6 flex flex-col items-center justify-center text-center gap-3 sm:gap-3.5 min-h-[124px] sm:min-h-[138px] lg:min-h-[148px]';
+                    ? 'rounded-xl px-2.5 py-2.5 flex flex-col items-center justify-center text-center gap-2 min-h-[82px]'
+                    : 'rounded-xl sm:rounded-2xl px-1.5 py-2 sm:px-3 sm:py-2.5 lg:px-3 lg:py-3 flex flex-col items-center justify-center text-center gap-1.5 sm:gap-2 min-h-[62px] sm:min-h-[78px] lg:min-h-[84px]';
 
                   if (card.externalUrl) {
                     return (
@@ -517,35 +523,35 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     }
                     className={
                       isTabletPortrait
-                        ? 'p-6 flex flex-col items-center justify-center text-center gap-4 min-h-[168px]'
-                        : 'p-4 sm:p-5 lg:p-6 flex flex-col items-center justify-center text-center gap-3 sm:gap-3.5 min-h-[124px] sm:min-h-[138px] lg:min-h-[148px]'
+                        ? 'rounded-xl px-2.5 py-2.5 flex flex-col items-center justify-center text-center gap-2 min-h-[82px]'
+                        : 'rounded-xl sm:rounded-2xl px-1.5 py-2 sm:px-3 sm:py-2.5 lg:px-3 lg:py-3 flex flex-col items-center justify-center text-center gap-1.5 sm:gap-2 min-h-[62px] sm:min-h-[78px] lg:min-h-[84px]'
                     }
                   >
                     <span
                       aria-hidden="true"
-                      className="absolute top-3.5 right-3.5 z-10 text-[#84958C]/0 -translate-x-0.5 translate-y-0.5 group-hover:text-[#E7C580]/85 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-200"
+                      className="absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 z-10 text-[#84958C]/0 -translate-x-0.5 translate-y-0.5 group-hover:text-[#E7C580]/85 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-200"
                     >
-                      <ArrowUpRight className={isTabletPortrait ? 'w-5 h-5' : 'w-4 h-4'} />
+                      <ArrowUpRight className={isTabletPortrait ? 'w-3.5 h-3.5' : 'w-3 h-3 sm:w-3.5 sm:h-3.5'} />
                     </span>
 
                     <div
-                      className={`relative z-10 siscom-icon-vessel rounded-2xl shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${
+                      className={`relative z-10 siscom-icon-vessel shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${
                         isTabletPortrait
-                          ? 'w-16 h-16'
-                          : 'w-12 h-12 sm:w-[54px] sm:h-[54px] lg:w-14 lg:h-14'
+                          ? 'w-9 h-9 rounded-xl'
+                          : 'w-7 h-7 sm:w-9 sm:h-9 lg:w-10 lg:h-10 rounded-lg sm:rounded-xl'
                       }`}
                     >
                       <ListTodo
-                        className={isTabletPortrait ? 'w-9 h-9' : 'w-7 h-7 sm:w-[30px] sm:h-[30px]'}
+                        className={isTabletPortrait ? 'w-5 h-5' : 'w-4 h-4 sm:w-5 sm:h-5 lg:w-[22px] lg:h-[22px]'}
                       />
                     </div>
 
-                    <div className="relative z-10 w-full min-w-0 px-1">
+                    <div className="relative z-10 w-full min-w-0 px-0.5">
                       <span
-                        className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-snug text-center ${
+                        className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-tight text-center truncate ${
                           isTabletPortrait
-                            ? 'text-[19px]'
-                            : 'text-[15px] sm:text-[16.5px] lg:text-[17.5px]'
+                            ? 'text-[13px]'
+                            : 'text-[11px] sm:text-[13px] lg:text-[13.5px]'
                         }`}
                       >
                         Demandas
@@ -562,29 +568,27 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         <section
           aria-label="Agenda e Demandas"
           className={`${
-            isTabletPortrait ? 'pt-4 flex-1 flex flex-col' : 'pt-5 sm:pt-6'
+            isTabletPortrait ? 'pt-3' : 'pt-2.5 sm:pt-3'
           } border-t border-white/[0.08]`}
         >
           <div
-            className={`grid grid-cols-1 items-stretch ${
+            className={`grid items-stretch ${
               isTabletPortrait
-                ? 'gap-4 flex-1'
-                : `gap-4 lg:gap-4.5 ${hasAgendaAccess ? 'md:grid-cols-2' : ''}`
+                ? `gap-3 ${hasAgendaAccess ? 'grid-cols-2' : 'grid-cols-1'}`
+                : `grid-cols-1 gap-2 sm:gap-3 lg:gap-3.5 ${hasAgendaAccess ? 'sm:grid-cols-2' : ''}`
             }`}
           >
             {hasAgendaAccess && (
               <HomeAgendaPreview
                 onOpenAgenda={() => onNavigate('agenda')}
-                className={isTabletPortrait ? 'max-w-none min-h-[168px]' : 'max-w-none'}
-                compact={!isTabletPortrait}
-                spacious={isTabletPortrait}
+                className="max-w-none"
+                compact
               />
             )}
 
             <HomeDemandasWidgets
-              className={isTabletPortrait ? 'max-w-none min-h-[250px]' : 'max-w-none'}
-              compact={!isTabletPortrait}
-              spacious={isTabletPortrait}
+              className="max-w-none"
+              compact
             />
           </div>
         </section>
@@ -595,8 +599,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         <div
           className={`w-full flex items-center justify-between gap-2 text-xs text-[#95A49B] ${
             isTabletPortrait
-              ? 'max-w-none px-4 py-3 pr-20 flex-row'
-              : 'max-w-[1340px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-24 md:py-3.5 flex-col md:flex-row'
+              ? 'max-w-none px-4 py-2.5 pr-20 flex-row'
+              : 'max-w-[1340px] mx-auto px-3 sm:px-6 lg:px-8 pt-2.5 pb-20 md:py-2.5 flex-col md:flex-row'
           }`}
         >
           <div className="flex items-center gap-2.5">

@@ -150,42 +150,42 @@ export const HomeDemandasWidgets: React.FC<HomeDemandasWidgetsProps> = ({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, delay: 0.1, ease: SISCOM_EASE }}
-      className={`w-full rounded-2xl transition-colors ${
+      className={`w-full rounded-xl sm:rounded-2xl transition-colors ${
         spacious
           ? 'siscom-home-panel px-6 py-5'
           : compact
-            ? 'siscom-home-panel px-4 sm:px-5 py-4'
+            ? 'siscom-home-panel px-3.5 sm:px-4 py-2.5 sm:py-3'
             : 'metal-surface border border-[#C29B56]/22 px-4 sm:px-5 py-4'
-      } flex flex-col justify-between ${spacious ? 'gap-4' : 'gap-3'} ${className}`}
+      } flex flex-col justify-between ${spacious ? 'gap-4' : 'gap-2'} ${className}`}
     >
       <div>
         {/* Header */}
-        <div className={`flex items-center justify-between gap-2 border-b border-white/[0.08] ${spacious ? 'pb-3.5' : 'pb-3'}`}>
+        <div className={`flex items-center justify-between gap-2 border-b border-white/[0.08] ${spacious ? 'pb-3.5' : 'pb-2'}`}>
           <div className="flex items-baseline gap-2 min-w-0">
             <h2 className={`font-display font-semibold text-[#EEF3F0] tracking-[-0.01em] whitespace-nowrap ${spacious ? 'text-[17px]' : 'text-[13px]'}`}>
               Demandas
             </h2>
-            {!loading && summaryParts.length > 0 && (!compact || spacious) && (
-              <span className={`${spacious ? 'text-xs' : 'text-xs'} tabular-nums flex items-center gap-1.5 flex-wrap`}>
+            {!loading && summaryParts.length > 0 && (
+              <span className="text-[11px] font-mono tabular-nums flex items-center gap-1.5 truncate">
                 {summaryParts.map((part) => (
                   <React.Fragment key={part.text}>
                     <span aria-hidden="true" className="text-[#56665E]">
                       ·
                     </span>
-                    <span className={part.toneClass}>{part.text}</span>
+                    <span className={`${part.toneClass} whitespace-nowrap`}>{part.text}</span>
                   </React.Fragment>
                 ))}
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setQuickAddOpen(true)}
               title="Nova demanda rápida"
-              className={`inline-flex items-center gap-1.5 rounded-lg font-medium text-[#A6DBC0] hover:text-[#E2F6EB] bg-[#2D5A43]/30 hover:bg-[#2D5A43]/52 border border-[#4E8C6B]/28 transition-colors cursor-pointer whitespace-nowrap ${
-                spacious ? 'min-h-[38px] px-3.5 text-xs' : 'min-h-[30px] px-2.5 text-[11px]'
+              className={`inline-flex items-center gap-1 rounded-lg font-medium text-[#A6DBC0] hover:text-[#E2F6EB] bg-[#2D5A43]/30 hover:bg-[#2D5A43]/52 border border-[#4E8C6B]/28 transition-colors cursor-pointer whitespace-nowrap ${
+                spacious ? 'min-h-[38px] px-3.5 text-xs' : 'min-h-[26px] px-2 text-[11px]'
               }`}
             >
               <Plus className={spacious ? 'w-3.5 h-3.5' : 'w-3 h-3'} aria-hidden="true" />
@@ -195,8 +195,8 @@ export const HomeDemandasWidgets: React.FC<HomeDemandasWidgetsProps> = ({
             <button
               type="button"
               onClick={() => setPanelOpen(true)}
-              className={`group inline-flex items-center gap-1.5 -mr-1 rounded-lg font-medium text-[#E7C580] hover:text-[#FAF0D7] hover:bg-white/[0.05] transition-colors cursor-pointer whitespace-nowrap ${
-                spacious ? 'min-h-[38px] px-2.5 text-sm' : 'min-h-[30px] px-2 text-xs'
+              className={`group inline-flex items-center gap-1 -mr-1 rounded-lg font-medium text-[#E7C580] hover:text-[#FAF0D7] hover:bg-white/[0.05] transition-colors cursor-pointer whitespace-nowrap ${
+                spacious ? 'min-h-[38px] px-2.5 text-sm' : 'min-h-[26px] px-2 text-xs'
               }`}
             >
               <span>Gerenciar</span>
@@ -208,24 +208,8 @@ export const HomeDemandasWidgets: React.FC<HomeDemandasWidgetsProps> = ({
           </div>
         </div>
 
-        {/* Compact summary line when in rail mode */}
-        {compact && !spacious && !loading && summaryParts.length > 0 && (
-          <div className="pt-2.5 text-[11px] font-mono tabular-nums flex items-center gap-1.5 flex-wrap">
-            {summaryParts.map((part, idx) => (
-              <React.Fragment key={part.text}>
-                {idx > 0 && (
-                  <span aria-hidden="true" className="text-[#56665E]">
-                    ·
-                  </span>
-                )}
-                <span className={part.toneClass}>{part.text}</span>
-              </React.Fragment>
-            ))}
-          </div>
-        )}
-
         {/* Mode Switcher + Notification Toggle */}
-        <div className={`flex items-center justify-between gap-2 ${spacious ? 'pt-3.5 pb-2.5 text-xs' : 'pt-2.5 pb-1.5 text-[11px]'}`}>
+        <div className={`flex items-center justify-between gap-2 ${spacious ? 'pt-3.5 pb-2.5 text-xs' : 'pt-1.5 pb-1 text-[11px]'}`}>
           <div className="inline-flex items-center rounded-[10px] bg-[#070B09]/85 border border-white/[0.08] p-0.5">
             {(
               [
@@ -311,7 +295,7 @@ export const HomeDemandasWidgets: React.FC<HomeDemandasWidgetsProps> = ({
                   return (
                     <li
                       key={item.id}
-                      className={`${spacious ? 'py-2.5 gap-3' : 'py-1.5 gap-2'} first:pt-1 last:pb-0.5 flex items-center`}
+                      className={`${spacious ? 'py-2.5 gap-3' : 'py-1 gap-2'} first:pt-0.5 last:pb-0 flex items-center`}
                     >
                       <button
                         type="button"
@@ -362,13 +346,13 @@ export const HomeDemandasWidgets: React.FC<HomeDemandasWidgetsProps> = ({
 
       {/* Clean Hairline-Separated Summary Footer (Nearest Deadline + Progress) */}
       {mode !== 'lista' && !loading && (
-        <div className={`${spacious ? 'pt-3.5 gap-5' : 'pt-2.5 gap-3 sm:gap-4'} border-t border-white/[0.08] grid grid-cols-1 sm:grid-cols-2`}>
+        <div className={`${spacious ? 'pt-3.5 gap-5' : 'pt-2 gap-2.5 sm:gap-3.5'} border-t border-white/[0.08] grid grid-cols-2`}>
           {/* Nearest Deadline */}
-          <div className="flex flex-col justify-between gap-1.5 min-w-0">
+          <div className="flex flex-col justify-between gap-1 min-w-0">
             <div className={`flex flex-wrap items-center justify-between gap-1 ${spacious ? 'text-xs' : 'text-[11px]'} text-[#9AA8A0]`}>
-              <span className="inline-flex items-center gap-1.5 font-medium text-[#D8E0DB]">
+              <span className="inline-flex items-center gap-1 font-medium text-[#D8E0DB]">
                 <Clock className={`${spacious ? 'w-3.5 h-3.5' : 'w-3 h-3'} text-[#C9A961] shrink-0`} />
-                <span>Prazo mais próximo</span>
+                <span className="truncate">Prazo mais próximo</span>
               </span>
               {focusHeadline && (
                 <span className={`font-mono font-semibold tabular-nums ${focusHeadline.tone}`}>
@@ -378,16 +362,16 @@ export const HomeDemandasWidgets: React.FC<HomeDemandasWidgetsProps> = ({
             </div>
 
             {nextCritical && focusHeadline ? (
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-1.5">
                 <p className={`${spacious ? 'text-sm' : 'text-xs'} font-medium text-[#F4E6C4] truncate flex-1`}>
                   {nextCritical.title}
                 </p>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={() => void toggleComplete(nextCritical)}
                     title="Concluir demanda"
-                    className="text-[#9DD1B3] hover:text-[#D6EEE0] cursor-pointer p-1"
+                    className="text-[#9DD1B3] hover:text-[#D6EEE0] cursor-pointer p-0.5"
                   >
                     <Check className={spacious ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
                   </button>
@@ -395,7 +379,7 @@ export const HomeDemandasWidgets: React.FC<HomeDemandasWidgetsProps> = ({
                     type="button"
                     onClick={() => void postponeOneDay(nextCritical)}
                     title="Adiar 1 dia"
-                    className="text-[#DFBC75] hover:text-[#F4E6C4] cursor-pointer p-1"
+                    className="text-[#DFBC75] hover:text-[#F4E6C4] cursor-pointer p-0.5"
                   >
                     <CalendarPlus className={spacious ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
                   </button>
@@ -409,7 +393,7 @@ export const HomeDemandasWidgets: React.FC<HomeDemandasWidgetsProps> = ({
           </div>
 
           {/* Progress */}
-          <div className="flex flex-col justify-between gap-2 min-w-0 sm:border-l sm:border-white/[0.07] sm:pl-4">
+          <div className="flex flex-col justify-between gap-1.5 min-w-0 border-l border-white/[0.07] pl-2.5 sm:pl-3.5">
             <div className="flex items-baseline justify-between gap-2">
               <span className={`${spacious ? 'text-xs' : 'text-[11px]'} font-medium text-[#D8E0DB]`}>Andamento</span>
               <span className={`${spacious ? 'text-sm' : 'text-xs'} font-mono font-semibold tabular-nums text-[#F4E6C4]`}>

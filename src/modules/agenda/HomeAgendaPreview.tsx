@@ -167,15 +167,15 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, delay: 0.08, ease: SISCOM_EASE }}
-      className={`w-full rounded-2xl transition-colors ${
+      className={`w-full rounded-xl sm:rounded-2xl transition-colors ${
         spacious
           ? 'siscom-home-panel px-6 py-5'
           : compact
-            ? 'siscom-home-panel px-4 sm:px-5 py-4'
+            ? 'siscom-home-panel px-3.5 sm:px-4 py-2.5 sm:py-3'
             : 'metal-surface border border-[#C29B56]/22 px-4 sm:px-5 py-4'
       } flex flex-col justify-between ${className}`}
     >
-      <div className={`flex items-center justify-between gap-2 border-b border-white/[0.08] ${spacious ? 'pb-3.5' : 'pb-3'}`}>
+      <div className={`flex items-center justify-between gap-2 border-b border-white/[0.08] ${spacious ? 'pb-3.5' : 'pb-2'}`}>
         <div className="flex items-baseline gap-2 min-w-0">
           <h2 className={`font-display font-semibold text-[#EEF3F0] tracking-[-0.01em] whitespace-nowrap ${spacious ? 'text-[17px]' : 'text-[13px]'}`}>
             {headerTitle}
@@ -191,8 +191,8 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
         <button
           type="button"
           onClick={onOpenAgenda}
-          className={`group inline-flex items-center gap-1.5 px-2.5 -mr-1 font-medium text-[#E7C580] hover:text-[#FAF0D7] hover:bg-white/[0.05] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A961]/60 rounded-lg ${
-            spacious ? 'min-h-[40px] text-sm' : 'min-h-[32px] text-xs'
+          className={`group inline-flex items-center gap-1.5 px-2 -mr-1 font-medium text-[#E7C580] hover:text-[#FAF0D7] hover:bg-white/[0.05] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A961]/60 rounded-lg ${
+            spacious ? 'min-h-[40px] text-sm' : 'min-h-[28px] text-xs'
           }`}
         >
           <span>Acessar agenda</span>
@@ -203,11 +203,11 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
         </button>
       </div>
 
-      <div className={spacious ? 'pt-3.5 flex-1 flex flex-col justify-center' : 'pt-2.5'}>
+      <div className={spacious ? 'pt-3.5 flex-1 flex flex-col justify-center' : 'pt-2'}>
         {loading ? (
-          <div className="space-y-2 py-0.5" aria-busy="true" aria-label="Carregando prévia da agenda">
-            <div className="h-4 w-3/4 rounded-md bg-white/[0.06] animate-pulse" />
-            <div className="h-3.5 w-1/2 rounded-md bg-white/[0.04] animate-pulse" />
+          <div className="space-y-1.5 py-0.5" aria-busy="true" aria-label="Carregando prévia da agenda">
+            <div className="h-3.5 w-3/4 rounded-md bg-white/[0.06] animate-pulse" />
+            <div className="h-3 w-1/2 rounded-md bg-white/[0.04] animate-pulse" />
           </div>
         ) : hasError ? (
           <p className={spacious ? 'text-sm text-[#B8B3A6]' : 'text-xs text-[#B8B3A6]'}>
@@ -266,8 +266,8 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
 
               if (compact) {
                 return (
-                  <li key={event.id} className="py-1.5 first:pt-0.5 last:pb-0 space-y-1">
-                    <p className="text-[13px] font-medium text-[#E8E4D8] leading-snug line-clamp-2">
+                  <li key={event.id} className="py-1 first:pt-0 last:pb-0 space-y-0.5">
+                    <p className="text-[12.5px] font-medium text-[#E8E4D8] leading-snug line-clamp-1">
                       {event.title}
                     </p>
                     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]">

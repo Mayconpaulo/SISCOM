@@ -68,7 +68,7 @@ export const CommandSearch: React.FC<CommandSearchProps> = ({
 
   return (
     <form onSubmit={onSubmit} className={cn('w-full', className)}>
-      <div className="siscom-liquid-pill flex items-center gap-2.5 h-12 sm:h-11 px-3.5 rounded-2xl">
+      <div className="siscom-liquid-pill flex items-center gap-2 h-10 px-3 rounded-xl sm:rounded-2xl">
         <Search
           className="w-4 h-4 text-[#C9A961]/85 shrink-0 transition-colors"
           aria-hidden="true"
