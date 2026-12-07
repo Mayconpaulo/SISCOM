@@ -29,7 +29,20 @@ import {
   subscribeEfetivoRecords,
   upsertEfetivoMemberDetails,
 } from './efetivoService';
-import type { EscalaSyncPlan } from './efetivoSheetsService';
+import {
+  type GoogleCalendarSession,
+  connectGoogleCalendar,
+  disconnectGoogleCalendarSession,
+  subscribeGoogleCalendarSession,
+} from '../agenda/googleCalendarService';
+import {
+  type EscalaSyncPlan,
+  applyPushToGoogleSheet,
+  buildEscalaSyncPlan,
+  getDefaultMonthYearForToday,
+  parseEscalaGrid,
+  readEscalaSheetValues,
+} from './efetivoSheetsService';
 import {
   EFETIVO_DAILY_NOTIFY_HOUR,
   EFETIVO_DAILY_NOTIFY_MINUTE,
@@ -51,6 +64,7 @@ import {
   doesAccountMatchMember,
   formatEfetivoMemberLabel,
   formatLocalDateKey,
+  formatShortPtBrDate,
   isEfetivoNotificationDay,
   isWithinEfetivoPopupWindow,
   parseRankAndWarName,
@@ -58,7 +72,21 @@ import {
   resolveEfetivoStatusMeta,
   resolveMemberRecordForDate,
   slugifyEfetivoStatusId,
+  statusToSheetCode,
 } from './efetivoTypes';
+
+export interface PendingAutoSheetPush {
+  spreadsheetId: string;
+  spreadsheetTitle: string;
+  tabName: string;
+  triggerLabel: string;
+  plan: EscalaSyncPlan;
+}
+
+export interface SheetAutoSyncToast {
+  tone: 'success' | 'info' | 'error';
+  message: string;
+}
 
 const POPUP_DISMISSED_STORAGE_PREFIX = 'siscom_efetivo_popup_dismissed_v1_';
 
@@ -101,6 +129,20 @@ export interface EfetivoContextValue {
   openTableSheetsSync: () => void;
   hasPendingSheetSync: boolean;
   clearPendingSheetSync: () => void;
+  googleSheetsSession: GoogleCalendarSession;
+  sheetAutoSyncBusy: boolean;
+  sheetAutoSyncToast: SheetAutoSyncToast | null;
+  dismissSheetAutoSyncToast: () => void;
+  pendingAutoSheetPush: PendingAutoSheetPush | null;
+  confirmingAutoSheetPush: boolean;
+  connectGoogleSheets: () => Promise<GoogleCalendarSession>;
+  disconnectGoogleSheets: () => Promise<void>;
+  syncPullFromSheetNow: (options?: {
+    offerPushAfter?: boolean;
+    silentIfUnchanged?: boolean;
+  }) => Promise<void>;
+  confirmPendingAutoSheetPush: () => Promise<void>;
+  dismissPendingAutoSheetPush: () => void;
   notificationPermission: BrowserNotificationPermission;
   efetivoPushStatus: BackgroundPushStatus;
   enableDailyNotification: () => Promise<BrowserNotificationPermission>;
@@ -210,12 +252,38 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [tableSheetsPanelOpen, setTableSheetsPanelOpen] = useState(false);
   const [hasPendingSheetSync, setHasPendingSheetSync] = useState(false);
 
+  const [googleSheetsSession, setGoogleSheetsSession] = useState<GoogleCalendarSession>({
+    connected: false,
+    email: null,
+    displayName: null,
+  });
+  const [sheetAutoSyncBusy, setSheetAutoSyncBusy] = useState(false);
+  const [sheetAutoSyncToast, setSheetAutoSyncToast] = useState<SheetAutoSyncToast | null>(null);
+  const [pendingAutoSheetPush, setPendingAutoSheetPush] = useState<PendingAutoSheetPush | null>(null);
+  const [confirmingAutoSheetPush, setConfirmingAutoSheetPush] = useState(false);
+
   const [notificationPermission, setNotificationPermission] =
     useState<BrowserNotificationPermission>(() => getBrowserNotificationPermission());
   const [efetivoPushStatus, setEfetivoPushStatus] = useState<BackgroundPushStatus>('inactive');
 
   const autoPopupTriggeredForKeyRef = useRef<string | null>(null);
   const ownerHydratedMembersRef = useRef<Set<string>>(new Set());
+  const lastAutoLoginSyncedKeyRef = useRef<string>('');
+  const lastAutoPullMsRef = useRef<number>(0);
+  const sheetSyncInFlightRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    return subscribeGoogleCalendarSession(setGoogleSheetsSession);
+  }, []);
+
+  useEffect(() => {
+    if (!sheetAutoSyncToast) return;
+    const timeoutMs = sheetAutoSyncToast.tone === 'error' ? 9000 : 5500;
+    const timer = window.setTimeout(() => {
+      setSheetAutoSyncToast(null);
+    }, timeoutMs);
+    return () => window.clearTimeout(timer);
+  }, [sheetAutoSyncToast]);
 
   // Keep todayKey fresh past midnight
   useEffect(() => {
@@ -754,6 +822,102 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setCheckinModalOpen(false);
   }, [account?.uid, todayKey]);
 
+  const dismissSheetAutoSyncToast = useCallback(() => {
+    setSheetAutoSyncToast(null);
+  }, []);
+
+  const dismissPendingAutoSheetPush = useCallback(() => {
+    setPendingAutoSheetPush(null);
+  }, []);
+
+  const connectGoogleSheets = useCallback(async () => {
+    return connectGoogleCalendar('');
+  }, []);
+
+  const disconnectGoogleSheets = useCallback(async () => {
+    await disconnectGoogleCalendarSession();
+    setPendingAutoSheetPush(null);
+    lastAutoLoginSyncedKeyRef.current = '';
+  }, []);
+
+  const prepareAutoSheetPushAfterEdit = useCallback(
+    async (
+      nextRecords: EfetivoRecord[],
+      nextMembers: EfetivoMember[],
+      triggerLabel: string
+    ) => {
+      const spreadsheetId = (efetivoConfig.sheetSpreadsheetId || '').trim();
+      const tabName = (efetivoConfig.sheetTabName || '').trim();
+      if (!spreadsheetId || !tabName) return;
+
+      if (!googleSheetsSession.connected) {
+        setHasPendingSheetSync(true);
+        return;
+      }
+
+      if (sheetSyncInFlightRef.current) {
+        setHasPendingSheetSync(true);
+        return;
+      }
+
+      sheetSyncInFlightRef.current = true;
+      setSheetAutoSyncBusy(true);
+      try {
+        const fallback = getDefaultMonthYearForToday(todayKey);
+        const grid = await readEscalaSheetValues(spreadsheetId, tabName);
+        const parsed = parseEscalaGrid(
+          grid,
+          efetivoConfig.sheetYear || fallback.year,
+          efetivoConfig.sheetMonth || fallback.month,
+          efetivoConfig.customStatuses
+        );
+        const plan = buildEscalaSyncPlan({
+          parsed,
+          tabName,
+          members: nextMembers,
+          records: nextRecords,
+          includePullFromSheet: false,
+          customStatuses: efetivoConfig.customStatuses,
+        });
+
+        if (plan.totalSheetCellsToWrite > 0) {
+          setHasPendingSheetSync(true);
+          setPendingAutoSheetPush({
+            spreadsheetId,
+            spreadsheetTitle: efetivoConfig.sheetSpreadsheetTitle || 'Planilha de Escala',
+            tabName,
+            triggerLabel,
+            plan,
+          });
+        } else {
+          setHasPendingSheetSync(false);
+        }
+      } catch (err) {
+        setHasPendingSheetSync(true);
+        setSheetAutoSyncToast({
+          tone: 'error',
+          message:
+            err instanceof Error
+              ? `Planilha: ${err.message}`
+              : 'Não foi possível preparar a atualização automática da planilha.',
+        });
+      } finally {
+        sheetSyncInFlightRef.current = false;
+        setSheetAutoSyncBusy(false);
+      }
+    },
+    [
+      efetivoConfig.sheetSpreadsheetId,
+      efetivoConfig.sheetSpreadsheetTitle,
+      efetivoConfig.sheetTabName,
+      efetivoConfig.sheetYear,
+      efetivoConfig.sheetMonth,
+      efetivoConfig.customStatuses,
+      googleSheetsSession.connected,
+      todayKey,
+    ]
+  );
+
   const saveMemberStatus = useCallback(
     async (params: {
       memberId: EfetivoMemberId;
@@ -790,7 +954,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
       }
 
-      await saveEfetivoStatusRecord({
+      const savedId = await saveEfetivoStatusRecord({
         memberId: params.memberId,
         memberLabel: formatEfetivoMemberLabel(targetMember),
         status: params.status,
@@ -803,10 +967,6 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         customStatuses: efetivoConfig.customStatuses,
       });
 
-      if (efetivoConfig.sheetSpreadsheetId) {
-        setHasPendingSheetSync(true);
-      }
-
       if (
         params.memberId === myMemberId &&
         params.startDate <= todayKey &&
@@ -814,15 +974,59 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ) {
         markPopupDismissedStorage(account.uid, todayKey);
       }
+
+      if (efetivoConfig.sheetSpreadsheetId && efetivoConfig.sheetTabName) {
+        const optimisticRecord: EfetivoRecord = {
+          id: savedId,
+          memberId: params.memberId,
+          status: params.status,
+          detail: params.detail,
+          startDate: params.startDate,
+          endDate: params.endDate,
+          sectionScope: 'siscom',
+          createdByUid: account.uid,
+          createdByName: account.displayName || account.username,
+          updatedByUid: account.uid,
+          updatedByName: account.displayName || account.username,
+        };
+        const nextRecords = [
+          ...records.filter(
+            (r) =>
+              r.id !== savedId &&
+              !(
+                r.memberId === params.memberId &&
+                r.startDate === params.startDate &&
+                r.endDate === params.endDate
+              )
+          ),
+          optimisticRecord,
+        ];
+        const statusMeta = resolveEfetivoStatusMeta(params.status, efetivoConfig.customStatuses);
+        const sheetToken = statusToSheetCode(params.status, efetivoConfig.customStatuses);
+        const dateLabel =
+          params.startDate === params.endDate
+            ? formatShortPtBrDate(params.startDate)
+            : `${formatShortPtBrDate(params.startDate)} a ${formatShortPtBrDate(params.endDate)}`;
+        void prepareAutoSheetPushAfterEdit(
+          nextRecords,
+          members,
+          `${formatEfetivoMemberLabel(targetMember)} · ${dateLabel} → ${statusMeta.label} (${sheetToken} na planilha)`
+        );
+      } else if (efetivoConfig.sheetSpreadsheetId) {
+        setHasPendingSheetSync(true);
+      }
     },
     [
       account,
       members,
+      records,
       isOwnerEditor,
       myMemberId,
       todayKey,
       efetivoConfig.sheetSpreadsheetId,
+      efetivoConfig.sheetTabName,
       efetivoConfig.customStatuses,
+      prepareAutoSheetPushAfterEdit,
     ]
   );
 
@@ -836,7 +1040,14 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         removedMembers.find((m) => m.id === record.memberId);
       const label = target ? formatEfetivoMemberLabel(target) : record.memberId;
       await deleteEfetivoRecord(record, label, efetivoConfig.customStatuses);
-      if (efetivoConfig.sheetSpreadsheetId) {
+      if (efetivoConfig.sheetSpreadsheetId && efetivoConfig.sheetTabName) {
+        const nextRecords = records.filter((r) => r.id !== record.id);
+        void prepareAutoSheetPushAfterEdit(
+          nextRecords,
+          members,
+          `Registro removido: ${label} (${formatShortPtBrDate(record.startDate)})`
+        );
+      } else if (efetivoConfig.sheetSpreadsheetId) {
         setHasPendingSheetSync(true);
       }
     },
@@ -844,8 +1055,11 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       canEditMember,
       members,
       removedMembers,
+      records,
       efetivoConfig.sheetSpreadsheetId,
+      efetivoConfig.sheetTabName,
       efetivoConfig.customStatuses,
+      prepareAutoSheetPushAfterEdit,
     ]
   );
 
@@ -863,7 +1077,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         throw new Error('Somente gestores autorizados podem adicionar militares à tabela.');
       }
       const maxOrder = rawAllMembers.reduce((max, m) => Math.max(max, m.order || 0), 0);
-      return addEfetivoMember({
+      const newId = await addEfetivoMember({
         rank: params.rank,
         name: params.name,
         linkedUid: params.linkedUid,
@@ -876,8 +1090,40 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         actorUid: account.uid,
         actorName: account.displayName || account.username,
       });
+
+      if (efetivoConfig.sheetSpreadsheetId && efetivoConfig.sheetTabName) {
+        const newMember: EfetivoMember = {
+          id: newId,
+          rank: params.rank,
+          name: params.name,
+          order: maxOrder + 1,
+          active: true,
+          notifyDaily0630: params.notifyDaily0630 !== false,
+          canSelfEdit: params.canSelfEdit !== false,
+          linkedUid: params.linkedUid || '',
+          linkedUsername: params.linkedUsername || '',
+          linkedDisplayName: params.linkedDisplayName || '',
+          sectionScope: 'siscom',
+        };
+        void prepareAutoSheetPushAfterEdit(
+          records,
+          [...members, newMember],
+          `Novo militar adicionado ao efetivo: ${formatEfetivoMemberLabel(newMember)}`
+        );
+      }
+
+      return newId;
     },
-    [account, isOwnerEditor, rawAllMembers]
+    [
+      account,
+      isOwnerEditor,
+      rawAllMembers,
+      members,
+      records,
+      efetivoConfig.sheetSpreadsheetId,
+      efetivoConfig.sheetTabName,
+      prepareAutoSheetPushAfterEdit,
+    ]
   );
 
   const updateMemberDetails = useCallback(
@@ -1181,101 +1427,106 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const applySheetPullToSiscom = useCallback(
     async (plan: EscalaSyncPlan) => {
-      if (!account?.uid || !isOwnerEditor) {
-        throw new Error('Somente gestores autorizados podem importar alterações da planilha para o SISCOM.');
+      if (!account?.uid || !account.active) {
+        throw new Error('Faça login no SISCOM para importar alterações da planilha.');
       }
       const actorName = account.displayName || account.username;
       let addedMembers = 0;
       let updatedRecords = 0;
       let updatedOffsets = 0;
 
-      // 1. Add military names present in the spreadsheet but missing from SISCOM
-      const existingIds = rawAllMembers.map((m) => m.id);
-      let nextOrder = rawAllMembers.reduce((max, m) => Math.max(max, m.order || 0), 0) + 1;
+      // 1. Add military names present in the spreadsheet but missing from SISCOM (managers only)
+      if (isOwnerEditor && plan.newMembersForSiscom.length > 0) {
+        const existingIds = rawAllMembers.map((m) => m.id);
+        let nextOrder = rawAllMembers.reduce((max, m) => Math.max(max, m.order || 0), 0) + 1;
 
-      for (const item of plan.newMembersForSiscom) {
-        const newId = await addEfetivoMember({
-          rank: '',
-          name: item.cleanName,
-          notifyDaily0630: true,
-          canSelfEdit: true,
-          order: nextOrder++,
-          existingIds,
-          actorUid: account.uid,
-          actorName,
-        });
-        existingIds.push(newId);
-        addedMembers++;
-
-        if (
-          typeof item.row.inferredFolgaOffset === 'number' &&
-          item.row.inferredFolgaOffsetDate
-        ) {
-          await upsertEfetivoMemberDetails({
-            memberId: newId,
+        for (const item of plan.newMembersForSiscom) {
+          const newId = await addEfetivoMember({
             rank: '',
             name: item.cleanName,
-            order: nextOrder - 1,
-            active: true,
             notifyDaily0630: true,
             canSelfEdit: true,
-            folgaOffset: item.row.inferredFolgaOffset,
-            folgaOffsetDate: item.row.inferredFolgaOffsetDate,
-            linkedUid: '',
-            linkedUsername: '',
-            linkedDisplayName: '',
+            order: nextOrder++,
+            existingIds,
+            actorUid: account.uid,
+            actorName,
+          });
+          existingIds.push(newId);
+          addedMembers++;
+
+          if (
+            typeof item.row.inferredFolgaOffset === 'number' &&
+            item.row.inferredFolgaOffsetDate
+          ) {
+            await upsertEfetivoMemberDetails({
+              memberId: newId,
+              rank: '',
+              name: item.cleanName,
+              order: nextOrder - 1,
+              active: true,
+              notifyDaily0630: true,
+              canSelfEdit: true,
+              folgaOffset: item.row.inferredFolgaOffset,
+              folgaOffsetDate: item.row.inferredFolgaOffsetDate,
+              linkedUid: '',
+              linkedUsername: '',
+              linkedDisplayName: '',
+              actorUid: account.uid,
+              actorName,
+              silentAudit: true,
+            });
+            updatedOffsets++;
+          }
+
+          for (const [dk, status] of Object.entries(item.row.statusesByDate)) {
+            await saveEfetivoStatusRecord({
+              memberId: newId,
+              memberLabel: item.cleanName,
+              status,
+              detail:
+                status === 'servico'
+                  ? 'Serviço (Planilha)'
+                  : status === 'missao'
+                  ? 'Missão (Planilha)'
+                  : '',
+              startDate: dk,
+              endDate: dk,
+              actorUid: account.uid,
+              actorName,
+              customStatuses: efetivoConfig.customStatuses,
+            });
+            updatedRecords++;
+          }
+        }
+      }
+
+      // 2. Update folga offsets inferred from the spreadsheet for existing members (managers only)
+      if (isOwnerEditor && plan.folgaOffsetsToPull.length > 0) {
+        for (const off of plan.folgaOffsetsToPull) {
+          const member = rawAllMembers.find((m) => m.id === off.memberId);
+          if (!member) continue;
+          await upsertEfetivoMemberDetails({
+            memberId: member.id,
+            rank: member.rank,
+            name: member.name,
+            order: member.order,
+            active: member.active !== false,
+            notifyDaily0630: member.notifyDaily0630 !== false,
+            canSelfEdit: member.canSelfEdit !== false,
+            folgaOffset: off.folgaOffset,
+            folgaOffsetDate: off.folgaOffsetDate,
+            linkedUid: member.linkedUid || '',
+            linkedUsername: member.linkedUsername || '',
+            linkedDisplayName: member.linkedDisplayName || '',
             actorUid: account.uid,
             actorName,
             silentAudit: true,
           });
           updatedOffsets++;
         }
-
-        for (const [dk, status] of Object.entries(item.row.statusesByDate)) {
-          await saveEfetivoStatusRecord({
-            memberId: newId,
-            memberLabel: item.cleanName,
-            status,
-            detail:
-              status === 'servico'
-                ? 'Serviço (Planilha)'
-                : status === 'missao'
-                ? 'Missão (Planilha)'
-                : '',
-            startDate: dk,
-            endDate: dk,
-            actorUid: account.uid,
-            actorName,
-          });
-          updatedRecords++;
-        }
       }
 
-      // 2. Update folga offsets inferred from the spreadsheet for existing members
-      for (const off of plan.folgaOffsetsToPull) {
-        const member = rawAllMembers.find((m) => m.id === off.memberId);
-        if (!member) continue;
-        await upsertEfetivoMemberDetails({
-          memberId: member.id,
-          rank: member.rank,
-          name: member.name,
-          order: member.order,
-          active: member.active !== false,
-          notifyDaily0630: member.notifyDaily0630 !== false,
-          canSelfEdit: member.canSelfEdit !== false,
-          folgaOffset: off.folgaOffset,
-          folgaOffsetDate: off.folgaOffsetDate,
-          linkedUid: member.linkedUid || '',
-          linkedUsername: member.linkedUsername || '',
-          linkedDisplayName: member.linkedDisplayName || '',
-          actorUid: account.uid,
-          actorName,
-          silentAudit: true,
-        });
-        updatedOffsets++;
-      }
-
-      // 3. Upsert pulled statuses (EXPD., ADM, BAIXADO, FÉRIAS, SV, etc.) into SISCOM
+      // 3. Upsert pulled statuses (EXPD. -> Pronto, ADM -> Dispensado, weekday X -> Serviço, BAIXADO, FÉRIAS) into SISCOM
       for (const rec of plan.recordsToPullToSiscom) {
         const member = members.find((m) => m.id === rec.memberId);
         const label = member ? formatEfetivoMemberLabel(member) : rec.memberName;
@@ -1288,14 +1539,229 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
           endDate: rec.dateKey,
           actorUid: account.uid,
           actorName,
+          customStatuses: efetivoConfig.customStatuses,
         });
         updatedRecords++;
       }
 
       return { addedMembers, updatedRecords, updatedOffsets };
     },
-    [account, isOwnerEditor, rawAllMembers, members]
+    [account, isOwnerEditor, rawAllMembers, members, efetivoConfig.customStatuses]
   );
+
+  const syncPullFromSheetNow = useCallback(
+    async (options?: { offerPushAfter?: boolean; silentIfUnchanged?: boolean }) => {
+      const spreadsheetId = (efetivoConfig.sheetSpreadsheetId || '').trim();
+      const tabName = (efetivoConfig.sheetTabName || '').trim();
+      if (!googleSheetsSession.connected || !spreadsheetId || !tabName || !account?.active) return;
+      if (!membersReady || !recordsReady) return;
+      if (sheetSyncInFlightRef.current) return;
+
+      sheetSyncInFlightRef.current = true;
+      setSheetAutoSyncBusy(true);
+      lastAutoPullMsRef.current = Date.now();
+      try {
+        const fallback = getDefaultMonthYearForToday(todayKey);
+        const grid = await readEscalaSheetValues(spreadsheetId, tabName);
+        const parsed = parseEscalaGrid(
+          grid,
+          efetivoConfig.sheetYear || fallback.year,
+          efetivoConfig.sheetMonth || fallback.month,
+          efetivoConfig.customStatuses
+        );
+        const plan = buildEscalaSyncPlan({
+          parsed,
+          tabName,
+          members,
+          records,
+          includePullFromSheet: true,
+          customStatuses: efetivoConfig.customStatuses,
+        });
+
+        const hasPullWork =
+          plan.recordsToPullToSiscom.length > 0 ||
+          (isOwnerEditor &&
+            (plan.newMembersForSiscom.length > 0 || plan.folgaOffsetsToPull.length > 0));
+
+        let pulledStats = { addedMembers: 0, updatedRecords: 0, updatedOffsets: 0 };
+        if (hasPullWork) {
+          pulledStats = await applySheetPullToSiscom(plan);
+        }
+
+        const pulledParts: string[] = [];
+        if (pulledStats.addedMembers > 0) {
+          pulledParts.push(`+${pulledStats.addedMembers} militar(es)`);
+        }
+        if (pulledStats.updatedRecords > 0) {
+          pulledParts.push(`${pulledStats.updatedRecords} condição(ões)`);
+        }
+        if (pulledStats.updatedOffsets > 0) {
+          pulledParts.push(`${pulledStats.updatedOffsets} folga(s) calibrada(s)`);
+        }
+
+        if (pulledParts.length > 0) {
+          setSheetAutoSyncToast({
+            tone: 'success',
+            message: `Planilha sincronizada automaticamente: ${pulledParts.join(' · ')}.`,
+          });
+        } else if (!options?.silentIfUnchanged) {
+          setSheetAutoSyncToast({
+            tone: 'info',
+            message:
+              plan.totalSheetCellsToWrite > 0
+                ? 'Planilha lida. Confirme abaixo para enviar as alterações do SISCOM.'
+                : 'Planilha verificada automaticamente — SISCOM já está em dia.',
+          });
+        }
+
+        if (options?.offerPushAfter && plan.totalSheetCellsToWrite > 0) {
+          setHasPendingSheetSync(true);
+          setPendingAutoSheetPush({
+            spreadsheetId,
+            spreadsheetTitle: efetivoConfig.sheetSpreadsheetTitle || 'Planilha de Escala',
+            tabName,
+            triggerLabel:
+              pulledParts.length > 0
+                ? 'Planilha importada · enviar alterações pendentes do SISCOM'
+                : 'Alterações do SISCOM prontas para enviar à planilha',
+            plan,
+          });
+        } else if (plan.totalSheetCellsToWrite === 0) {
+          setHasPendingSheetSync(false);
+        }
+      } catch (err) {
+        if (!options?.silentIfUnchanged) {
+          setSheetAutoSyncToast({
+            tone: 'error',
+            message:
+              err instanceof Error
+                ? `Sincronização da planilha: ${err.message}`
+                : 'Erro ao sincronizar automaticamente com a planilha.',
+          });
+        }
+      } finally {
+        sheetSyncInFlightRef.current = false;
+        setSheetAutoSyncBusy(false);
+      }
+    },
+    [
+      efetivoConfig.sheetSpreadsheetId,
+      efetivoConfig.sheetSpreadsheetTitle,
+      efetivoConfig.sheetTabName,
+      efetivoConfig.sheetYear,
+      efetivoConfig.sheetMonth,
+      efetivoConfig.customStatuses,
+      googleSheetsSession.connected,
+      account?.active,
+      membersReady,
+      recordsReady,
+      todayKey,
+      members,
+      records,
+      isOwnerEditor,
+      applySheetPullToSiscom,
+    ]
+  );
+
+  const confirmPendingAutoSheetPush = useCallback(async () => {
+    if (!pendingAutoSheetPush || !account?.uid) return;
+    setConfirmingAutoSheetPush(true);
+    try {
+      const { spreadsheetId, spreadsheetTitle, tabName, plan } = pendingAutoSheetPush;
+      const writtenCells = await applyPushToGoogleSheet(spreadsheetId, plan.sheetRowWrites);
+      setHasPendingSheetSync(false);
+      setPendingAutoSheetPush(null);
+
+      if (isOwnerEditor) {
+        try {
+          await saveSheetsConfig({
+            sheetSpreadsheetId: spreadsheetId,
+            sheetSpreadsheetTitle: spreadsheetTitle,
+            sheetTabName: tabName,
+            sheetYear: plan.year,
+            sheetMonth: plan.month,
+            sheetLastSyncedAt: new Date().toISOString(),
+            sheetLastSyncedBy: account.displayName || account.username,
+            auditSummary: `Sincronizou SISCOM → Planilha (${writtenCells} célula(s) atualizada(s))`,
+          });
+        } catch {
+          // Non-fatal metadata timestamp update
+        }
+      }
+
+      setSheetAutoSyncToast({
+        tone: 'success',
+        message: `Planilha atualizada com sucesso (${writtenCells} célula${
+          writtenCells === 1 ? '' : 's'
+        }).`,
+      });
+    } catch (err) {
+      setSheetAutoSyncToast({
+        tone: 'error',
+        message:
+          err instanceof Error
+            ? `Erro ao gravar na planilha: ${err.message}`
+            : 'Erro ao atualizar a planilha no Google Sheets.',
+      });
+    } finally {
+      setConfirmingAutoSheetPush(false);
+    }
+  }, [pendingAutoSheetPush, account, isOwnerEditor, saveSheetsConfig]);
+
+  // Automatic Planilha -> SISCOM pull immediately upon Google login (and offer push if SISCOM has updates)
+  useEffect(() => {
+    if (!googleSheetsSession.connected) {
+      lastAutoLoginSyncedKeyRef.current = '';
+      setPendingAutoSheetPush(null);
+      return;
+    }
+    const spreadsheetId = (efetivoConfig.sheetSpreadsheetId || '').trim();
+    const tabName = (efetivoConfig.sheetTabName || '').trim();
+    if (!spreadsheetId || !tabName || !membersReady || !recordsReady || !account?.active) {
+      return;
+    }
+
+    const sessionSyncKey = `${googleSheetsSession.email || 'connected'}::${spreadsheetId}::${tabName}`;
+    if (lastAutoLoginSyncedKeyRef.current === sessionSyncKey) return;
+    lastAutoLoginSyncedKeyRef.current = sessionSyncKey;
+
+    void syncPullFromSheetNow({ offerPushAfter: true, silentIfUnchanged: false });
+  }, [
+    googleSheetsSession.connected,
+    googleSheetsSession.email,
+    efetivoConfig.sheetSpreadsheetId,
+    efetivoConfig.sheetTabName,
+    membersReady,
+    recordsReady,
+    account?.active,
+    syncPullFromSheetNow,
+  ]);
+
+  // Automatic background Planilha -> SISCOM pull when returning to the app tab (throttled to 30s)
+  useEffect(() => {
+    const spreadsheetId = (efetivoConfig.sheetSpreadsheetId || '').trim();
+    const tabName = (efetivoConfig.sheetTabName || '').trim();
+    if (!googleSheetsSession.connected || !spreadsheetId || !tabName || !account?.active) {
+      return;
+    }
+
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (pendingAutoSheetPush) return;
+      if (Date.now() - lastAutoPullMsRef.current < 30_000) return;
+      void syncPullFromSheetNow({ offerPushAfter: false, silentIfUnchanged: true });
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [
+    googleSheetsSession.connected,
+    efetivoConfig.sheetSpreadsheetId,
+    efetivoConfig.sheetTabName,
+    account?.active,
+    pendingAutoSheetPush,
+    syncPullFromSheetNow,
+  ]);
 
   const value: EfetivoContextValue = useMemo(
     () => ({
@@ -1333,6 +1799,17 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       openTableSheetsSync,
       hasPendingSheetSync,
       clearPendingSheetSync,
+      googleSheetsSession,
+      sheetAutoSyncBusy,
+      sheetAutoSyncToast,
+      dismissSheetAutoSyncToast,
+      pendingAutoSheetPush,
+      confirmingAutoSheetPush,
+      connectGoogleSheets,
+      disconnectGoogleSheets,
+      syncPullFromSheetNow,
+      confirmPendingAutoSheetPush,
+      dismissPendingAutoSheetPush,
       notificationPermission,
       efetivoPushStatus,
       enableDailyNotification,
@@ -1383,6 +1860,17 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       openTableSheetsSync,
       hasPendingSheetSync,
       clearPendingSheetSync,
+      googleSheetsSession,
+      sheetAutoSyncBusy,
+      sheetAutoSyncToast,
+      dismissSheetAutoSyncToast,
+      pendingAutoSheetPush,
+      confirmingAutoSheetPush,
+      connectGoogleSheets,
+      disconnectGoogleSheets,
+      syncPullFromSheetNow,
+      confirmPendingAutoSheetPush,
+      dismissPendingAutoSheetPush,
       notificationPermission,
       efetivoPushStatus,
       enableDailyNotification,

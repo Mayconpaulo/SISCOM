@@ -28,6 +28,7 @@ import { DemandasPanelModal } from './modules/demandas/DemandasPanelModal';
 import { EfetivoProvider } from './modules/efetivo/EfetivoContext';
 import { EfetivoFloatingWidget } from './modules/efetivo/EfetivoFloatingWidget';
 import { EfetivoDailyCheckinModal } from './modules/efetivo/EfetivoDailyCheckinModal';
+import { EfetivoSheetsAutoSyncModal } from './modules/efetivo/EfetivoSheetsAutoSyncModal';
 import { EfetivoTableModal } from './modules/efetivo/EfetivoTableModal';
 import {
   CREST_LAYOUT_TRANSITION,
@@ -453,6 +454,7 @@ function WorkspaceShell() {
       <EfetivoFloatingWidget activeScreen={activeScreen} />
       <EfetivoDailyCheckinModal />
       <EfetivoTableModal />
+      <EfetivoSheetsAutoSyncModal />
       <DemandasFloatingQuickAdd
         activeScreen={activeScreen}
         canAccessAgenda={hasModuleAccess('agenda')}

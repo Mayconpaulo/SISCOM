@@ -90,6 +90,10 @@ export const EfetivoTableModal: React.FC = () => {
     tableSheetsPanelOpen,
     setTableSheetsPanelOpen,
     hasPendingSheetSync,
+    googleSheetsSession,
+    sheetAutoSyncBusy,
+    connectGoogleSheets,
+    syncPullFromSheetNow,
     canEditMember,
     saveMemberStatus,
     removeMemberRecord,
@@ -628,13 +632,18 @@ export const EfetivoTableModal: React.FC = () => {
                 }`}
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-[#83B499]" />
-                <span>Google Sheets</span>
-                {hasPendingSheetSync && (
+                <span>{googleSheetsSession.connected ? 'Planilha ativa' : 'Google Sheets'}</span>
+                {hasPendingSheetSync ? (
                   <span
                     className="w-2 h-2 rounded-full bg-amber-300"
                     title="Há alterações recentes prontas para sincronizar"
                   />
-                )}
+                ) : googleSheetsSession.connected ? (
+                  <span
+                    className="w-2 h-2 rounded-full bg-emerald-400"
+                    title="Conectado ao Google Sheets — sincronização automática ativa"
+                  />
+                ) : null}
               </button>
 
               <button
@@ -657,28 +666,58 @@ export const EfetivoTableModal: React.FC = () => {
         </div>
 
         {/* Pending Google Sheets Sync Banner */}
-        {isOwnerEditor &&
-          efetivoConfig.sheetSpreadsheetId &&
-          hasPendingSheetSync &&
+        {efetivoConfig.sheetSpreadsheetId &&
+          efetivoConfig.sheetTabName &&
+          (hasPendingSheetSync || !googleSheetsSession.connected) &&
           !tableSheetsPanelOpen && (
-            <div className="rounded-xl border border-amber-400/40 bg-amber-500/12 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 text-amber-100">
                 <FileSpreadsheet className="w-4 h-4 text-amber-300 shrink-0" />
                 <span>
-                  Há alterações recentes no SISCOM prontas para sincronizar com a planilha{' '}
-                  <strong>{efetivoConfig.sheetSpreadsheetTitle || 'Google Sheets'}</strong>.
+                  {!googleSheetsSession.connected ? (
+                    <>
+                      Conecte sua conta Google para puxar alterações da planilha{' '}
+                      <strong>{efetivoConfig.sheetSpreadsheetTitle || 'Escala Meio Expediente'}</strong>{' '}
+                      automaticamente{hasPendingSheetSync ? ' e enviar suas edições pendentes' : ''}.
+                    </>
+                  ) : (
+                    <>
+                      Há alterações recentes no SISCOM prontas para sincronizar com a planilha{' '}
+                      <strong>{efetivoConfig.sheetSpreadsheetTitle || 'Google Sheets'}</strong>.
+                    </>
+                  )}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setTableManagePanelOpen(false);
-                  setTableSheetsPanelOpen(true);
-                }}
-                className="siscom-btn siscom-btn-primary !min-h-[30px] !px-2.5 text-[11px]"
-              >
-                Revisar e sincronizar
-              </button>
+              <div className="flex items-center gap-1.5">
+                {!googleSheetsSession.connected ? (
+                  <button
+                    type="button"
+                    disabled={sheetAutoSyncBusy}
+                    onClick={() => {
+                      void connectGoogleSheets().catch(() => {
+                        if (isOwnerEditor) {
+                          setTableManagePanelOpen(false);
+                          setTableSheetsPanelOpen(true);
+                        }
+                      });
+                    }}
+                    className="siscom-btn siscom-btn-primary !min-h-[30px] !px-2.5 text-[11px]"
+                  >
+                    Conectar Google e sincronizar
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={sheetAutoSyncBusy}
+                    onClick={() =>
+                      void syncPullFromSheetNow({ offerPushAfter: true, silentIfUnchanged: false })
+                    }
+                    className="siscom-btn siscom-btn-primary !min-h-[30px] !px-2.5 text-[11px]"
+                  >
+                    {sheetAutoSyncBusy ? 'Verificando...' : 'Sincronizar agora'}
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

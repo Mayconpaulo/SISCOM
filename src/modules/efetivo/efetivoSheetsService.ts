@@ -1,5 +1,6 @@
 import { googleWorkspaceApiFetch } from '../agenda/googleCalendarService';
 import {
+  EfetivoCustomStatus,
   EfetivoMember,
   EfetivoMemberId,
   EfetivoRecord,
@@ -9,6 +10,7 @@ import {
   doesStatusResetFolga,
   formatLocalDateKey,
   getMonthDateKeys,
+  isEfetivoNotificationDay,
   normalizeMatchText,
   parseDateKeyLocal,
   resolveExplicitMemberRecordForDate,
@@ -48,6 +50,8 @@ export interface ParsedEscalaSheet {
   month: number;
   daysHeaderRowIndex: number; // 1-based
   dayColumns: ParsedSheetDayColumn[];
+  /** Workday dates where every member in the spreadsheet has "X" (local holiday / sem expediente). */
+  extraOffDayDateKeys: string[];
   memberRows: ParsedSheetMemberRow[];
   lastRowIndex: number; // 1-based
 }
@@ -77,6 +81,14 @@ export interface SyncSheetRowWrite {
   values: string[];
 }
 
+export interface SyncCellChangePreview {
+  memberId: EfetivoMemberId;
+  memberName: string;
+  dateKey: string;
+  prevVal: string;
+  nextVal: string;
+}
+
 export interface EscalaSyncPlan {
   year: number;
   month: number;
@@ -87,6 +99,7 @@ export interface EscalaSyncPlan {
   recordsToPullToSiscom: SyncPullRecordAction[];
   folgaOffsetsToPull: SyncPullFolgaOffsetAction[];
   sheetRowWrites: SyncSheetRowWrite[];
+  cellChangePreviews: SyncCellChangePreview[];
   totalSheetCellsToWrite: number;
 }
 
@@ -266,10 +279,24 @@ export function parseCsvToGrid(csvText: string): string[][] {
 }
 
 /**
- * Parses a spreadsheet cell token into an EfetivoStatus (when it represents an explicit status)
- * or null (when it is a folga number, "X" off-day marker, or empty).
+ * Parses a spreadsheet cell token into an EfetivoStatus according to the section's
+ * ESCALA MEIO EXPEDIENTE conventions:
+ * - EXPD. / EXPD / PRONTO   -> 'pronto'
+ * - ADM / DISP / DISPENSADO -> 'dispensado'
+ * - X (on individual workday, not weekend/holiday) -> 'servico'
+ * - SV / SERVICO            -> 'servico'
+ * - BAIXADO / FERIAS / MISSAO / SSV -> corresponding built-in status
+ * - Custom admin tag label/shortLabel -> corresponding custom status
+ * - Plain numbers (1, 2, 3...) or weekend/holiday X -> null
  */
-export function parseSheetCellToStatus(rawCell: string): EfetivoStatus | null {
+export function parseSheetCellToStatus(
+  rawCell: string,
+  options?: {
+    isWorkday?: boolean;
+    isColumnAllOffDay?: boolean;
+    customStatuses?: readonly EfetivoCustomStatus[];
+  }
+): EfetivoStatus | null {
   const clean = rawCell.trim();
   if (!clean) return null;
   const upper = clean
@@ -278,17 +305,44 @@ export function parseSheetCellToStatus(rawCell: string): EfetivoStatus | null {
     .toUpperCase()
     .replace(/\s+/g, ' ');
 
-  if (upper === 'X' || /^\d+$/.test(upper)) return null;
+  if (/^\d+$/.test(upper)) return null;
 
-  if (upper === 'EXPD.' || upper === 'EXPD' || upper.startsWith('EXPED')) return 'expediente';
-  if (upper === 'ADM' || upper === 'ADM.') return 'adm';
+  if (upper === 'X') {
+    if (options?.isWorkday && !options?.isColumnAllOffDay) {
+      return 'servico';
+    }
+    return null;
+  }
+
+  if (upper === 'EXPD.' || upper === 'EXPD' || upper.startsWith('EXPED') || upper === 'PRONTO' || upper === 'P') {
+    return 'pronto';
+  }
+  if (upper === 'ADM' || upper === 'ADM.' || upper === 'DISPENSADO' || upper === 'DISP' || upper === 'DISP.') {
+    return 'dispensado';
+  }
   if (upper === 'SV' || upper === 'SERVICO' || upper === 'SERV' || upper === 'SERV.') return 'servico';
   if (upper === 'SSV' || upper.startsWith('SAINDO')) return 'saindo_servico';
   if (upper === 'BAIXADO' || upper === 'BX' || upper === 'BAIXA') return 'baixado';
   if (upper === 'FERIAS' || upper === 'FER' || upper === 'FER.') return 'ferias';
   if (upper === 'MISSAO' || upper === 'MIS' || upper === 'MIS.') return 'missao';
-  if (upper === 'DISPENSADO' || upper === 'DISP' || upper === 'DISP.') return 'dispensado';
-  if (upper === 'PRONTO' || upper === 'P') return 'pronto';
+
+  if (options?.customStatuses && options.customStatuses.length > 0) {
+    for (const custom of options.customStatuses) {
+      const normShort = custom.shortLabel
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .trim();
+      const normLabel = custom.label
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .trim();
+      if (upper === normShort || upper === normLabel) {
+        return custom.value;
+      }
+    }
+  }
 
   return null;
 }
@@ -365,7 +419,8 @@ function inferYearMonthFromWeekdays(
 export function parseEscalaGrid(
   grid: string[][],
   fallbackYear: number,
-  fallbackMonth: number
+  fallbackMonth: number,
+  customStatuses?: readonly EfetivoCustomStatus[]
 ): ParsedEscalaSheet {
   // 1. Find the row containing the day numbers (typically row 1: "DIAS, 7, 8, 9, ...")
   let daysRowIdx0 = -1;
@@ -425,14 +480,39 @@ export function parseEscalaGrid(
       dateKey: `${year}-${mm}-${String(d.day).padStart(2, '0')}`,
     }));
 
-  // 2. Find member rows below the header/legend rows
-  const memberRows: ParsedSheetMemberRow[] = [];
+  // 2. Collect raw roster rows below the header/legend rows
+  const rawRosterRows: Array<{ rowIdx0: number; rawName: string; row: string[] }> = [];
   for (let r = daysRowIdx0 + 1; r < grid.length; r++) {
     const row = grid[r] || [];
     const rawName = (row[0] || '').trim();
     if (!rawName || isReservedLegendRow(rawName)) continue;
+    rawRosterRows.push({ rowIdx0: r, rawName, row });
+  }
 
-    // Confirm row looks like a roster row (has at least one cell or appears after NOMES)
+  // 3. Detect workday columns where every populated member has "X" (local holiday / sem expediente)
+  const extraOffDaySet = new Set<string>();
+  const workdayByDate = new Map<string, boolean>();
+  for (const col of dayColumns) {
+    const isWorkday = isEfetivoNotificationDay(parseDateKeyLocal(col.dateKey));
+    workdayByDate.set(col.dateKey, isWorkday);
+    if (!isWorkday || rawRosterRows.length < 3) continue;
+
+    let nonEmpty = 0;
+    let xCount = 0;
+    for (const item of rawRosterRows) {
+      const cellVal = (item.row[col.colIndex] || '').trim().toUpperCase();
+      if (!cellVal) continue;
+      nonEmpty++;
+      if (cellVal === 'X') xCount++;
+    }
+    if (nonEmpty >= 3 && xCount === nonEmpty) {
+      extraOffDaySet.add(col.dateKey);
+    }
+  }
+
+  // 4. Parse member statuses and infer baseline folga offsets
+  const memberRows: ParsedSheetMemberRow[] = [];
+  for (const { rowIdx0, rawName, row } of rawRosterRows) {
     const cellsByDate: Record<string, string> = {};
     const statusesByDate: Record<string, EfetivoStatus> = {};
     let inferredFolgaOffset: number | undefined;
@@ -443,10 +523,16 @@ export function parseEscalaGrid(
       const cellVal = (row[col.colIndex] || '').trim();
       cellsByDate[col.dateKey] = cellVal;
 
-      const parsedStatus = parseSheetCellToStatus(cellVal);
+      const isWorkday = Boolean(workdayByDate.get(col.dateKey));
+      const parsedStatus = parseSheetCellToStatus(cellVal, {
+        isWorkday,
+        isColumnAllOffDay: extraOffDaySet.has(col.dateKey),
+        customStatuses,
+      });
+
       if (parsedStatus) {
         statusesByDate[col.dateKey] = parsedStatus;
-        if (doesStatusResetFolga(parsedStatus)) {
+        if (doesStatusResetFolga(parsedStatus, customStatuses)) {
           sawDutyBeforeNumber = true;
         }
       } else if (
@@ -463,7 +549,7 @@ export function parseEscalaGrid(
     }
 
     memberRows.push({
-      rowIndex: r + 1, // 1-based for Sheets A1 notation
+      rowIndex: rowIdx0 + 1, // 1-based for Sheets A1 notation
       rawName,
       cellsByDate,
       statusesByDate,
@@ -477,6 +563,7 @@ export function parseEscalaGrid(
     month,
     daysHeaderRowIndex: daysRowIdx0 + 1,
     dayColumns,
+    extraOffDayDateKeys: Array.from(extraOffDaySet),
     memberRows,
     lastRowIndex: Math.max(grid.length, daysRowIdx0 + 2),
   };
@@ -510,9 +597,11 @@ export function buildEscalaSyncPlan(params: {
   members: EfetivoMember[];
   records: EfetivoRecord[];
   includePullFromSheet: boolean;
+  customStatuses?: readonly EfetivoCustomStatus[];
 }): EscalaSyncPlan {
-  const { parsed, tabName, members, records, includePullFromSheet } = params;
+  const { parsed, tabName, members, records, includePullFromSheet, customStatuses } = params;
   const dateKeys = parsed.dayColumns.map((c) => c.dateKey);
+  const extraOffDaySet = new Set(parsed.extraOffDayDateKeys || []);
 
   const matchedMemberIds = new Set<string>();
   const rowByMemberId = new Map<string, ParsedSheetMemberRow>();
@@ -569,41 +658,48 @@ export function buildEscalaSyncPlan(params: {
         const sheetStatus = sheetRow.statusesByDate[dk];
         if (!sheetStatus) continue;
         const siscomRec = resolveExplicitMemberRecordForDate(m.id, dk, records);
-        if (!siscomRec || siscomRec.status !== sheetStatus) {
-          const detail =
-            sheetStatus === 'servico'
-              ? 'Serviço (Planilha)'
-              : sheetStatus === 'missao'
-              ? 'Missão (Planilha)'
-              : '';
-          recordsToPullToSiscom.push({
-            memberId: m.id,
-            memberName: m.name,
-            dateKey: dk,
-            status: sheetStatus,
-            detail,
-          });
-          // Add to virtual mergedRecords for accurate sheet push computation
-          mergedRecords.push({
-            id: `virtual_pull_${m.id}_${dk}`,
-            memberId: m.id,
-            status: sheetStatus,
-            detail,
-            startDate: dk,
-            endDate: dk,
-            sectionScope: 'siscom',
-            createdByUid: 'sync',
-            createdByName: 'Planilha',
-            updatedByUid: 'sync',
-            updatedByName: 'Planilha',
-          });
+
+        // Preserve existing SISCOM service detail when both already indicate 'servico'
+        if (siscomRec && siscomRec.status === sheetStatus) {
+          continue;
         }
+
+        const detail =
+          sheetStatus === 'servico'
+            ? 'Serviço (Planilha)'
+            : sheetStatus === 'missao'
+            ? 'Missão (Planilha)'
+            : '';
+
+        recordsToPullToSiscom.push({
+          memberId: m.id,
+          memberName: m.name,
+          dateKey: dk,
+          status: sheetStatus,
+          detail,
+        });
+        // Add to virtual mergedRecords for accurate sheet push computation
+        mergedRecords.push({
+          id: `virtual_pull_${m.id}_${dk}`,
+          memberId: m.id,
+          status: sheetStatus,
+          detail,
+          startDate: dk,
+          endDate: dk,
+          sectionScope: 'siscom',
+          createdByUid: 'sync',
+          createdByName: 'Planilha',
+          updatedByUid: 'sync',
+          updatedByName: 'Planilha',
+        });
       }
     }
   }
 
   // Compute Google Sheets row writes (existing matched rows + newly appended SISCOM members)
   const sheetRowWrites: SyncSheetRowWrite[] = [];
+  const statusPreviews: SyncCellChangePreview[] = [];
+  const numberPreviews: SyncCellChangePreview[] = [];
   const lastColIndex = parsed.dayColumns[parsed.dayColumns.length - 1]?.colIndex ?? 1;
   const lastColLetter = columnIndexToLetter(lastColIndex);
 
@@ -619,7 +715,13 @@ export function buildEscalaSyncPlan(params: {
       ? { ...m, ...mergedOffsets.get(m.id)! }
       : m;
 
-    const folgaMap = computeMemberFolgaMap(effectiveMember, dateKeys, mergedRecords);
+    const folgaMap = computeMemberFolgaMap(
+      effectiveMember,
+      dateKeys,
+      mergedRecords,
+      customStatuses,
+      extraOffDaySet
+    );
     const rowValues: string[] = new Array(lastColIndex + 1).fill('');
     rowValues[0] = existingRow ? existingRow.rawName : m.name.toUpperCase();
 
@@ -631,6 +733,19 @@ export function buildEscalaSyncPlan(params: {
       const prevVal = existingRow ? (existingRow.cellsByDate[col.dateKey] || '').trim() : '';
       if (prevVal.toUpperCase() !== nextVal.toUpperCase()) {
         changedCells++;
+        const preview: SyncCellChangePreview = {
+          memberId: m.id,
+          memberName: m.name,
+          dateKey: col.dateKey,
+          prevVal: prevVal || '—',
+          nextVal: nextVal || '—',
+        };
+        const isStatusToken = !/^\d+$/.test(nextVal) || !/^\d+$/.test(prevVal);
+        if (isStatusToken) {
+          statusPreviews.push(preview);
+        } else {
+          numberPreviews.push(preview);
+        }
       }
     }
 
@@ -649,6 +764,7 @@ export function buildEscalaSyncPlan(params: {
   }
 
   const totalSheetCellsToWrite = sheetRowWrites.reduce((sum, w) => sum + w.changedCells, 0);
+  const cellChangePreviews = [...statusPreviews, ...numberPreviews].slice(0, 12);
 
   return {
     year: parsed.year,
@@ -660,6 +776,7 @@ export function buildEscalaSyncPlan(params: {
     recordsToPullToSiscom,
     folgaOffsetsToPull,
     sheetRowWrites,
+    cellChangePreviews,
     totalSheetCellsToWrite,
   };
 }
@@ -702,6 +819,7 @@ export async function createEscalaGoogleSpreadsheet(params: {
   month: number;
   members: EfetivoMember[];
   records: EfetivoRecord[];
+  customStatuses?: readonly EfetivoCustomStatus[];
 }): Promise<{ spreadsheetId: string; spreadsheetUrl: string; tabName: string; title: string }> {
   const monthInfo = getMonthDateKeys(
     `${params.year}-${String(params.month).padStart(2, '0')}-01`
@@ -720,7 +838,7 @@ export async function createEscalaGoogleSpreadsheet(params: {
   const row6Spacer = [''];
 
   const memberRows: string[][] = params.members.map((m) => {
-    const folgaMap = computeMemberFolgaMap(m, dateKeys, params.records);
+    const folgaMap = computeMemberFolgaMap(m, dateKeys, params.records, params.customStatuses);
     return [m.name.toUpperCase(), ...dateKeys.map((dk) => folgaMap[dk]?.sheetCode ?? '')];
   });
 

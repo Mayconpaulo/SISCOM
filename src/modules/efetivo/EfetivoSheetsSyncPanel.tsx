@@ -37,7 +37,10 @@ import {
   parseEscalaGrid,
   readEscalaSheetValues,
 } from './efetivoSheetsService';
-import { formatEfetivoMemberLabel } from './efetivoTypes';
+import {
+  formatEfetivoMemberLabel,
+  formatShortPtBrDate,
+} from './efetivoTypes';
 
 const MONTH_NAMES_PT = [
   'Janeiro',
@@ -109,6 +112,8 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
     clearPendingSheetSync,
     saveSheetsConfig,
     applySheetPullToSiscom,
+    syncPullFromSheetNow,
+    sheetAutoSyncBusy,
   } = useEfetivo();
 
   const defaultMonthYear = useMemo(() => getDefaultMonthYearForToday(todayKey), [todayKey]);
@@ -298,7 +303,12 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
     setPreparingAction(mode);
     try {
       const grid = await readEscalaSheetValues(cleanId, selectedTab.trim());
-      const parsed = parseEscalaGrid(grid, selectedYear, selectedMonth);
+      const parsed = parseEscalaGrid(
+        grid,
+        selectedYear,
+        selectedMonth,
+        efetivoConfig.customStatuses
+      );
       setSelectedYear(parsed.year);
       setSelectedMonth(parsed.month);
 
@@ -308,6 +318,7 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
         members,
         records,
         includePullFromSheet: mode !== 'push',
+        customStatuses: efetivoConfig.customStatuses,
       });
 
       setPendingConfirmation({
@@ -355,7 +366,12 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
     try {
       const text = await file.text();
       const grid = parseCsvToGrid(text);
-      const parsed = parseEscalaGrid(grid, selectedYear, selectedMonth);
+      const parsed = parseEscalaGrid(
+        grid,
+        selectedYear,
+        selectedMonth,
+        efetivoConfig.customStatuses
+      );
       setSelectedYear(parsed.year);
       setSelectedMonth(parsed.month);
 
@@ -365,6 +381,7 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
         members,
         records,
         includePullFromSheet: true,
+        customStatuses: efetivoConfig.customStatuses,
       });
 
       setPendingConfirmation({
@@ -402,6 +419,7 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
           month: pendingConfirmation.month,
           members,
           records,
+          customStatuses: efetivoConfig.customStatuses,
         });
         setSheetInput(created.spreadsheetId);
         setSheetTitle(created.title);
@@ -532,10 +550,13 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
           <FileSpreadsheet className="w-4 h-4 text-[#83B499] shrink-0" />
           <div>
             <div className="text-xs font-semibold text-[#F4E6C4]">
-              Sincronização com Google Sheets — Escala Meio Expediente
+              Sincronização automática com Google Sheets — Escala Meio Expediente
             </div>
             <div className="text-[11px] text-[#98A89F]">
-              Sincronize status (EXPD., ADM, SV, Baixado, Férias), nomes faltantes e contagem de folga nos dois sentidos.
+              Mapeamento adaptado: <strong className="text-[#DCE5DF]">Pronto ↔ EXPD.</strong> ·{' '}
+              <strong className="text-[#DCE5DF]">Dispensado ↔ ADM</strong> ·{' '}
+              <strong className="text-[#DCE5DF]">Serviço ↔ X</strong> (detalhe do serviço fica salvo no SISCOM) ·{' '}
+              <strong className="text-[#DCE5DF]">Baixado / Férias</strong>. Ao fazer login no Google ou voltar à aba, o SISCOM puxa alterações da planilha automaticamente.
             </div>
           </div>
         </div>
@@ -592,14 +613,33 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
 
         <div className="flex items-center gap-2 shrink-0">
           {googleSession.connected ? (
-            <button
-              type="button"
-              onClick={() => void handleDisconnectGoogle()}
-              className="siscom-btn siscom-btn-secondary !min-h-[34px] !px-3 text-xs"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Desconectar</span>
-            </button>
+            <>
+              {resolvedSpreadsheetId && selectedTab.trim() && (
+                <button
+                  type="button"
+                  disabled={sheetAutoSyncBusy}
+                  onClick={() =>
+                    void syncPullFromSheetNow({ offerPushAfter: true, silentIfUnchanged: false })
+                  }
+                  className="siscom-btn siscom-btn-secondary !min-h-[34px] !px-2.5 text-xs disabled:opacity-50"
+                >
+                  {sheetAutoSyncBusy ? (
+                    <SiscomSpinner className="w-3.5 h-3.5" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5 text-[#83B499]" />
+                  )}
+                  <span>Verificar agora</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleDisconnectGoogle()}
+                className="siscom-btn siscom-btn-secondary !min-h-[34px] !px-3 text-xs"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Desconectar</span>
+              </button>
+            </>
           ) : (
             <button
               type="button"
@@ -948,6 +988,24 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
                           )}
                         </li>
                       </ul>
+
+                      {pendingConfirmation.plan.cellChangePreviews.length > 0 && (
+                        <div className="pt-1.5 border-t border-white/[0.08] space-y-1 max-h-32 overflow-y-auto">
+                          {pendingConfirmation.plan.cellChangePreviews.slice(0, 8).map((c, idx) => (
+                            <div
+                              key={`${c.memberId}-${c.dateKey}-${idx}`}
+                              className="flex items-center justify-between gap-2 text-[10px] text-[#E3D5B1]"
+                            >
+                              <span>
+                                <strong>{c.memberName}</strong> ({formatShortPtBrDate(c.dateKey)})
+                              </span>
+                              <span className="font-mono">
+                                {c.prevVal} → <strong className="text-white">{c.nextVal}</strong>
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

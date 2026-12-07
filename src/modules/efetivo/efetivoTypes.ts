@@ -350,7 +350,7 @@ export const EFETIVO_STATUS_META: Record<EfetivoBuiltInStatus, EfetivoStatusMeta
     detailLabel: 'Observação (opcional)',
     detailPlaceholder: 'Opcional',
     needsPeriod: false,
-    resetsFolga: false,
+    resetsFolga: true,
     ...EFETIVO_STATUS_COLOR_PRESETS.emerald,
   },
   servico: {
@@ -362,7 +362,7 @@ export const EFETIVO_STATUS_META: Record<EfetivoBuiltInStatus, EfetivoStatusMeta
     detailLabel: 'Qual serviço?',
     detailPlaceholder: 'Ex.: Guarda ao Quartel, Oficial de Dia, Cmt Gd...',
     needsPeriod: false,
-    resetsFolga: true,
+    resetsFolga: false,
     ...EFETIVO_STATUS_COLOR_PRESETS.gold,
   },
   saindo_servico: {
@@ -386,7 +386,7 @@ export const EFETIVO_STATUS_META: Record<EfetivoBuiltInStatus, EfetivoStatusMeta
     detailLabel: 'Motivo (opcional)',
     detailPlaceholder: 'Ex.: Dispensa recompensa, pós-serviço...',
     needsPeriod: false,
-    resetsFolga: false,
+    resetsFolga: true,
     ...EFETIVO_STATUS_COLOR_PRESETS.sky,
   },
   missao: {
@@ -1019,8 +1019,12 @@ export function formatRecordPeriodLabel(record: EfetivoRecord): string {
 }
 
 /**
- * Statuses that reset the military folga (duty rest) counter back to 0 on that day,
- * matching the "ESCALA MEIO EXPEDIENTE" spreadsheet rules and any custom tags with `resetsFolga: true`.
+ * Statuses that reset the military folga (meio expediente rest) counter back to 0 on that day,
+ * matching the "ESCALA MEIO EXPEDIENTE" spreadsheet rules:
+ * - Pronto (EXPD.) and Dispensado (ADM) reset the counter to 0 (next workday becomes 1).
+ * - Legacy `expediente` and `adm` also reset the counter.
+ * - Serviço (X in the spreadsheet) pauses the counter without resetting it.
+ * - Any custom tag with `resetsFolga: true` also resets the counter.
  */
 export function doesStatusResetFolga(
   status: EfetivoStatus,
@@ -1030,16 +1034,46 @@ export function doesStatusResetFolga(
     const customMatch = customStatuses.find((c) => c.value === status);
     if (customMatch) return Boolean(customMatch.resetsFolga);
   }
-  return status === 'expediente' || status === 'adm' || status === 'servico';
+  return (
+    status === 'pronto' ||
+    status === 'dispensado' ||
+    status === 'expediente' ||
+    status === 'adm'
+  );
 }
 
 export interface EfetivoFolgaDayCell {
-  /** Current folga count on this date (0 on duty/reset tags; increments on non-holiday weekdays). */
+  /** Current folga count on this date (0 on EXPD./ADM reset tags; increments on non-holiday weekdays). */
   folgaCount: number;
-  /** True when this date is a weekend or Brazilian holiday with no duty override (rendered as "X" in spreadsheet). */
+  /** True when this date is a weekend, holiday, or sheet-wide off-day with no explicit status (rendered as "X"). */
   isOffDayX: boolean;
-  /** Exact token written to the Google Sheet cell for this day. */
+  /** Exact token written to the Google Sheet cell for this day (EXPD., ADM, X, BAIXADO, FÉRIAS, or folga number). */
   sheetCode: string;
+}
+
+/**
+ * Maps an explicit SISCOM status to its Google Sheets cell token according to the section's
+ * ESCALA MEIO EXPEDIENTE conventions:
+ * - pronto / expediente -> "EXPD."
+ * - dispensado / adm    -> "ADM"
+ * - servico             -> "X"
+ * - baixado             -> "BAIXADO"
+ * - ferias              -> "FÉRIAS"
+ * - missao              -> "MISSÃO"
+ * - saindo_servico      -> "SSV"
+ */
+export function statusToSheetCode(
+  status: EfetivoStatus,
+  customStatuses?: readonly EfetivoCustomStatus[]
+): string {
+  if (status === 'pronto' || status === 'expediente') return 'EXPD.';
+  if (status === 'dispensado' || status === 'adm') return 'ADM';
+  if (status === 'servico') return 'X';
+  if (status === 'baixado') return 'BAIXADO';
+  if (status === 'ferias') return 'FÉRIAS';
+  if (status === 'missao') return 'MISSÃO';
+  if (status === 'saindo_servico') return 'SSV';
+  return resolveEfetivoStatusMeta(status, customStatuses).shortLabel.toUpperCase();
 }
 
 /**
@@ -1049,7 +1083,8 @@ export function computeMemberFolgaMap(
   member: Pick<EfetivoMember, 'id' | 'folgaOffset' | 'folgaOffsetDate'>,
   targetDateKeys: string[],
   records: EfetivoRecord[],
-  customStatuses?: readonly EfetivoCustomStatus[]
+  customStatuses?: readonly EfetivoCustomStatus[],
+  extraOffDayKeys?: ReadonlySet<string>
 ): Record<string, EfetivoFolgaDayCell> {
   if (targetDateKeys.length === 0) return {};
 
@@ -1115,38 +1150,40 @@ export function computeMemberFolgaMap(
       counter = Math.max(0, Math.min(365, Math.floor(member.folgaOffset || 0)));
     }
 
-    const rec = resolveMemberRecordForDate(member.id, cur, records);
-    const isOffDay = !isEfetivoNotificationDay(parseDateKeyLocal(cur));
+    // Use explicit persisted records so auto-derived "Saindo de Serviço" does not overwrite spreadsheet folga numbers
+    const rec = resolveExplicitMemberRecordForDate(member.id, cur, records);
+    const isOffDay =
+      !isEfetivoNotificationDay(parseDateKeyLocal(cur)) || Boolean(extraOffDayKeys?.has(cur));
 
     let sheetCode = '';
     let isOffDayX = false;
 
     if (rec && doesStatusResetFolga(rec.status, customStatuses)) {
       counter = 0;
-      if (rec.status === 'expediente') sheetCode = 'EXPD.';
-      else if (rec.status === 'adm') sheetCode = 'ADM';
-      else if (rec.status === 'servico') sheetCode = 'SV';
-      else sheetCode = resolveEfetivoStatusMeta(rec.status, customStatuses).shortLabel.toUpperCase();
+      sheetCode = statusToSheetCode(rec.status, customStatuses);
+    } else if (rec && rec.status === 'servico') {
+      // Serviço marks "X" on the spreadsheet and pauses the folga counter for that day
+      sheetCode = 'X';
     } else if (rec && rec.status === 'baixado') {
       sheetCode = 'BAIXADO';
     } else if (rec && rec.status === 'ferias') {
       sheetCode = 'FÉRIAS';
+    } else if (rec && rec.status === 'missao') {
+      sheetCode = 'MISSÃO';
     } else if (isOffDay) {
       isOffDayX = true;
-      if (rec && rec.status === 'saindo_servico') sheetCode = 'SSV';
-      else if (rec && rec.status === 'missao') sheetCode = 'MISSÃO';
-      else if (rec && rec.status === 'dispensado') sheetCode = 'DISP.';
-      else if (rec && rec.status !== 'pronto')
-        sheetCode = resolveEfetivoStatusMeta(rec.status, customStatuses).shortLabel.toUpperCase();
-      else sheetCode = 'X';
+      if (rec) {
+        sheetCode = statusToSheetCode(rec.status, customStatuses);
+      } else {
+        sheetCode = 'X';
+      }
     } else {
       counter += 1;
-      if (rec && rec.status === 'saindo_servico') sheetCode = 'SSV';
-      else if (rec && rec.status === 'missao') sheetCode = 'MISSÃO';
-      else if (rec && rec.status === 'dispensado') sheetCode = 'DISP.';
-      else if (rec && rec.status !== 'pronto')
-        sheetCode = resolveEfetivoStatusMeta(rec.status, customStatuses).shortLabel.toUpperCase();
-      else sheetCode = String(counter);
+      if (rec) {
+        sheetCode = statusToSheetCode(rec.status, customStatuses);
+      } else {
+        sheetCode = String(counter);
+      }
     }
 
     if (targetSet.has(cur)) {
