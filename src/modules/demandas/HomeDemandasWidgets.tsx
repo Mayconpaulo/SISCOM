@@ -129,7 +129,7 @@ export const HomeDemandasWidgets: React.FC<HomeDemandasWidgetsProps> = ({
       </div>
 
       {/* Demandas List (nearest deadline first -> farthest deadline last) */}
-      <div className={spacious ? 'pt-3' : 'pt-2 max-h-[168px] overflow-y-auto'}>
+      <div className={spacious ? 'pt-3' : 'pt-2 max-h-[124px] sm:max-h-[156px] overflow-y-auto'}>
         {loading ? (
           <div className="space-y-1.5 py-0.5" aria-busy="true" aria-label="Carregando demandas">
             <div className="h-3.5 w-3/4 rounded-md bg-white/[0.06] animate-pulse" />

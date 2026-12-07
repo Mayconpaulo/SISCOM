@@ -198,7 +198,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           className={`w-full flex items-center justify-between gap-2 ${
             isTabletPortrait
               ? 'max-w-none px-4 h-[54px]'
-              : 'max-w-[1340px] mx-auto px-3 sm:px-6 lg:px-8 h-[50px] sm:h-[54px] sm:gap-4'
+              : 'max-w-[1380px] mx-auto px-3 sm:px-6 lg:px-8 h-[50px] sm:h-[54px] sm:gap-4'
           }`}
         >
           {/* Left: Institutional identity & crests */}
@@ -322,7 +322,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         className={`relative z-10 flex-1 w-full flex flex-col ${
           isTabletPortrait
             ? 'max-w-none px-4 pt-3.5 pb-4 gap-3.5'
-            : 'max-w-[1340px] mx-auto px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-3.5 lg:pt-4 pb-3 sm:pb-4 gap-2.5 sm:gap-3.5'
+            : 'max-w-[1380px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 sm:pt-3 lg:pt-3.5 pb-2.5 sm:pb-3.5 gap-2.5 sm:gap-3 lg:gap-3.5'
         }`}
       >
         {/* Greeting + Modern Command Search */}
@@ -412,151 +412,147 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </button>
             </div>
           ) : (
-            <div
-              className={
-                isTabletPortrait
-                  ? 'grid grid-cols-4 gap-2.5'
-                  : 'grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-1.5 sm:gap-2.5 lg:gap-3'
-              }
-            >
-              <AnimatePresence mode="popLayout" initial={false}>
-                {filteredCards.map((card, idx) => {
-                  const isHighlighted = Boolean(normalizedQuery) && idx === highlightedIdx;
+            (() => {
+              const cardClasses = isTabletPortrait
+                ? 'rounded-2xl px-3.5 py-4 flex flex-col items-center justify-center text-center gap-3 min-h-[132px]'
+                : 'rounded-xl sm:rounded-2xl px-1.5 py-2.5 sm:px-3 sm:py-3.5 lg:px-3.5 lg:py-4 xl:px-4 xl:py-4.5 flex flex-col items-center justify-center text-center gap-2 sm:gap-2.5 lg:gap-3 min-h-[82px] sm:min-h-[104px] md:min-h-[112px] lg:min-h-[126px] xl:min-h-[140px]';
 
-                  const cardInner = (
-                    <>
-                      <motion.div
-                        layoutId={`module-surface-${card.id}`}
-                        transition={MODULE_EXPAND_TRANSITION}
-                        className="absolute inset-0 rounded-xl sm:rounded-2xl pointer-events-none"
-                      />
+              const iconVesselClasses = isTabletPortrait
+                ? 'w-[52px] h-[52px] rounded-2xl'
+                : 'w-10 h-10 sm:w-11 sm:h-11 lg:w-[50px] lg:h-[50px] xl:w-[56px] xl:h-[56px] rounded-xl xl:rounded-2xl';
 
-                      {/* Subtle top-right directional affordance */}
-                      <span
-                        aria-hidden="true"
-                        className={`absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 z-10 transition-all duration-200 ${
-                          card.externalUrl
-                            ? 'text-[#84958C] group-hover:text-[#E7C580]'
-                            : 'text-[#84958C]/0 -translate-x-0.5 translate-y-0.5 group-hover:text-[#E7C580]/85 group-hover:translate-x-0 group-hover:translate-y-0'
-                        }`}
-                      >
-                        {card.externalUrl ? (
-                          <ExternalLink className={isTabletPortrait ? 'w-3 h-3' : 'w-2.5 h-2.5 sm:w-3 sm:h-3'} />
-                        ) : (
-                          <ArrowUpRight className={isTabletPortrait ? 'w-3.5 h-3.5' : 'w-3 h-3 sm:w-3.5 sm:h-3.5'} />
-                        )}
-                      </span>
+              const iconSvgClasses = isTabletPortrait
+                ? 'w-7 h-7'
+                : 'w-6 h-6 sm:w-6 sm:h-6 lg:w-7 lg:h-7 xl:w-8 xl:h-8';
 
-                      <motion.div
-                        layoutId={`module-icon-${card.id}`}
-                        transition={MODULE_LOCKUP_TRANSITION}
-                        className={`relative z-10 siscom-icon-vessel shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${
-                          isTabletPortrait
-                            ? 'w-9 h-9 rounded-xl'
-                            : 'w-7 h-7 sm:w-9 sm:h-9 lg:w-10 lg:h-10 rounded-lg sm:rounded-xl'
-                        }`}
-                      >
-                        {card.renderIcon(
-                          isTabletPortrait ? 'w-5 h-5' : 'w-4 h-4 sm:w-5 sm:h-5 lg:w-[22px] lg:h-[22px]'
-                        )}
-                      </motion.div>
+              const titleClasses = isTabletPortrait
+                ? 'text-[15px]'
+                : 'text-[12.5px] sm:text-[14px] lg:text-[14.5px] xl:text-[15.5px]';
 
-                      <div className="relative z-10 w-full min-w-0 px-0.5">
-                        <motion.span
-                          layoutId={`module-title-${card.id}`}
-                          transition={MODULE_LOCKUP_TRANSITION}
-                          className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-tight text-center truncate ${
-                            isTabletPortrait
-                              ? 'text-[13px]'
-                              : 'text-[11px] sm:text-[13px] lg:text-[13.5px]'
-                          }`}
+              const cornerPosClasses = isTabletPortrait
+                ? 'top-3 right-3'
+                : 'top-2 right-2 sm:top-2.5 sm:right-2.5 lg:top-3 lg:right-3';
+
+              return (
+                <div
+                  className={
+                    isTabletPortrait
+                      ? 'grid grid-cols-4 gap-3.5'
+                      : 'grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3 lg:gap-3.5 xl:gap-4'
+                  }
+                >
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {filteredCards.map((card, idx) => {
+                      const isHighlighted = Boolean(normalizedQuery) && idx === highlightedIdx;
+
+                      const cardInner = (
+                        <>
+                          <motion.div
+                            layoutId={`module-surface-${card.id}`}
+                            transition={MODULE_EXPAND_TRANSITION}
+                            className="absolute inset-0 rounded-xl sm:rounded-2xl pointer-events-none"
+                          />
+
+                          {/* Subtle top-right directional affordance */}
+                          <span
+                            aria-hidden="true"
+                            className={`absolute ${cornerPosClasses} z-10 transition-all duration-200 ${
+                              card.externalUrl
+                                ? 'text-[#84958C] group-hover:text-[#E7C580]'
+                                : 'text-[#84958C]/0 -translate-x-0.5 translate-y-0.5 group-hover:text-[#E7C580]/85 group-hover:translate-x-0 group-hover:translate-y-0'
+                            }`}
+                          >
+                            {card.externalUrl ? (
+                              <ExternalLink className={isTabletPortrait ? 'w-3.5 h-3.5' : 'w-3 h-3 sm:w-3.5 sm:h-3.5'} />
+                            ) : (
+                              <ArrowUpRight className={isTabletPortrait ? 'w-4 h-4' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} />
+                            )}
+                          </span>
+
+                          <motion.div
+                            layoutId={`module-icon-${card.id}`}
+                            transition={MODULE_LOCKUP_TRANSITION}
+                            className={`relative z-10 siscom-icon-vessel shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${iconVesselClasses}`}
+                          >
+                            {card.renderIcon(iconSvgClasses)}
+                          </motion.div>
+
+                          <div className="relative z-10 w-full min-w-0 px-0.5">
+                            <motion.span
+                              layoutId={`module-title-${card.id}`}
+                              transition={MODULE_LOCKUP_TRANSITION}
+                              className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-tight text-center truncate ${titleClasses}`}
+                            >
+                              {card.title}
+                            </motion.span>
+                          </div>
+                        </>
+                      );
+
+                      if (card.externalUrl) {
+                        return (
+                          <SpotlightCard
+                            key={card.id}
+                            href={card.externalUrl}
+                            index={idx}
+                            highlighted={isHighlighted}
+                            className={cardClasses}
+                          >
+                            {cardInner}
+                          </SpotlightCard>
+                        );
+                      }
+
+                      return (
+                        <SpotlightCard
+                          key={card.id}
+                          onClick={() => onNavigate(card.id)}
+                          index={idx}
+                          highlighted={isHighlighted}
+                          className={cardClasses}
                         >
-                          {card.title}
-                        </motion.span>
-                      </div>
-                    </>
-                  );
+                          {cardInner}
+                        </SpotlightCard>
+                      );
+                    })}
 
-                  const cardClasses = isTabletPortrait
-                    ? 'rounded-xl px-2.5 py-2.5 flex flex-col items-center justify-center text-center gap-2 min-h-[82px]'
-                    : 'rounded-xl sm:rounded-2xl px-1.5 py-2 sm:px-3 sm:py-2.5 lg:px-3 lg:py-3 flex flex-col items-center justify-center text-center gap-1.5 sm:gap-2 min-h-[62px] sm:min-h-[78px] lg:min-h-[84px]';
-
-                  if (card.externalUrl) {
-                    return (
+                    {/* Direct Demandas shortcut when searched */}
+                    {matchesDemandasQuery && (
                       <SpotlightCard
-                        key={card.id}
-                        href={card.externalUrl}
-                        index={idx}
-                        highlighted={isHighlighted}
+                        key="demandas-shortcut"
+                        onClick={() => setDemandasPanelOpen(true)}
+                        index={filteredCards.length}
+                        highlighted={
+                          Boolean(normalizedQuery) && highlightedIdx === filteredCards.length
+                        }
                         className={cardClasses}
                       >
-                        {cardInner}
+                        <span
+                          aria-hidden="true"
+                          className={`absolute ${cornerPosClasses} z-10 text-[#84958C]/0 -translate-x-0.5 translate-y-0.5 group-hover:text-[#E7C580]/85 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-200`}
+                        >
+                          <ArrowUpRight className={isTabletPortrait ? 'w-4 h-4' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} />
+                        </span>
+
+                        <div
+                          className={`relative z-10 siscom-icon-vessel shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${iconVesselClasses}`}
+                        >
+                          <ListTodo className={iconSvgClasses} />
+                        </div>
+
+                        <div className="relative z-10 w-full min-w-0 px-0.5">
+                          <span
+                            className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-tight text-center truncate ${titleClasses}`}
+                          >
+                            Demandas
+                          </span>
+                        </div>
                       </SpotlightCard>
-                    );
-                  }
-
-                  return (
-                    <SpotlightCard
-                      key={card.id}
-                      onClick={() => onNavigate(card.id)}
-                      index={idx}
-                      highlighted={isHighlighted}
-                      className={cardClasses}
-                    >
-                      {cardInner}
-                    </SpotlightCard>
-                  );
-                })}
-
-                {/* Direct Demandas shortcut when searched */}
-                {matchesDemandasQuery && (
-                  <SpotlightCard
-                    key="demandas-shortcut"
-                    onClick={() => setDemandasPanelOpen(true)}
-                    index={filteredCards.length}
-                    highlighted={
-                      Boolean(normalizedQuery) && highlightedIdx === filteredCards.length
-                    }
-                    className={
-                      isTabletPortrait
-                        ? 'rounded-xl px-2.5 py-2.5 flex flex-col items-center justify-center text-center gap-2 min-h-[82px]'
-                        : 'rounded-xl sm:rounded-2xl px-1.5 py-2 sm:px-3 sm:py-2.5 lg:px-3 lg:py-3 flex flex-col items-center justify-center text-center gap-1.5 sm:gap-2 min-h-[62px] sm:min-h-[78px] lg:min-h-[84px]'
-                    }
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 z-10 text-[#84958C]/0 -translate-x-0.5 translate-y-0.5 group-hover:text-[#E7C580]/85 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-200"
-                    >
-                      <ArrowUpRight className={isTabletPortrait ? 'w-3.5 h-3.5' : 'w-3 h-3 sm:w-3.5 sm:h-3.5'} />
-                    </span>
-
-                    <div
-                      className={`relative z-10 siscom-icon-vessel shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${
-                        isTabletPortrait
-                          ? 'w-9 h-9 rounded-xl'
-                          : 'w-7 h-7 sm:w-9 sm:h-9 lg:w-10 lg:h-10 rounded-lg sm:rounded-xl'
-                      }`}
-                    >
-                      <ListTodo
-                        className={isTabletPortrait ? 'w-5 h-5' : 'w-4 h-4 sm:w-5 sm:h-5 lg:w-[22px] lg:h-[22px]'}
-                      />
-                    </div>
-
-                    <div className="relative z-10 w-full min-w-0 px-0.5">
-                      <span
-                        className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-tight text-center truncate ${
-                          isTabletPortrait
-                            ? 'text-[13px]'
-                            : 'text-[11px] sm:text-[13px] lg:text-[13.5px]'
-                        }`}
-                      >
-                        Demandas
-                      </span>
-                    </div>
-                  </SpotlightCard>
-                )}
-              </AnimatePresence>
-            </div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              );
+            })()
           )}
         </section>
 
@@ -596,7 +592,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           className={`w-full flex items-center justify-between gap-2 text-xs text-[#95A49B] ${
             isTabletPortrait
               ? 'max-w-none px-4 py-2.5 pr-20 flex-row'
-              : 'max-w-[1340px] mx-auto px-3 sm:px-6 lg:px-8 pt-2.5 pb-20 md:py-2.5 flex-col md:flex-row'
+              : 'max-w-[1380px] mx-auto px-3 sm:px-6 lg:px-8 pt-2.5 pb-20 md:py-2.5 flex-col md:flex-row'
           }`}
         >
           <div className="flex items-center gap-2.5">

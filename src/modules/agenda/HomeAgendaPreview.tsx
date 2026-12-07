@@ -203,7 +203,7 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
         </button>
       </div>
 
-      <div className={spacious ? 'pt-3.5' : 'pt-2 max-h-[168px] overflow-y-auto'}>
+      <div className={spacious ? 'pt-3.5' : 'pt-2 max-h-[124px] sm:max-h-[156px] overflow-y-auto'}>
         {loading ? (
           <div className="space-y-1.5 py-0.5" aria-busy="true" aria-label="Carregando prévia da agenda">
             <div className="h-3.5 w-3/4 rounded-md bg-white/[0.06] animate-pulse" />
