@@ -1,5 +1,13 @@
 import { GoogleGenAI, Type, type Schema } from '@google/genai';
 import { parseSisbolBulletin } from './sisbolParser.js';
+import {
+  batchCandidateWindows,
+  detectEnhancedBulletinMetadata,
+  formatCandidateWindowsForPrompt,
+  scanBulletinForCandidateWindows,
+  verifyAndGroundOccurrences,
+  type CandidateWindow,
+} from './biCandidateScanner.js';
 
 export interface BiMilitaryTargetInput {
   nomeCompleto: string;
@@ -158,11 +166,18 @@ export function getBiAiProviderStatus(): {
   const geminiConfigured = Boolean(
     isUsableSecret(process.env.GEMINI_API_KEY) || isUsableSecret(process.env.API_KEY)
   );
-  const provider: AiProviderKind = openaiConfigured
-    ? 'openai'
+  const preferOpenAi = (process.env.BI_AI_PROVIDER || '').trim().toLowerCase() === 'openai';
+  const provider: AiProviderKind = preferOpenAi
+    ? openaiConfigured
+      ? 'openai'
+      : geminiConfigured
+        ? 'gemini'
+        : 'none'
     : geminiConfigured
       ? 'gemini'
-      : 'none';
+      : openaiConfigured
+        ? 'openai'
+        : 'none';
   return {
     provider,
     configured: provider !== 'none',
@@ -188,7 +203,20 @@ function normalizeMonthPt(raw: string | undefined, isoDate?: string): string {
 
 function normalizeBiNumber(raw: string | undefined): string {
   if (!raw) return '';
-  const cleaned = raw.trim().replace(/^n[º°o\.]?\s*/i, '');
+  const trimmed = raw.trim().replace(/\s+/g, ' ');
+  // Preserve Aditamento identifiers such as "Adt 001 ao BI 36" or "Adt ao BI 25"
+  if (/^adit(?:amento)?\.?\b|^adt\.?\b/i.test(trimmed)) {
+    const aditMatch = trimmed.match(
+      /^(?:adit(?:amento)?|adt)\.?\s*(?:n[º°o\.]?|nr\.?)?\s*0*(\d{1,3})?\s*ao\s*(?:bi|boletim\s+interno)\s*(?:n[º°o\.]?|nr\.?|n[úu]mero)?\s*0*(\d{1,4})/i
+    );
+    if (aditMatch) {
+      const aditNum = aditMatch[1] ? String(parseInt(aditMatch[1], 10)).padStart(3, '0') : '';
+      const biNum = String(parseInt(aditMatch[2], 10));
+      return aditNum ? `Adt ${aditNum} ao BI ${biNum}` : `Adt ao BI ${biNum}`;
+    }
+    return trimmed;
+  }
+  const cleaned = trimmed.replace(/^n[º°o\.]?\s*/i, '');
   const match = cleaned.match(/^0*(\d{1,4})(?:\/\d{2,4})?$/);
   if (match) return String(parseInt(match[1], 10));
   return cleaned;
@@ -309,7 +337,16 @@ function buildSystemInstruction(includeFirstPart: boolean): string {
       ? '6. PARTES DO BOLETIM: Analise todas as partes do BI (1ª, 2ª, 3ª e 4ª Partes), incluindo 1ª Parte (Serviços Diários) conforme solicitado.'
       : '6. PARTES DO BOLETIM: Analise 2ª Parte (Instrução), 3ª Parte (Assuntos Gerais e Administrativos) e 4ª Parte (Justiça e Disciplina). IGNORE a 1ª Parte (Serviços Diários / Escala de Serviço).',
     '',
-    '7. SEQUÊNCIA E PÁGINAS DE ORIGEM:',
+    '7. BOLETINS CLÁSSICOS E ADITAMENTOS (PADRÃO 1º BI Mtz (Es) / REGIMENTO SAMPAIO E SIMILARES):',
+    '   - ADITAMENTOS: Quando o documento for um Aditamento (ex.: "ADITAMENTO 001 AO BOLETIM INTERNO NÚMERO 036" ou "ADITAMENTO AO BOLETIM INTERNO NÚMERO 025"), preserve o número do Aditamento em bulletinNumber (ex.: "Adt 001 ao BI 36" ou "Adt ao BI 25") e a data da CAPA do Aditamento (NUNCA troque pela data de Portarias ou Decretos citados no corpo).',
+    '   - LICENCIAMENTO / PRORROGAÇÃO / LISTAS COM TRAVESSÃO (- Sd ..., - Cb ..., - 3º Sgt ...): Combine a introdução do item numerado (ex.: "4. Licencio das fileiras do Exército... a contar de 15 Fev 10...") EXCLUSIVAMENTE com o parágrafo individual do militar pesquisado (do seu travessão até o seu "TC: ..."). NUNCA misture dados (RA, filiação, endereço, Certificado de Reservista) de outros militares da mesma lista!',
+    '   - COMPENSAÇÕES PECUNIÁRIAS / REQUERIMENTOS NUMERADOS (ex.: "1) No requerimento...", "Dados Pessoais:", "Despacho:"): Extraia apenas o bloco numerado do militar pesquisado, preservando todos os campos (Nome, Identidade, Banco, Agência, Conta, Valor, Despacho) verbatim.',
+    '   - TABELAS DE PAGAMENTO, TAF, QO (QUADRO DE ORGANIZAÇÃO) E ANTIGUIDADE / NR DE PRAÇA: Coloque a introdução/contexto (incluindo hierarquia do QO como Cia/Pel/GC quando houver) em contentText; coloque em tableRows SOMENTE o cabeçalho da tabela + a(s) linha(s) exata(s) do militar pesquisado (preservando literalmente todas as colunas); e coloque em contentAfterTable apenas os itens da Legenda aplicáveis aos códigos da linha do militar + eventual Despacho do OD / Observações da seção.',
+    '   - INSPEÇÃO DE SAÚDE: Inclua a introdução numerada, a identificação do militar, o "Parecer:" e as "Observações:" daquele item.',
+    '   - ANTI-FILIAÇÃO E ANTI-ASSINATURA (PROIBIÇÃO ABSOLUTA): NUNCA extraia uma ocorrência se o nome pesquisado aparecer APENAS como pai/mãe após "filho de ..." / "Filiação:" de outro militar, nem se aparecer apenas no bloco de assinatura do Comandante ao final do Boletim/Aditamento.',
+    '   - ZERO ALUCINAÇÃO: Se os trechos fornecidos NÃO contiverem alteração real do militar pesquisado (apenas homônimo, parente ou ruído), retorne occurrences: []. NUNCA invente conteúdo ausente no texto.',
+    '',
+    '8. SEQUÊNCIA E PÁGINAS DE ORIGEM:',
     '   - Preserve a ordem exata em que as alterações aparecem no boletim.',
     '   - Informe em sourcePages TODOS os números de página (inteiros 1-indexados conforme [[PAGINA N]]) em que aquela ocorrência aparece.',
     '   - Se o militar pesquisado não tiver nenhuma ocorrência válida neste BI, retorne occurrences: [].',
@@ -588,7 +625,7 @@ async function callOpenAiExtract(
 ): Promise<{ raw: RawAiChunkResponse; modelUsed: string }> {
   const configuredModel = normalizeOpenAiModelName(process.env.OPENAI_MODEL);
   const candidateModels = Array.from(
-    new Set([configuredModel, 'gpt-4o-mini', 'gpt-4o'].filter(Boolean))
+    new Set([configuredModel, 'gpt-4.1', 'gpt-4o', 'gpt-4.1-mini'].filter(Boolean))
   );
 
   let lastErr: unknown = null;
@@ -957,13 +994,66 @@ function normalizeAndMergeResults(
   return { bulletinMeta, occurrences, discardedHomonyms };
 }
 
+function buildCandidateWindowPrompt(
+  military: BiMilitaryTargetInput,
+  fileName: string,
+  windows: CandidateWindow[],
+  headerHints: Partial<BiBulletinMetadata>,
+  batchInfo?: { index: number; total: number }
+): string {
+  const profileLines = [
+    `- Nome pesquisado: ${military.nomeCompleto}`,
+    military.postoGraduacao ? `- Posto/Graduação: ${military.postoGraduacao}` : null,
+    military.nomeGuerra ? `- Nome de Guerra: ${military.nomeGuerra}` : null,
+    military.subunidade ? `- Subunidade/Cia: ${military.subunidade}` : null,
+    military.identidade ? `- Identidade: ${military.identidade}` : null,
+    military.qasQms ? `- QAS/QMS: ${military.qasQms}` : null,
+  ].filter(Boolean);
+
+  const hintLines = [
+    headerHints.bulletinNumber ? `- Identificação do BI/Aditamento na capa: ${headerHints.bulletinNumber}` : null,
+    headerHints.bulletinDateIso ? `- Data oficial na capa: ${headerHints.bulletinDateIso}` : null,
+    headerHints.omName ? `- OM identificada na capa: ${headerHints.omName}` : null,
+    batchInfo ? `- Lote cirúrgico: parte ${batchInfo.index} de ${batchInfo.total}` : null,
+  ].filter(Boolean);
+
+  return [
+    'DADOS DO MILITAR PESQUISADO:',
+    ...profileLines,
+    '',
+    `ARQUIVO DO BOLETIM: ${fileName}`,
+    ...(hintLines.length > 0
+      ? ['METADADOS OFICIAIS DA CAPA (USE ESTES DADOS PARA bulletinNumber E DATA):', ...hintLines, '']
+      : ['']),
+    'INSTRUÇÃO DE PRECISÃO: Abaixo estão APENAS os trechos pré-indexados deste Boletim/Aditamento onde surgiu correspondência potencial para o militar pesquisado, já acompanhados da Parte, Seção, Subseção/Hierarquia, Introdução do item, Cabeçalho da tabela e Legenda/Despacho aplicável.',
+    'Valide rigorosamente se cada trecho pertence DE FATO ao militar pesquisado (descarte homônimos em discardedHomonyms e descarte citações em filiação). Extraia CADA ocorrência confirmada com fidelidade literal (verbatim) e ZERO invenção.',
+    '',
+    formatCandidateWindowsForPrompt(windows),
+  ].join('\n');
+}
+
 export async function extractAlterationsFromBulletin(
   payload: BiExtractRequestPayload
 ): Promise<BiExtractServiceResult> {
   const includeFirstPart = Boolean(payload.options?.includeFirstPart);
-  const headerHints = detectBulletinHeaderHints(payload.bulletin.fileName, payload.bulletin.pages);
+  const enhancedMeta = detectEnhancedBulletinMetadata(
+    payload.bulletin.fileName,
+    payload.bulletin.pages
+  );
+  const legacyHints = detectBulletinHeaderHints(
+    payload.bulletin.fileName,
+    payload.bulletin.pages
+  );
+  const headerHints: Partial<BiBulletinMetadata> = {
+    bulletinNumber: enhancedMeta.meta.bulletinNumber || legacyHints.bulletinNumber || '',
+    bulletinDateIso: enhancedMeta.meta.bulletinDateIso || legacyHints.bulletinDateIso || '',
+    bulletinDay: enhancedMeta.meta.bulletinDay ?? legacyHints.bulletinDay ?? null,
+    bulletinMonth: enhancedMeta.meta.bulletinMonth || legacyHints.bulletinMonth || '',
+    bulletinYear: enhancedMeta.meta.bulletinYear ?? legacyHints.bulletinYear ?? null,
+    omName: enhancedMeta.meta.omName || legacyHints.omName || '',
+  };
 
-  // 1. Primary Engine: Deterministic Army SisBol Extractor (exact verbatim fidelity, zero hallucinations)
+  // 1. Primary Engine: Deterministic Army SisBol Extractor (strictly modern SisBol PDFs)
   const sisbolResult = parseSisbolBulletin({
     military: payload.military,
     fileName: payload.bulletin.fileName,
@@ -973,8 +1063,9 @@ export async function extractAlterationsFromBulletin(
   });
 
   const hasOcrPages = payload.bulletin.pages.some((p) => Boolean(p.usedOcr));
+  const maxPageNumber = Math.max(1, ...payload.bulletin.pages.map((p) => p.pageNumber));
+
   if (sisbolResult.isSisbol && sisbolResult.totalNotasScanned > 0 && !hasOcrPages) {
-    const maxPageNumber = Math.max(1, ...payload.bulletin.pages.map((p) => p.pageNumber));
     const merged = normalizeAndMergeResults(
       [
         {
@@ -997,46 +1088,83 @@ export async function extractAlterationsFromBulletin(
     };
   }
 
-  // 2. Fallback Engine: AI Semantic Extractor (for OCR scans or non-SisBol OM formats)
+  // 2. Classic Word-exported EB BI / Aditamento Candidate Scanner (zero-hallucination pre-filter + surgical windows)
+  const useCandidateScanner = !hasOcrPages;
+  const scanResult = useCandidateScanner
+    ? scanBulletinForCandidateWindows({
+        military: payload.military,
+        pages: payload.bulletin.pages,
+        includeFirstPart,
+      })
+    : null;
+
+  if (scanResult && scanResult.windows.length === 0) {
+    // Deterministic short-circuit: military does not appear anywhere in the scanned parts of this bulletin!
+    const mergedEmpty = normalizeAndMergeResults(
+      [
+        {
+          bulletinMeta: enhancedMeta.meta,
+          occurrences: [],
+          discardedHomonyms: scanResult.discardedHomonyms,
+        },
+      ],
+      headerHints,
+      maxPageNumber,
+      payload.military.postoGraduacao
+    );
+    return {
+      providerUsed: 'sisbol',
+      modelUsed: 'eb-scanner-v2',
+      bulletinMeta: mergedEmpty.bulletinMeta,
+      occurrences: [],
+      discardedHomonyms: mergedEmpty.discardedHomonyms,
+    };
+  }
+
+  // 3. Semantic AI Extraction Engine (Gemini 4 Hydrogen primary, GPT-4.1/GPT-4o fallback)
   const openaiKey = isUsableSecret(process.env.OPENAI_API_KEY);
   const geminiKey =
     isUsableSecret(process.env.GEMINI_API_KEY) || isUsableSecret(process.env.API_KEY);
 
   if (!openaiKey && !geminiKey) {
-    if (sisbolResult.isSisbol) {
-      return {
-        providerUsed: 'sisbol',
-        modelUsed: 'sisbol-eb-v1',
-        bulletinMeta: sisbolResult.bulletinMeta,
-        occurrences: sisbolResult.occurrences,
-        discardedHomonyms: sisbolResult.discardedHomonyms,
-      };
-    }
     throw new Error(
-      'Este boletim não está no formato padrão SisBol e nenhuma chave de IA está configurada no servidor (OPENAI_API_KEY ou GEMINI_API_KEY).'
+      'Este boletim requer análise inteligente e nenhuma chave de IA está configurada no servidor (GEMINI_API_KEY ou OPENAI_API_KEY).'
     );
   }
 
-  let providerUsed: 'openai' | 'gemini' = openaiKey ? 'openai' : 'gemini';
+  const preferOpenAi = (process.env.BI_AI_PROVIDER || '').trim().toLowerCase() === 'openai';
+  let providerUsed: 'openai' | 'gemini' = preferOpenAi
+    ? openaiKey
+      ? 'openai'
+      : 'gemini'
+    : geminiKey
+      ? 'gemini'
+      : 'openai';
+
   const systemInstruction = buildSystemInstruction(includeFirstPart);
-  const chunks = splitPagesIntoChunks(payload.bulletin.pages);
 
-  const chunkOutputs: RawAiChunkResponse[] = [];
-  let modelUsed = '';
-
-  for (let i = 0; i < chunks.length; i++) {
-    const prompt = buildUserPrompt(
-      payload.military,
-      payload.bulletin.fileName,
-      chunks[i],
-      headerHints,
-      chunks.length > 1 ? { index: i + 1, total: chunks.length } : undefined
-    );
-
-    let res: { raw: RawAiChunkResponse; modelUsed: string };
-    if (providerUsed === 'openai' && openaiKey) {
+  const invokeAi = async (
+    userPrompt: string
+  ): Promise<{ raw: RawAiChunkResponse; modelUsed: string }> => {
+    if (providerUsed === 'gemini' && geminiKey) {
       try {
-        res = await callOpenAiExtract(openaiKey, systemInstruction, prompt);
+        return await callGeminiExtract(geminiKey, systemInstruction, userPrompt);
+      } catch (gemErr) {
+        if (openaiKey) {
+          const reason = gemErr instanceof Error ? gemErr.message : String(gemErr);
+          console.warn(
+            `[BI Extract] Gemini indisponível (${reason.slice(0, 160)}). Alternando automaticamente para OpenAI.`
+          );
+          providerUsed = 'openai';
+          return await callOpenAiExtract(openaiKey, systemInstruction, userPrompt);
+        }
+        throw gemErr;
+      }
+    }
+
+    if (openaiKey) {
+      try {
+        return await callOpenAiExtract(openaiKey, systemInstruction, userPrompt);
       } catch (openAiErr) {
         if (geminiKey) {
           const reason = openAiErr instanceof Error ? openAiErr.message : String(openAiErr);
@@ -1044,26 +1172,130 @@ export async function extractAlterationsFromBulletin(
             `[BI Extract] OpenAI indisponível (${reason.slice(0, 160)}). Alternando automaticamente para Gemini.`
           );
           providerUsed = 'gemini';
-          res = await callGeminiExtract(geminiKey, systemInstruction, prompt);
-        } else {
-          throw openAiErr;
+          return await callGeminiExtract(geminiKey, systemInstruction, userPrompt);
         }
+        throw openAiErr;
       }
-    } else {
-      res = await callGeminiExtract(geminiKey!, systemInstruction, prompt);
     }
 
-    modelUsed = res.modelUsed;
-    chunkOutputs.push(res.raw);
+    return await callGeminiExtract(geminiKey!, systemInstruction, userPrompt);
+  };
+
+  const chunkOutputs: RawAiChunkResponse[] = [];
+  let modelUsed = '';
+
+  if (scanResult && scanResult.windows.length > 0) {
+    // Seed scanner-detected homonyms so they are always preserved transparently
+    if (scanResult.discardedHomonyms.length > 0) {
+      chunkOutputs.push({
+        bulletinMeta: enhancedMeta.meta,
+        occurrences: [],
+        discardedHomonyms: scanResult.discardedHomonyms,
+      });
+    }
+
+    const batches = batchCandidateWindows(scanResult.windows);
+    for (let i = 0; i < batches.length; i++) {
+      const prompt = buildCandidateWindowPrompt(
+        payload.military,
+        payload.bulletin.fileName,
+        batches[i],
+        headerHints,
+        batches.length > 1 ? { index: i + 1, total: batches.length } : undefined
+      );
+      const res = await invokeAi(prompt);
+      modelUsed = res.modelUsed;
+      chunkOutputs.push(res.raw);
+    }
+  } else {
+    // Full-page chunked extraction for OCR scans
+    const chunks = splitPagesIntoChunks(payload.bulletin.pages);
+    for (let i = 0; i < chunks.length; i++) {
+      const prompt = buildUserPrompt(
+        payload.military,
+        payload.bulletin.fileName,
+        chunks[i],
+        headerHints,
+        chunks.length > 1 ? { index: i + 1, total: chunks.length } : undefined
+      );
+      const res = await invokeAi(prompt);
+      modelUsed = res.modelUsed;
+      chunkOutputs.push(res.raw);
+    }
   }
 
-  const maxPageNumber = Math.max(1, ...payload.bulletin.pages.map((p) => p.pageNumber));
-  const merged = normalizeAndMergeResults(
+  let merged = normalizeAndMergeResults(
     chunkOutputs,
     headerHints,
     maxPageNumber,
     payload.military.postoGraduacao
   );
+
+  // 4. Grounding verification + Recall recovery for any missed exact candidate window
+  if (scanResult && scanResult.windows.length > 0) {
+    let verification = verifyAndGroundOccurrences({
+      occurrences: merged.occurrences,
+      military: payload.military,
+      pages: payload.bulletin.pages,
+      windows: scanResult.windows,
+      metaResult: enhancedMeta,
+    });
+
+    if (verification.missedExactWindows.length > 0) {
+      const retryTargets = verification.missedExactWindows.slice(0, 3);
+      for (const missedWin of retryTargets) {
+        try {
+          const retryPrompt = buildCandidateWindowPrompt(
+            payload.military,
+            payload.bulletin.fileName,
+            [missedWin],
+            headerHints
+          );
+          const retryRes = await invokeAi(retryPrompt);
+          chunkOutputs.push(retryRes.raw);
+        } catch {
+          // Non-fatal retry failure
+        }
+      }
+
+      merged = normalizeAndMergeResults(
+        chunkOutputs,
+        headerHints,
+        maxPageNumber,
+        payload.military.postoGraduacao
+      );
+      verification = verifyAndGroundOccurrences({
+        occurrences: merged.occurrences,
+        military: payload.military,
+        pages: payload.bulletin.pages,
+        windows: scanResult.windows,
+        metaResult: enhancedMeta,
+      });
+    }
+
+    merged = {
+      bulletinMeta: {
+        bulletinNumber: enhancedMeta.hasHighConfidenceNumber
+          ? enhancedMeta.meta.bulletinNumber
+          : merged.bulletinMeta.bulletinNumber,
+        bulletinDateIso: enhancedMeta.hasHighConfidenceDate
+          ? enhancedMeta.meta.bulletinDateIso
+          : merged.bulletinMeta.bulletinDateIso,
+        bulletinDay: enhancedMeta.hasHighConfidenceDate
+          ? enhancedMeta.meta.bulletinDay
+          : merged.bulletinMeta.bulletinDay,
+        bulletinMonth: enhancedMeta.hasHighConfidenceDate
+          ? enhancedMeta.meta.bulletinMonth
+          : merged.bulletinMeta.bulletinMonth,
+        bulletinYear: enhancedMeta.hasHighConfidenceDate
+          ? enhancedMeta.meta.bulletinYear
+          : merged.bulletinMeta.bulletinYear,
+        omName: enhancedMeta.meta.omName || merged.bulletinMeta.omName,
+      },
+      occurrences: verification.verifiedOccurrences,
+      discardedHomonyms: merged.discardedHomonyms,
+    };
+  }
 
   return {
     providerUsed,

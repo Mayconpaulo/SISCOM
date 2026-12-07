@@ -172,22 +172,35 @@ export function normalizeBiOccurrenceHeading(
 }
 
 /**
- * Formats the BI reference prefix in the exact Folha 26.1 / Formatar Alteração standard:
- * "- a 5, BI Nº 2:" or "- a 30, BI Nº 20:"
+ * Formats a clean badge label for a BI or Aditamento identifier
+ * (avoids producing "BI Nº Adt 001 ao BI 36").
+ */
+export function formatBiBadgeLabel(bulletinNumber: string): string {
+  const num = bulletinNumber.trim();
+  if (!num) return '';
+  if (/^(?:adt|adit)/i.test(num)) {
+    return num.replace(/\bBI\s+(?!N[º°o])(\d+)/i, 'BI Nº $1');
+  }
+  return `BI Nº ${num}`;
+}
+
+/**
+ * Formats the BI / Aditamento reference prefix in the exact Folha 26.1 / Formatar Alteração standard:
+ * "- a 5, BI Nº 2:" or "- a 1, Adt 001 ao BI Nº 36:"
  */
 export function formatBiReferencePrefix(
   day: number | null,
   bulletinNumber: string
 ): string {
-  const num = bulletinNumber.trim();
-  if (day !== null && day >= 1 && day <= 31 && num) {
-    return `- a ${day}, BI Nº ${num}:`;
+  const badge = formatBiBadgeLabel(bulletinNumber);
+  if (day !== null && day >= 1 && day <= 31 && badge) {
+    return `- a ${day}, ${badge}:`;
   }
   if (day !== null && day >= 1 && day <= 31) {
     return `- a ${day}:`;
   }
-  if (num) {
-    return `- BI Nº ${num}:`;
+  if (badge) {
+    return `- ${badge}:`;
   }
   return '-';
 }
@@ -222,7 +235,7 @@ export function buildOccurrenceParagraphSegments(occ: BiOccurrenceItem): {
 
   if (rawBefore.length > 0) {
     const first = rawBefore[0];
-    if (/^[-–—]\s*(?:a\s+\d{1,2}\s*,?\s*)?BI\s*N[º°o]/i.test(first)) {
+    if (/^[-–—]\s*(?:a\s+\d{1,2}\s*,?\s*)?(?:(?:Adt|Adit(?:amento)?)\b.*?\bBI|BI\s*N[º°o])/i.test(first)) {
       beforeTable.push(formatPara(first));
     } else {
       beforeTable.push(formatPara(`${prefix} ${first}`));

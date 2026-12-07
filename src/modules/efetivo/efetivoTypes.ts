@@ -1,0 +1,639 @@
+import type { Timestamp } from 'firebase/firestore';
+
+export type EfetivoMemberId = string;
+
+export type EfetivoStatus =
+  | 'pronto'
+  | 'servico'
+  | 'dispensado'
+  | 'missao'
+  | 'baixado'
+  | 'ferias';
+
+export const EFETIVO_DAILY_NOTIFY_HOUR = 6;
+export const EFETIVO_DAILY_NOTIFY_MINUTE = 30;
+export const EFETIVO_POPUP_CUTOFF_HOUR = 7;
+
+export interface EfetivoRosterSeed {
+  id: string;
+  rank: string;
+  name: string;
+  order: number;
+  matchTokens: string[];
+}
+
+export const EFETIVO_DEFAULT_ROSTER: readonly EfetivoRosterSeed[] = [
+  {
+    id: 'paulo_silva',
+    rank: '',
+    name: 'Paulo Silva',
+    order: 1,
+    matchTokens: ['paulo silva', 'paulo.silva', 'paulo_silva', 'maycon paulo', 'paulo'],
+  },
+  {
+    id: 'joao_marcos',
+    rank: '',
+    name: 'João Marcos',
+    order: 2,
+    matchTokens: ['joao marcos', 'joao.marcos', 'joao_marcos', 'j. marcos', 'joao'],
+  },
+  {
+    id: 'perluci',
+    rank: '',
+    name: 'Perluci',
+    order: 3,
+    matchTokens: ['perluci'],
+  },
+  {
+    id: 'barros',
+    rank: '',
+    name: 'Barros',
+    order: 4,
+    matchTokens: ['barros'],
+  },
+  {
+    id: 'g_sousa',
+    rank: '',
+    name: 'G. Sousa',
+    order: 5,
+    matchTokens: ['g. sousa', 'g sousa', 'g.sousa', 'g_sousa', 'gsousa', 'sousa'],
+  },
+  {
+    id: 'guimaraes',
+    rank: '',
+    name: 'Guimarães',
+    order: 6,
+    matchTokens: ['guimaraes'],
+  },
+] as const;
+
+export const EFETIVO_DEFAULT_MEMBER_IDS: readonly string[] = EFETIVO_DEFAULT_ROSTER.map(
+  (m) => m.id
+);
+
+export const EFETIVO_RANK_SUGGESTIONS: readonly string[] = [
+  'Cel',
+  'Ten Cel',
+  'Maj',
+  'Cap',
+  '1º Ten',
+  '2º Ten',
+  'Asp',
+  'Subten',
+  '1º Sgt',
+  '2º Sgt',
+  '3º Sgt',
+  'Sgt',
+  'Cb',
+  'Sd',
+  'Sd EP',
+  'Sd EV',
+] as const;
+
+export interface EfetivoMember {
+  id: EfetivoMemberId;
+  rank: string;
+  name: string;
+  order: number;
+  active: boolean;
+  notifyDaily0630: boolean;
+  linkedUid: string;
+  linkedUsername: string;
+  linkedDisplayName: string;
+  sectionScope: 'siscom';
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: Timestamp;
+}
+
+export interface EfetivoRecord {
+  id: string;
+  memberId: EfetivoMemberId;
+  status: EfetivoStatus;
+  detail: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  sectionScope: 'siscom';
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface EfetivoStatusMeta {
+  value: EfetivoStatus;
+  label: string;
+  shortLabel: string;
+  needsDetail: boolean;
+  detailLabel: string;
+  detailPlaceholder: string;
+  needsPeriod: boolean;
+  dotClass: string;
+  badgeClass: string;
+  cellClass: string;
+  buttonActiveClass: string;
+}
+
+export const EFETIVO_STATUS_ORDER: readonly EfetivoStatus[] = [
+  'pronto',
+  'servico',
+  'dispensado',
+  'missao',
+  'baixado',
+  'ferias',
+] as const;
+
+export const EFETIVO_STATUS_META: Record<EfetivoStatus, EfetivoStatusMeta> = {
+  pronto: {
+    value: 'pronto',
+    label: 'Pronto',
+    shortLabel: 'Pronto',
+    needsDetail: false,
+    detailLabel: 'Observação (opcional)',
+    detailPlaceholder: 'Opcional',
+    needsPeriod: false,
+    dotClass: 'bg-emerald-400',
+    badgeClass: 'bg-emerald-500/18 text-emerald-200 border-emerald-400/35',
+    cellClass: 'bg-emerald-500/14 border-emerald-400/30 text-emerald-100',
+    buttonActiveClass: 'bg-emerald-500/22 border-emerald-400/65 text-emerald-100',
+  },
+  servico: {
+    value: 'servico',
+    label: 'Serviço',
+    shortLabel: 'Serviço',
+    needsDetail: true,
+    detailLabel: 'Qual serviço?',
+    detailPlaceholder: 'Ex.: Guarda ao Quartel, Oficial de Dia, Cmt Gd...',
+    needsPeriod: false,
+    dotClass: 'bg-[#E5C17B]',
+    badgeClass: 'bg-[#C9A961]/20 text-[#F4E6C4] border-[#D8B46E]/45',
+    cellClass: 'bg-[#C9A961]/16 border-[#D8B46E]/35 text-[#F4E6C4]',
+    buttonActiveClass: 'bg-[#C9A961]/26 border-[#E5C17B]/75 text-[#FFF5DC]',
+  },
+  dispensado: {
+    value: 'dispensado',
+    label: 'Dispensado',
+    shortLabel: 'Dispensado',
+    needsDetail: false,
+    detailLabel: 'Motivo (opcional)',
+    detailPlaceholder: 'Ex.: Dispensa recompensa, pós-serviço...',
+    needsPeriod: false,
+    dotClass: 'bg-sky-400',
+    badgeClass: 'bg-sky-500/18 text-sky-200 border-sky-400/35',
+    cellClass: 'bg-sky-500/14 border-sky-400/30 text-sky-100',
+    buttonActiveClass: 'bg-sky-500/24 border-sky-400/70 text-sky-100',
+  },
+  missao: {
+    value: 'missao',
+    label: 'Missão',
+    shortLabel: 'Missão',
+    needsDetail: true,
+    detailLabel: 'Qual missão?',
+    detailPlaceholder: 'Ex.: Cobertura fotográfica, Apoio 9ª Bda, Solenidade...',
+    needsPeriod: false,
+    dotClass: 'bg-violet-400',
+    badgeClass: 'bg-violet-500/20 text-violet-200 border-violet-400/40',
+    cellClass: 'bg-violet-500/15 border-violet-400/30 text-violet-100',
+    buttonActiveClass: 'bg-violet-500/25 border-violet-400/70 text-violet-100',
+  },
+  baixado: {
+    value: 'baixado',
+    label: 'Baixado',
+    shortLabel: 'Baixado',
+    needsDetail: false,
+    detailLabel: 'Observação (opcional)',
+    detailPlaceholder: 'Ex.: Atestado médico, HCE...',
+    needsPeriod: true,
+    dotClass: 'bg-rose-400',
+    badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
+    cellClass: 'bg-rose-500/15 border-rose-400/35 text-rose-100',
+    buttonActiveClass: 'bg-rose-500/25 border-rose-400/70 text-rose-100',
+  },
+  ferias: {
+    value: 'ferias',
+    label: 'Férias',
+    shortLabel: 'Férias',
+    needsDetail: false,
+    detailLabel: 'Observação (opcional)',
+    detailPlaceholder: 'Ex.: 1º período de férias regulamentares...',
+    needsPeriod: true,
+    dotClass: 'bg-cyan-400',
+    badgeClass: 'bg-cyan-500/18 text-cyan-200 border-cyan-400/38',
+    cellClass: 'bg-cyan-500/14 border-cyan-400/30 text-cyan-100',
+    buttonActiveClass: 'bg-cyan-500/24 border-cyan-400/70 text-cyan-100',
+  },
+};
+
+const VALID_MEMBER_ID_RE = /^[a-z0-9_-]{2,48}$/;
+
+export function isValidEfetivoMemberId(value: string): boolean {
+  return typeof value === 'string' && VALID_MEMBER_ID_RE.test(value);
+}
+
+export function slugifyEfetivoMemberId(rawName: string): string {
+  const slug = rawName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .replace(/_+/g, '_')
+    .slice(0, 36);
+  if (slug.length >= 2) return slug;
+  return `mil_${Date.now().toString(36).slice(-6)}`;
+}
+
+// Ordered from most specific compound military ranks to simple abbreviations
+const RANK_PREFIX_REGEX =
+  /^(?:(Gen\s+Ex|Gen\s+Div|Gen\s+Bda|Ten\s+Cel|Sub\s+Ten|Subten|S\s*Ten|ST|Cel|Maj|Cap|1[º°o]\s*Ten|2[º°o]\s*Ten|Ten|Asp(?:\s*Of)?|1[º°o]\s*Sgt|2[º°o]\s*Sgt|3[º°o]\s*Sgt|Sgt|Cb(?:\s+(?:EP|EV|Nu\s+B|Ef\s+Vrv))?|Sd(?:\s+(?:EP|EV|Nu\s+B|Ef\s+Vrv))?)(?:\.|\s)+)(.+)$/i;
+
+function normalizeRankDisplay(rawRank: string): string {
+  return rawRank
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^([123])[°o]\s*/i, '$1º ')
+    .replace(/\s+/g, ' ')
+    .slice(0, 40);
+}
+
+/**
+ * Splits a SISCOM account displayName (saved as "Posto/graduação + Nome de guerra")
+ * into `{ rank, warName }`.
+ */
+export function parseRankAndWarName(rawDisplayName: string): {
+  rank: string;
+  warName: string;
+} {
+  const clean = rawDisplayName.replace(/\s+/g, ' ').trim();
+  if (!clean) return { rank: '', warName: '' };
+
+  const match = RANK_PREFIX_REGEX.exec(clean);
+  if (match) {
+    return {
+      rank: normalizeRankDisplay(match[1]),
+      warName: match[2].trim().slice(0, 80),
+    };
+  }
+  return { rank: '', warName: clean.slice(0, 80) };
+}
+
+/**
+ * Formats a member as "Graduação Nome" (e.g., "3º Sgt Paulo Silva"),
+ * avoiding duplicating the rank if `name` already begins with it.
+ */
+export function formatEfetivoMemberLabel(member: Pick<EfetivoMember, 'rank' | 'name'>): string {
+  const cleanRank = (member.rank || '').trim();
+  const cleanName = (member.name || '').trim();
+  if (!cleanRank) return cleanName;
+  if (!cleanName) return cleanRank;
+
+  const normRank = normalizeMatchText(cleanRank);
+  const normName = normalizeMatchText(cleanName);
+  if (normRank && (normName === normRank || normName.startsWith(`${normRank} `))) {
+    return cleanName;
+  }
+  return `${cleanRank} ${cleanName}`;
+}
+
+export function formatLocalDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function parseDateKeyLocal(dateKey: string): Date {
+  const [y, m, d] = dateKey.split('-').map((n) => parseInt(n, 10));
+  return new Date(y || 2026, (m || 1) - 1, d || 1, 12, 0, 0, 0);
+}
+
+export function addDaysToKey(dateKey: string, deltaDays: number): string {
+  const dt = parseDateKeyLocal(dateKey);
+  dt.setDate(dt.getDate() + deltaDays);
+  return formatLocalDateKey(dt);
+}
+
+export function formatShortPtBrDate(dateKey: string): string {
+  const match = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return dateKey;
+  return `${match[3]}/${match[2]}`;
+}
+
+export function formatFullPtBrDate(dateKey: string): string {
+  const match = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return dateKey;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+export function formatWeekdayShortPtBr(dateKey: string): string {
+  const days = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  return days[parseDateKeyLocal(dateKey).getDay()] || '';
+}
+
+export function isWeekendDateKey(dateKey: string): boolean {
+  const dow = parseDateKeyLocal(dateKey).getDay();
+  return dow === 0 || dow === 6;
+}
+
+function getEasterDateUtc(year: number): { month: number; day: number } {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return { month, day };
+}
+
+function formatUtcMonthDayOffset(
+  year: number,
+  month1Based: number,
+  day: number,
+  offsetDays: number
+): string {
+  const dt = new Date(Date.UTC(year, month1Based - 1, day + offsetDays));
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${mm}-${dd}`;
+}
+
+/**
+ * Checks whether a local date is a Brazilian national/movable holiday
+ * (fixed national holidays + Carnaval Mon/Tue + Sexta-feira Santa + Corpus Christi).
+ */
+export function isBrazilianHolidayDate(date: Date): boolean {
+  const year = date.getFullYear();
+  const md = `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const fixed = new Set([
+    '01-01', // Confraternização Universal
+    '04-21', // Tiradentes
+    '05-01', // Dia do Trabalhador
+    '09-07', // Independência do Brasil
+    '10-12', // Nossa Senhora Aparecida
+    '11-02', // Finados
+    '11-15', // Proclamação da República
+    '11-20', // Dia Nacional de Zumbi e da Consciência Negra
+    '12-25', // Natal
+  ]);
+  if (fixed.has(md)) return true;
+
+  const easter = getEasterDateUtc(year);
+  const movable = new Set([
+    formatUtcMonthDayOffset(year, easter.month, easter.day, -48), // Segunda de Carnaval
+    formatUtcMonthDayOffset(year, easter.month, easter.day, -47), // Terça de Carnaval
+    formatUtcMonthDayOffset(year, easter.month, easter.day, -2), // Sexta-feira Santa
+    formatUtcMonthDayOffset(year, easter.month, easter.day, 60), // Corpus Christi
+  ]);
+  return movable.has(md);
+}
+
+/**
+ * Daily 06:30 notifications run ONLY from Monday to Friday and never on Brazilian holidays.
+ */
+export function isEfetivoNotificationDay(date: Date = new Date()): boolean {
+  const dow = date.getDay();
+  if (dow < 1 || dow > 5) return false;
+  return !isBrazilianHolidayDate(date);
+}
+
+/**
+ * Automatic daily check-in popup only appears if the user enters BEFORE 07:00 AM.
+ * Entering at or after 07:00 does NOT trigger the automatic popup.
+ */
+export function isWithinEfetivoPopupWindow(now: Date = new Date()): boolean {
+  return now.getHours() < EFETIVO_POPUP_CUTOFF_HOUR;
+}
+
+export function buildDateKeysRange(startKey: string, totalDays: number): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < totalDays; i++) {
+    out.push(addDaysToKey(startKey, i));
+  }
+  return out;
+}
+
+export function getMondayOfWeekKey(anchorKey: string): string {
+  const dt = parseDateKeyLocal(anchorKey);
+  const dow = dt.getDay(); // 0=Sun..6=Sat
+  const diffToMon = dow === 0 ? -6 : 1 - dow;
+  dt.setDate(dt.getDate() + diffToMon);
+  return formatLocalDateKey(dt);
+}
+
+export function getMonthDateKeys(anchorKey: string): {
+  label: string;
+  keys: string[];
+  firstKey: string;
+} {
+  const dt = parseDateKeyLocal(anchorKey);
+  const year = dt.getFullYear();
+  const month = dt.getMonth();
+  const monthNames = [
+    'Janeiro',
+    'Fevereiro',
+    'Março',
+    'Abril',
+    'Maio',
+    'Junho',
+    'Julho',
+    'Agosto',
+    'Setembro',
+    'Outubro',
+    'Novembro',
+    'Dezembro',
+  ];
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  const firstKey = `${year}-${String(month + 1).padStart(2, '0')}-01`;
+  const keys = buildDateKeysRange(firstKey, lastDay);
+  return {
+    label: `${monthNames[month]} de ${year}`,
+    keys,
+    firstKey,
+  };
+}
+
+export function normalizeMatchText(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9.\s_-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildTokensForMember(member: Pick<EfetivoMember, 'id' | 'name'>): string[] {
+  const tokens = new Set<string>();
+  const seed = EFETIVO_DEFAULT_ROSTER.find((s) => s.id === member.id);
+  if (seed) {
+    for (const t of seed.matchTokens) {
+      tokens.add(normalizeMatchText(t));
+    }
+  }
+  const cleanName = normalizeMatchText(member.name);
+  if (cleanName) {
+    tokens.add(cleanName);
+    tokens.add(cleanName.replace(/\s+/g, '.'));
+    tokens.add(cleanName.replace(/\s+/g, '_'));
+    tokens.add(cleanName.replace(/[.\s]+/g, ''));
+  }
+  return Array.from(tokens).filter((t) => t.length >= 3);
+}
+
+export function doesAccountMatchMember(
+  accountLike: {
+    uid?: string | null;
+    username?: string | null;
+    displayName?: string | null;
+    email?: string | null;
+    isBootstrappedOwner?: boolean;
+  },
+  member: Pick<EfetivoMember, 'id' | 'name' | 'linkedUid'>
+): boolean {
+  if (accountLike.uid && member.linkedUid && member.linkedUid === accountLike.uid) {
+    return true;
+  }
+  if (accountLike.isBootstrappedOwner && member.id === 'paulo_silva') {
+    return true;
+  }
+
+  const parsedDisplay = parseRankAndWarName(accountLike.displayName || '');
+  const candidates = [
+    normalizeMatchText(parsedDisplay.warName),
+    normalizeMatchText(accountLike.displayName || ''),
+    normalizeMatchText(accountLike.username || ''),
+    normalizeMatchText((accountLike.email || '').split('@')[0] || ''),
+  ].filter(Boolean);
+
+  if (candidates.length === 0) return false;
+
+  const memberTokens = buildTokensForMember(member);
+  for (const token of memberTokens) {
+    const spacedToken = token.replace(/[._-]+/g, ' ').trim();
+    for (const cand of candidates) {
+      const spacedCand = cand.replace(/[._-]+/g, ' ').trim();
+      if (
+        cand === token ||
+        spacedCand === spacedToken ||
+        (spacedToken.length >= 5 && spacedCand.includes(spacedToken)) ||
+        (spacedCand.length >= 5 && spacedToken.includes(spacedCand))
+      ) {
+        return true;
+      }
+      // Exact whole-word match for single-word war names like "barros", "perluci", "guimaraes"
+      if (spacedToken.length >= 4 && !spacedToken.includes(' ')) {
+        const words = spacedCand.split(' ');
+        if (words.includes(spacedToken)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Matches a logged-in account against the currently ACTIVE Efetivo roster.
+ * Explicit `linkedUid` always wins; otherwise matches unlinked active members by name/username.
+ */
+export function resolveActiveMemberForAccount(
+  activeMembers: EfetivoMember[],
+  accountLike: {
+    uid?: string | null;
+    username?: string | null;
+    displayName?: string | null;
+    email?: string | null;
+    isBootstrappedOwner?: boolean;
+  }
+): { member: EfetivoMember | null; explicitlyLinked: boolean } {
+  if (!accountLike.uid) {
+    return { member: null, explicitlyLinked: false };
+  }
+
+  const explicit = activeMembers.find((m) => m.linkedUid === accountLike.uid);
+  if (explicit) {
+    return { member: explicit, explicitlyLinked: true };
+  }
+
+  for (const m of activeMembers) {
+    // Do not match a slot already linked to a different account
+    if (m.linkedUid && m.linkedUid !== accountLike.uid) continue;
+    if (doesAccountMatchMember(accountLike, m)) {
+      return { member: m, explicitlyLinked: false };
+    }
+  }
+
+  return { member: null, explicitlyLinked: false };
+}
+
+function getRecordTimestampMs(rec: EfetivoRecord): number {
+  const upd = rec.updatedAt?.toMillis?.();
+  if (typeof upd === 'number' && upd > 0) return upd;
+  const crt = rec.createdAt?.toMillis?.();
+  if (typeof crt === 'number' && crt > 0) return crt;
+  return 0;
+}
+
+/**
+ * Resolves the effective status record for a given military member on a specific date.
+ */
+export function resolveMemberRecordForDate(
+  memberId: EfetivoMemberId,
+  dateKey: string,
+  records: EfetivoRecord[]
+): EfetivoRecord | null {
+  const covering = records.filter(
+    (r) => r.memberId === memberId && r.startDate <= dateKey && r.endDate >= dateKey
+  );
+  if (covering.length === 0) return null;
+  if (covering.length === 1) return covering[0];
+
+  covering.sort((a, b) => {
+    const aMs = getRecordTimestampMs(a);
+    const bMs = getRecordTimestampMs(b);
+    if (aMs !== bMs) return bMs - aMs;
+    const aExact = a.startDate === dateKey && a.endDate === dateKey ? 1 : 0;
+    const bExact = b.startDate === dateKey && b.endDate === dateKey ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+    return b.id.localeCompare(a.id);
+  });
+
+  return covering[0];
+}
+
+/**
+ * Collects dates (today + next 45 days) already updated or covered by an active Baixado/Férias
+ * period for a given member, so the 06:30 push notification skips those days automatically.
+ */
+export function collectCoveredDatesForMember(
+  memberId: EfetivoMemberId,
+  todayKey: string,
+  records: EfetivoRecord[],
+  horizonDays = 45
+): string[] {
+  const covered: string[] = [];
+  for (let offset = 0; offset <= horizonDays; offset++) {
+    const key = addDaysToKey(todayKey, offset);
+    if (resolveMemberRecordForDate(memberId, key, records)) {
+      covered.push(key);
+    }
+  }
+  return covered;
+}
+
+export function formatRecordPeriodLabel(record: EfetivoRecord): string {
+  if (record.startDate === record.endDate) {
+    return formatShortPtBrDate(record.startDate);
+  }
+  return `${formatShortPtBrDate(record.startDate)} a ${formatShortPtBrDate(record.endDate)}`;
+}

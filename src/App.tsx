@@ -25,6 +25,10 @@ import { DemandasProvider } from './modules/demandas/DemandasContext';
 import { DemandasFloatingQuickAdd } from './modules/demandas/DemandasFloatingQuickAdd';
 import { DemandasNotificationBell } from './modules/demandas/DemandasNotificationBell';
 import { DemandasPanelModal } from './modules/demandas/DemandasPanelModal';
+import { EfetivoProvider } from './modules/efetivo/EfetivoContext';
+import { EfetivoFloatingWidget } from './modules/efetivo/EfetivoFloatingWidget';
+import { EfetivoDailyCheckinModal } from './modules/efetivo/EfetivoDailyCheckinModal';
+import { EfetivoTableModal } from './modules/efetivo/EfetivoTableModal';
 import {
   CREST_LAYOUT_TRANSITION,
   MODULE_EXPAND_TRANSITION,
@@ -330,6 +334,7 @@ function WorkspaceShell() {
 
   return (
     <DemandasProvider userId={account.uid}>
+    <EfetivoProvider>
     <div
       data-tablet-portrait={isTabletPortrait ? 'true' : undefined}
       className={`workspace-shell-root min-h-screen bg-[#080B09] text-[#E4EAE6] flex flex-col relative selection:bg-[#2D5A43]/55 selection:text-[#F4E6C4] ${
@@ -445,6 +450,9 @@ function WorkspaceShell() {
         <OfflineIndicator />
       </div>
 
+      <EfetivoFloatingWidget activeScreen={activeScreen} />
+      <EfetivoDailyCheckinModal />
+      <EfetivoTableModal />
       <DemandasFloatingQuickAdd
         activeScreen={activeScreen}
         canAccessAgenda={hasModuleAccess('agenda')}
@@ -453,6 +461,7 @@ function WorkspaceShell() {
       />
       <DemandasPanelModal />
     </div>
+    </EfetivoProvider>
     </DemandasProvider>
   );
 }

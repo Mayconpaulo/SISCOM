@@ -23,10 +23,20 @@ export interface SyncedDemandaSnapshot {
   reminderOffsetsMinutes?: number[];
 }
 
+export interface SyncedEfetivoCheckinConfig {
+  enabled: boolean;
+  memberId: string;
+  memberLabel: string;
+  targetHour: number; // default 6
+  targetMinute: number; // default 30
+  alreadyUpdatedDates: string[]; // YYYY-MM-DD dates already updated or covered by Baixado/Férias
+}
+
 interface StoredUserPushRecord {
   uid: string;
   subscriptions: PushSubscriptionPayload[];
   demandas: SyncedDemandaSnapshot[];
+  efetivoCheckin?: SyncedEfetivoCheckinConfig;
   notifiedMap: Record<string, number>;
   tzOffsetMinutes: number; // JS getTimezoneOffset() value (e.g., 180 for America/Sao_Paulo UTC-3)
   updatedAt: number;
@@ -264,14 +274,47 @@ function sanitizeDemandasList(raw: unknown): SyncedDemandaSnapshot[] {
   return out;
 }
 
+function sanitizeEfetivoCheckin(raw: unknown): SyncedEfetivoCheckinConfig | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const enabled = Boolean(obj.enabled);
+  const memberId = typeof obj.memberId === 'string' ? obj.memberId.trim().slice(0, 64) : '';
+  const memberLabel = typeof obj.memberLabel === 'string' ? obj.memberLabel.trim().slice(0, 120) : '';
+  const targetHour =
+    typeof obj.targetHour === 'number' && Number.isFinite(obj.targetHour)
+      ? Math.min(23, Math.max(0, Math.round(obj.targetHour)))
+      : 6;
+  const targetMinute =
+    typeof obj.targetMinute === 'number' && Number.isFinite(obj.targetMinute)
+      ? Math.min(59, Math.max(0, Math.round(obj.targetMinute)))
+      : 30;
+  const alreadyUpdatedDates: string[] = [];
+  if (Array.isArray(obj.alreadyUpdatedDates)) {
+    for (const d of obj.alreadyUpdatedDates.slice(0, 65)) {
+      if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim())) {
+        alreadyUpdatedDates.push(d.trim());
+      }
+    }
+  }
+  return {
+    enabled: enabled && Boolean(memberId),
+    memberId,
+    memberLabel,
+    targetHour,
+    targetMinute,
+    alreadyUpdatedDates,
+  };
+}
+
 export async function syncUserPushState(params: {
   uid: string;
   subscription?: unknown;
   removeEndpoint?: string;
   demandas?: unknown;
+  efetivoCheckin?: unknown;
   tzOffsetMinutes?: unknown;
   notifiedKeys?: unknown;
-}): Promise<{ ok: true; subscriptionCount: number; demandaCount: number; pushConfigured: boolean }> {
+}): Promise<{ ok: true; subscriptionCount: number; demandaCount: number; efetivoEnabled: boolean; pushConfigured: boolean }> {
   const state = await loadPushState();
   const existing: StoredUserPushRecord = state.users[params.uid] || {
     uid: params.uid,
@@ -302,6 +345,11 @@ export async function syncUserPushState(params: {
   const demandas =
     params.demandas !== undefined ? sanitizeDemandasList(params.demandas) : existing.demandas;
 
+  const efetivoCheckin =
+    params.efetivoCheckin !== undefined
+      ? sanitizeEfetivoCheckin(params.efetivoCheckin)
+      : existing.efetivoCheckin;
+
   const tzOffsetMinutes =
     typeof params.tzOffsetMinutes === 'number' &&
     Number.isFinite(params.tzOffsetMinutes) &&
@@ -329,6 +377,7 @@ export async function syncUserPushState(params: {
     uid: params.uid,
     subscriptions: subs,
     demandas,
+    ...(efetivoCheckin ? { efetivoCheckin } : {}),
     notifiedMap,
     tzOffsetMinutes,
     updatedAt: nowMs,
@@ -340,6 +389,7 @@ export async function syncUserPushState(params: {
     ok: true,
     subscriptionCount: subs.length,
     demandaCount: demandas.length,
+    efetivoEnabled: Boolean(efetivoCheckin?.enabled),
     pushConfigured: getPublicPushConfig().pushConfigured,
   };
 }
@@ -352,10 +402,74 @@ function getLocalClockForOffset(utcNow: Date, tzOffsetMinutes: number) {
     year: shifted.getUTCFullYear(),
     month: shifted.getUTCMonth(), // 0-based
     day: shifted.getUTCDate(),
+    dayOfWeek: shifted.getUTCDay(), // 0 = Sunday ... 6 = Saturday
     hours: shifted.getUTCHours(),
     minutes: shifted.getUTCMinutes(),
     localMs,
   };
+}
+
+function getEasterDateUtc(year: number): { month: number; day: number } {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return { month, day };
+}
+
+function formatUtcMonthDayOffset(year: number, month1Based: number, day: number, offsetDays: number): string {
+  const dt = new Date(Date.UTC(year, month1Based - 1, day + offsetDays));
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${mm}-${dd}`;
+}
+
+function isBrazilianHolidayServer(year: number, month0Based: number, day: number): boolean {
+  const md = `${String(month0Based + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  // Fixed Brazilian national holidays
+  const fixed = new Set([
+    '01-01', // Confraternização Universal
+    '04-21', // Tiradentes
+    '05-01', // Dia do Trabalhador
+    '09-07', // Independência do Brasil
+    '10-12', // Nossa Senhora Aparecida
+    '11-02', // Finados
+    '11-15', // Proclamação da República
+    '11-20', // Dia Nacional de Zumbi e da Consciência Negra
+    '12-25', // Natal
+  ]);
+  if (fixed.has(md)) return true;
+
+  // Movable Brazilian holidays derived from Easter
+  const easter = getEasterDateUtc(year);
+  const movable = new Set([
+    formatUtcMonthDayOffset(year, easter.month, easter.day, -48), // Segunda de Carnaval
+    formatUtcMonthDayOffset(year, easter.month, easter.day, -47), // Terça de Carnaval
+    formatUtcMonthDayOffset(year, easter.month, easter.day, -2), // Sexta-feira Santa
+    formatUtcMonthDayOffset(year, easter.month, easter.day, 60), // Corpus Christi
+  ]);
+  return movable.has(md);
+}
+
+function isEfetivoNotificationBusinessDayServer(
+  year: number,
+  month0Based: number,
+  day: number,
+  dayOfWeek: number
+): boolean {
+  // Monday (1) through Friday (5) only, excluding Brazilian holidays
+  if (dayOfWeek < 1 || dayOfWeek > 5) return false;
+  return !isBrazilianHolidayServer(year, month0Based, day);
 }
 
 function formatServerCountdown(daysLeft: number): string {
@@ -549,7 +663,10 @@ async function sendWebPushToSubscriptions(
   return { sent, expiredEndpoints };
 }
 
-export async function sendTestPushForUser(uid: string): Promise<{
+export async function sendTestPushForUser(
+  uid: string,
+  kind: 'demanda' | 'efetivo' = 'demanda'
+): Promise<{
   ok: boolean;
   sent: number;
   reason?: string;
@@ -575,27 +692,45 @@ export async function sendTestPushForUser(uid: string): Promise<{
   const tzOffset = userRecord.tzOffsetMinutes ?? 180;
   const clock = getLocalClockForOffset(new Date(), tzOffset);
   const todayIso = `${clock.year}-${String(clock.month + 1).padStart(2, '0')}-${String(clock.day).padStart(2, '0')}`;
-  const sampleItem = userRecord.demandas[0];
-  let testTitle = 'Reunião de pauta';
-  let testBody = formatServerNotificationBody(todayIso, '09:00', 0);
 
-  if (sampleItem) {
-    const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(sampleItem.dueDate);
-    if (dm) {
-      const todayStartUtcMs = Date.UTC(clock.year, clock.month, clock.day, 0, 0, 0, 0);
-      const dueStartUtcMs = Date.UTC(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), 0, 0, 0, 0);
-      const daysLeft = Math.round((dueStartUtcMs - todayStartUtcMs) / 86_400_000);
-      testTitle = sampleItem.title.trim() || testTitle;
-      testBody = formatServerNotificationBody(sampleItem.dueDate, sampleItem.dueTime, daysLeft);
+  let payload: { title: string; body: string; tag: string; url: string };
+  if (kind === 'efetivo') {
+    const label = userRecord.efetivoCheckin?.memberLabel?.trim();
+    payload = {
+      title: 'Pronto da Seção (06:30)',
+      body: label
+        ? `${label}, lembrete diário: informe sua condição de hoje no SISCOM.`
+        : 'Lembrete diário: informe sua condição de hoje no SISCOM.',
+      tag: 'siscom-efetivo-push-test',
+      url: '/?openEfetivoCheckin=1',
+    };
+  } else {
+    const sampleItem = userRecord.demandas[0];
+    let testTitle = 'Reunião de pauta';
+    let testBody = formatServerNotificationBody(todayIso, '09:00', 0);
+
+    if (sampleItem) {
+      const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(sampleItem.dueDate);
+      if (dm) {
+        const todayStartUtcMs = Date.UTC(clock.year, clock.month, clock.day, 0, 0, 0, 0);
+        const dueStartUtcMs = Date.UTC(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), 0, 0, 0, 0);
+        const daysLeft = Math.round((dueStartUtcMs - todayStartUtcMs) / 86_400_000);
+        testTitle = sampleItem.title.trim() || testTitle;
+        testBody = formatServerNotificationBody(sampleItem.dueDate, sampleItem.dueTime, daysLeft);
+      }
     }
+    payload = {
+      title: testTitle,
+      body: testBody,
+      tag: 'siscom-push-test',
+      url: '/?openDemandas=1',
+    };
   }
 
-  const { sent, expiredEndpoints } = await sendWebPushToSubscriptions(userRecord.subscriptions, {
-    title: testTitle,
-    body: testBody,
-    tag: 'siscom-push-test',
-    url: '/?openDemandas=1',
-  });
+  const { sent, expiredEndpoints } = await sendWebPushToSubscriptions(
+    userRecord.subscriptions,
+    payload
+  );
 
   if (expiredEndpoints.length > 0) {
     userRecord.subscriptions = userRecord.subscriptions.filter(
@@ -624,12 +759,18 @@ export async function runPushReminderSweep(): Promise<{
   let dirty = false;
 
   for (const record of Object.values(state.users)) {
-    if (!record || record.subscriptions.length === 0 || record.demandas.length === 0) continue;
+    if (!record || record.subscriptions.length === 0) continue;
+    const hasDemandas = record.demandas.length > 0;
+    const hasEfetivo = Boolean(record.efetivoCheckin?.enabled);
+    if (!hasDemandas && !hasEfetivo) continue;
     checkedUsers += 1;
 
     const expiredSet = new Set<string>();
+    const tzOffset = record.tzOffsetMinutes ?? 180;
+
+    // 1. Demandas reminders
     for (const item of record.demandas) {
-      const alerts = computeServerReminderAlerts(item, now, record.tzOffsetMinutes ?? 180);
+      const alerts = computeServerReminderAlerts(item, now, tzOffset);
       for (const alert of alerts) {
         if (record.notifiedMap[alert.milestoneKey]) continue;
 
@@ -644,6 +785,49 @@ export async function runPushReminderSweep(): Promise<{
         for (const ep of expiredEndpoints) expiredSet.add(ep);
         if (sent > 0) {
           record.notifiedMap[alert.milestoneKey] = nowMs;
+          sentNotifications += sent;
+          dirty = true;
+        }
+      }
+    }
+
+    // 2. Standardized 06:30 Efetivo check-in reminder (Mon–Fri only, excluding Brazilian holidays)
+    if (record.efetivoCheckin?.enabled) {
+      const clock = getLocalClockForOffset(now, tzOffset);
+      const todayKey = `${clock.year}-${String(clock.month + 1).padStart(2, '0')}-${String(clock.day).padStart(2, '0')}`;
+      const localMinutes = clock.hours * 60 + clock.minutes;
+      const targetMinutes =
+        (record.efetivoCheckin.targetHour ?? 6) * 60 + (record.efetivoCheckin.targetMinute ?? 30);
+      const milestoneKey = `efetivo-daily::${todayKey}`;
+      const alreadyUpdated = record.efetivoCheckin.alreadyUpdatedDates.includes(todayKey);
+      const isBusinessDay = isEfetivoNotificationBusinessDayServer(
+        clock.year,
+        clock.month,
+        clock.day,
+        clock.dayOfWeek
+      );
+
+      // Delivery window: Mon–Fri (non-holidays), 06:30 up to 07:00 local time, once per day, skipping if already updated/Baixado/Férias
+      if (
+        isBusinessDay &&
+        localMinutes >= targetMinutes &&
+        localMinutes < 7 * 60 &&
+        !alreadyUpdated &&
+        !record.notifiedMap[milestoneKey]
+      ) {
+        const label = record.efetivoCheckin.memberLabel.trim();
+        const { sent, expiredEndpoints } = await sendWebPushToSubscriptions(record.subscriptions, {
+          title: 'Pronto da Seção (06:30)',
+          body: label
+            ? `${label}, informe sua condição de hoje no SISCOM.`
+            : 'Informe sua condição de hoje no SISCOM.',
+          tag: `siscom-efetivo-daily-${todayKey}`,
+          url: '/?openEfetivoCheckin=1',
+        });
+
+        for (const ep of expiredEndpoints) expiredSet.add(ep);
+        if (sent > 0) {
+          record.notifiedMap[milestoneKey] = nowMs;
           sentNotifications += sent;
           dirty = true;
         }

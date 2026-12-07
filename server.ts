@@ -65,6 +65,16 @@ function getPromocaoImportModule() {
   return promocaoImportPromise;
 }
 
+let roteiroPromocaoImportPromise:
+  | Promise<typeof import('./server/roteiroPromocaoImportService.ts')>
+  | null = null;
+function getRoteiroPromocaoImportModule() {
+  if (!roteiroPromocaoImportPromise) {
+    roteiroPromocaoImportPromise = import('./server/roteiroPromocaoImportService.ts');
+  }
+  return roteiroPromocaoImportPromise;
+}
+
 function resolveServerPort(): number {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -493,6 +503,33 @@ async function startServer() {
     }
   );
 
+  app.post(
+    '/api/roteiros/extract-promocao-boletim',
+    verifyFirebaseAuthMiddleware,
+    biExtractRateLimitMiddleware,
+    async (req, res) => {
+      setNoStoreHeaders(res);
+      try {
+        const { validateExtractRoteiroPromocaoBody, extractRoteiroPromocaoWithGemini } =
+          await getRoteiroPromocaoImportModule();
+        const validation = validateExtractRoteiroPromocaoBody(req.body);
+        if (!validation.ok) {
+          res.status(validation.status).json({ error: validation.error });
+          return;
+        }
+        const result = await extractRoteiroPromocaoWithGemini(validation.payload);
+        res.json(result);
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Erro ao extrair o boletim e os militares promovidos.';
+        console.error('[Roteiro Promocao Extract Error]', message);
+        res.status(502).json({ error: message });
+      }
+    }
+  );
+
   app.get('/api/push/config', async (_req, res) => {
     setNoStoreHeaders(res);
     try {
@@ -513,6 +550,7 @@ async function startServer() {
         subscription: body.subscription,
         removeEndpoint: typeof body.removeEndpoint === 'string' ? body.removeEndpoint : undefined,
         demandas: body.demandas,
+        efetivoCheckin: body.efetivoCheckin,
         tzOffsetMinutes: body.tzOffsetMinutes,
         notifiedKeys: body.notifiedKeys,
       });
@@ -527,7 +565,9 @@ async function startServer() {
     setNoStoreHeaders(res);
     try {
       const { sendTestPushForUser } = await getPushServiceModule();
-      const result = await sendTestPushForUser(req.verifiedUid || '');
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const kind = body.kind === 'efetivo' ? 'efetivo' : 'demanda';
+      const result = await sendTestPushForUser(req.verifiedUid || '', kind);
       res.status(result.ok ? 200 : 400).json(result);
     } catch (err) {
       console.error('[Push Test Error]', err instanceof Error ? err.message : err);
@@ -650,7 +690,7 @@ async function startServer() {
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`SISCOM server running on http://0.0.0.0:${PORT}`);
-    // Background Web Push reminder sweep every 5 minutes when VAPID keys are configured
+    // Background Web Push reminder sweep every 60 seconds when VAPID keys are configured
     if ((process.env.VAPID_PUBLIC_KEY || '').trim() && (process.env.VAPID_PRIVATE_KEY || '').trim()) {
       void getPushServiceModule()
         .then(({ getPublicPushConfig, runPushReminderSweep }) => {
@@ -659,7 +699,7 @@ async function startServer() {
               void runPushReminderSweep().catch((err) => {
                 console.error('[Push Sweep Error]', err instanceof Error ? err.message : err);
               });
-            }, 5 * 60_000);
+            }, 60_000);
           }
         })
         .catch(() => {

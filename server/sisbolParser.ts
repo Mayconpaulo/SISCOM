@@ -267,10 +267,33 @@ function isSubtitleHeadingLine(line: string, part: string): { subtitle: string }
 }
 
 /**
- * Checks whether the bulletin clearly follows the Brazilian Army SisBol format.
+ * Checks whether the bulletin clearly follows the modern Brazilian Army SisBol format.
+ * Classic Word-exported Bulletins / Aditamentos (e.g., "BOLETIM INTERNO NÚMERO 001",
+ * "ADITAMENTO 001 AO BOLETIM INTERNO", "PARA O CONHECIMENTO DO BATALHÃO", or inline
+ * "3ª PARTE – ASSUNTOS GERAIS E ADMINISTRATIVOS") MUST return false so they are handled
+ * by the high-precision Candidate Scanner + AI extraction pipeline.
  */
 export function isSisbolStructuredBulletin(pages: BiBulletinPageInput[]): boolean {
+  const firstPages = pages
+    .slice(0, 2)
+    .map((p) => p.text)
+    .join('\n');
   const combined = pages.map((p) => p.text).join('\n');
+
+  // Classic Word-formatted EB BI / Aditamento signatures — NEVER route to SisBol parser
+  const isClassicAditamento =
+    /\bADITAMENTO(?:\s+\d+)?\s+AO\s+BOLETIM\s+INTERNO/i.test(firstPages);
+  const isClassicWordBi =
+    /\bBOLETIM\s+INTERNO\s+N[ÚU]MERO\b/i.test(firstPages) ||
+    /\bPARA\s+(?:O\s+)?CONHECIMENTO\s+DO\s+BATALH[ÃA]O\b/i.test(firstPages) ||
+    /^[ \t]*[1-4][ªaº°]\s*PARTE\s*[–—\-]\s*(?:SERVI[ÇC]OS\s+DI[ÁA]RIOS|INSTRU[ÇC][ÃA]O|ASSUNTOS\s+GERAIS|JUSTI[ÇC]A)/im.test(
+      combined
+    );
+
+  if (isClassicAditamento || isClassicWordBi) {
+    return false;
+  }
+
   let partMatches = 0;
   if (/\b1[ªa]\s*Parte\b/i.test(combined)) partMatches++;
   if (/\b2[ªa]\s*Parte\b/i.test(combined)) partMatches++;
@@ -278,8 +301,13 @@ export function isSisbolStructuredBulletin(pages: BiBulletinPageInput[]): boolea
   if (/\b4[ªa]\s*Parte\b/i.test(combined)) partMatches++;
 
   const hasContHeader = /Continua[çc][ãa]o\s+do\s+BI\s+(?:Nr|N[º°o]\.?)/i.test(combined);
+  const hasSisbolFooter =
+    /CONFERE\s+COM\s+O\s+ORIGINAL|CONFERIDO\s+E\s+AUTENTICADO|ASSINA\s*:/i.test(combined);
   const hasBoletimHeader = /BOLETIM\s+INTERNO/i.test(combined);
-  return partMatches >= 2 || (partMatches >= 1 && (hasContHeader || hasBoletimHeader));
+  return (
+    hasContHeader ||
+    (partMatches >= 2 && (hasSisbolFooter || hasBoletimHeader))
+  );
 }
 
 export function extractSisbolMetadata(

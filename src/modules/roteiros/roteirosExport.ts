@@ -9,6 +9,7 @@ import {
   RoteiroDocumentState,
   escapeHtml,
   getEffectiveRoteiroTitle,
+  shouldShowExternalPage1Title,
 } from './roteirosTypes';
 
 function buildSafeFilename(title: string): string {
@@ -36,12 +37,13 @@ export function exportRoteiroToWordDoc(
   const safeLineHeight = sanitizeCssLineHeight(state.lineHeight || '1.8');
   const borderWidth = Math.max(1, Math.min(3, Math.round(state.borderWidthPx || 1)));
   const titleText = getEffectiveRoteiroTitle(state);
+  const showTopTitle = shouldShowExternalPage1Title(state);
   const textTransform = state.uppercaseMode ? 'uppercase' : 'none';
 
   const pagesHtml = pages
     .map((page, pageIdx) => {
       const titleBlock =
-        pageIdx === 0
+        pageIdx === 0 && showTopTitle
           ? `<div style="text-align:center; font-weight:700; font-size:14pt; line-height:1.35; margin:0 0 18pt 0; text-transform:${textTransform}; letter-spacing:0.3pt;">${escapeHtml(
               titleText
             )}</div>`

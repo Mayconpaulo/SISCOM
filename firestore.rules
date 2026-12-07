@@ -1058,6 +1058,7 @@ service cloud.firestore {
           'agenda',
           'arquivo',
           'demandas',
+          'efetivo',
           'sistema'
         ]
         && data.action is string
@@ -1305,6 +1306,165 @@ service cloud.firestore {
         && data.name.size() <= 60
         && isValidCustomCardConfigMap(data.config)
         && data.sectionScope == 'comsoc'
+        && isValidId(data.createdByUid)
+        && data.createdByName is string
+        && data.createdByName.size() >= 1
+        && data.createdByName.size() <= 80
+        && isValidId(data.updatedByUid)
+        && data.updatedByName is string
+        && data.updatedByName.size() >= 1
+        && data.updatedByName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isActiveSiscomUser() {
+      return isBootstrappedAdmin()
+        || (
+          isSignedIn()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+        );
+    }
+
+    function isValidEfetivoMemberId(id) {
+      return id is string
+        && id.size() >= 2
+        && id.size() <= 48
+        && id.matches('^[a-z0-9_\\-]+$');
+    }
+
+    function isDefaultNonOwnerEfetivoMemberId(id) {
+      return id is string && id in [
+        'joao_marcos',
+        'perluci',
+        'barros',
+        'g_sousa',
+        'guimaraes'
+      ];
+    }
+
+    function isEfetivoOwner() {
+      return isBootstrappedAdmin()
+        || (
+          isAdmin()
+          && exists(/databases/$(database)/documents/efetivo_members/paulo_silva)
+          && get(/databases/$(database)/documents/efetivo_members/paulo_silva).data.linkedUid == request.auth.uid
+        );
+    }
+
+    function canEditEfetivoMember(memberId) {
+      return isEfetivoOwner()
+        || (
+          isActiveSiscomUser()
+          && isValidEfetivoMemberId(memberId)
+          && exists(/databases/$(database)/documents/efetivo_members/$(memberId))
+          && get(/databases/$(database)/documents/efetivo_members/$(memberId)).data.linkedUid == request.auth.uid
+          && (
+            !('active' in get(/databases/$(database)/documents/efetivo_members/$(memberId)).data)
+            || get(/databases/$(database)/documents/efetivo_members/$(memberId)).data.active == true
+          )
+        );
+    }
+
+    function isValidEfetivoMember(data, memberId) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'order',
+          'linkedUid',
+          'linkedUsername',
+          'linkedDisplayName',
+          'sectionScope',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'rank',
+          'name',
+          'order',
+          'active',
+          'notifyDaily0630',
+          'linkedUid',
+          'linkedUsername',
+          'linkedDisplayName',
+          'sectionScope',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && isValidEfetivoMemberId(data.id)
+        && data.id == memberId
+        && (!('rank' in data) || (data.rank is string && data.rank.size() <= 40))
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.order is int
+        && data.order >= 1
+        && data.order <= 200
+        && (!('active' in data) || data.active is bool)
+        && (!('notifyDaily0630' in data) || data.notifyDaily0630 is bool)
+        && isValidOptionalId(data.linkedUid)
+        && data.linkedUsername is string
+        && data.linkedUsername.size() <= 60
+        && data.linkedDisplayName is string
+        && data.linkedDisplayName.size() <= 80
+        && data.sectionScope == 'siscom'
+        && isValidId(data.updatedByUid)
+        && data.updatedByName is string
+        && data.updatedByName.size() >= 1
+        && data.updatedByName.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEfetivoRecord(data, recordId) {
+      return data.keys().hasAll([
+          'id',
+          'memberId',
+          'status',
+          'detail',
+          'startDate',
+          'endDate',
+          'sectionScope',
+          'createdByUid',
+          'createdByName',
+          'updatedByUid',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'memberId',
+          'status',
+          'detail',
+          'startDate',
+          'endDate',
+          'sectionScope',
+          'createdByUid',
+          'createdByName',
+          'updatedByUid',
+          'updatedByName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == recordId
+        && isValidEfetivoMemberId(data.memberId)
+        && data.status in ['pronto', 'servico', 'dispensado', 'missao', 'baixado', 'ferias']
+        && data.detail is string
+        && data.detail.size() <= 160
+        && ((!(data.status in ['servico', 'missao'])) || data.detail.size() >= 1)
+        && data.startDate is string
+        && data.startDate.size() == 10
+        && data.startDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.endDate is string
+        && data.endDate.size() == 10
+        && data.endDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.endDate >= data.startDate
+        && data.sectionScope == 'siscom'
         && isValidId(data.createdByUid)
         && data.createdByName is string
         && data.createdByName.size() >= 1
@@ -1857,6 +2017,117 @@ service cloud.firestore {
       allow delete: if isSignedIn()
         && isValidUsernameId(username)
         && (isAdmin() || isOwner(existing().uid));
+    }
+
+    match /efetivo_members/{memberId} {
+      allow get: if isActiveSiscomUser() && isValidEfetivoMemberId(memberId);
+      allow list: if isActiveSiscomUser() && resource.data.sectionScope == 'siscom';
+      allow create: if isActiveSiscomUser()
+        && isValidEfetivoMemberId(memberId)
+        && isValidEfetivoMember(incoming(), memberId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isEfetivoOwner()
+          || (
+            isDefaultNonOwnerEfetivoMemberId(memberId)
+            && incoming().linkedUid == request.auth.uid
+            && (!('active' in incoming()) || incoming().active == true)
+            && (!('notifyDaily0630' in incoming()) || incoming().notifyDaily0630 == true)
+          )
+        );
+      allow update: if isActiveSiscomUser()
+        && isValidEfetivoMemberId(memberId)
+        && isValidEfetivoMember(incoming(), memberId)
+        && incoming().id == existing().id
+        && incoming().sectionScope == existing().sectionScope
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isEfetivoOwner()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'rank',
+              'name',
+              'order',
+              'active',
+              'notifyDaily0630',
+              'linkedUid',
+              'linkedUsername',
+              'linkedDisplayName',
+              'updatedByUid',
+              'updatedByName',
+              'updatedAt'
+            ])
+          )
+          || (
+            memberId != 'paulo_silva'
+            && (!('active' in existing()) || existing().active == true)
+            && existing().linkedUid == ''
+            && incoming().linkedUid == request.auth.uid
+            && incoming().name == existing().name
+            && incoming().order == existing().order
+            && (!('active' in incoming()) || incoming().active == true)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'rank',
+              'linkedUid',
+              'linkedUsername',
+              'linkedDisplayName',
+              'updatedByUid',
+              'updatedByName',
+              'updatedAt'
+            ])
+          )
+          || (
+            memberId != 'paulo_silva'
+            && (!('active' in existing()) || existing().active == true)
+            && existing().linkedUid == request.auth.uid
+            && (!('rank' in existing()) || existing().rank == '')
+            && incoming().linkedUid == existing().linkedUid
+            && incoming().name == existing().name
+            && incoming().order == existing().order
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'rank',
+              'updatedByUid',
+              'updatedByName',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isEfetivoOwner() && isValidEfetivoMemberId(memberId);
+    }
+
+    match /efetivo_records/{recordId} {
+      allow get: if isActiveSiscomUser() && isValidId(recordId);
+      allow list: if isActiveSiscomUser() && resource.data.sectionScope == 'siscom';
+      allow create: if isValidId(recordId)
+        && isValidEfetivoRecord(incoming(), recordId)
+        && canEditEfetivoMember(incoming().memberId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId)
+        && isValidEfetivoRecord(incoming(), recordId)
+        && canEditEfetivoMember(existing().memberId)
+        && incoming().id == existing().id
+        && incoming().memberId == existing().memberId
+        && incoming().sectionScope == existing().sectionScope
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByName == existing().createdByName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'detail',
+          'startDate',
+          'endDate',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(recordId) && canEditEfetivoMember(existing().memberId);
     }
 
     match /test/connection {

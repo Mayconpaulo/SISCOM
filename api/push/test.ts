@@ -1,4 +1,5 @@
 import {
+  readJsonBody,
   sendJson,
   verifyFirebaseIdToken,
   type ServerlessRequest,
@@ -22,8 +23,21 @@ export default async function handler(
     return;
   }
 
+  let kind: 'demanda' | 'efetivo' = 'demanda';
   try {
-    const result = await sendTestPushForUser(authResult.uid);
+    const bodyResult = await readJsonBody(req, 16_384);
+    if (bodyResult.ok && bodyResult.body && typeof bodyResult.body === 'object') {
+      const obj = bodyResult.body as Record<string, unknown>;
+      if (obj.kind === 'efetivo') {
+        kind = 'efetivo';
+      }
+    }
+  } catch {
+    // Empty body is valid
+  }
+
+  try {
+    const result = await sendTestPushForUser(authResult.uid, kind);
     sendJson(res, result.ok ? 200 : 400, result);
   } catch (err) {
     console.error('[Push Test Error]', err instanceof Error ? err.message : err);

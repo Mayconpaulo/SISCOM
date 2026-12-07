@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   AlignCenter,
   AlignJustify,
   AlignLeft,
@@ -14,9 +15,12 @@ import {
   Eraser,
   FileDown,
   FilePlus2,
+  FileText,
+  FileUp,
   FolderOpen,
   Highlighter,
   Italic,
+  Loader2,
   Palette,
   Plus,
   Printer,
@@ -65,11 +69,13 @@ import {
   MilitaryGender,
   PaginatedBoxSlice,
   PaginatedRoteiroPage,
+  PromocaoBulletinBlock,
   PromocaoMilitary,
   RANK_SUGGESTIONS,
   ROTEIRO_STORAGE_KEY,
   RoteiroDocumentState,
   SavedRoteiroTemplate,
+  buildAutoPromocaoBulletinText,
   buildDefaultRoteiroTitle,
   buildLogicalRoteiroBoxes,
   createDefaultRoteiroState,
@@ -77,8 +83,13 @@ import {
   getEffectiveRoteiroTitle,
   paginateRoteiroBoxesToA4Pages,
   parseBulkAniversariantesText,
+  shouldShowExternalPage1Title,
 } from './roteirosTypes';
 import { exportRoteiroToWordDoc } from './roteirosExport';
+import {
+  ROTEIRO_PROMOCAO_IMPORT_ACCEPT,
+  extractRoteiroPromocaoFromFile,
+} from './roteiroPromocaoImporter';
 
 type LeftTab = 'abertura' | 'solenidades' | 'fecho';
 type TabletDrawerKind = 'abertura' | 'solenidades' | 'fecho' | 'estilo' | null;
@@ -247,6 +258,17 @@ export const RoteirosGenerator: React.FC = () => {
   // Saved template name input
   const [saveTemplateName, setSaveTemplateName] = useState('');
 
+  // Promoção bulletin/portaria file import state
+  const [promocaoImporting, setPromocaoImporting] = useState(false);
+  const [promocaoImportProgress, setPromocaoImportProgress] = useState<{
+    percent: number;
+    label: string;
+  } | null>(null);
+  const [promocaoImportError, setPromocaoImportError] = useState<string | null>(null);
+  const [promocaoImportMode, setPromocaoImportMode] = useState<'replace' | 'append'>('replace');
+  const [promocaoDragOver, setPromocaoDragOver] = useState(false);
+  const promocaoFileInputRef = useRef<HTMLInputElement | null>(null);
+
   // Map of sliceKey -> live contentEditable DOM node
   const sliceElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const titleElRef = useRef<HTMLDivElement | null>(null);
@@ -290,9 +312,23 @@ export const RoteirosGenerator: React.FC = () => {
                 giftPresenterOverride: item.giftPresenterOverride ?? '',
               }))
             : defaults.despedidaList,
+          promocaoHeaderTitle:
+            typeof saved.promocaoHeaderTitle === 'string' && saved.promocaoHeaderTitle.trim()
+              ? saved.promocaoHeaderTitle
+              : defaults.promocaoHeaderTitle,
           promocaoList: Array.isArray(saved.promocaoList)
-            ? saved.promocaoList
+            ? saved.promocaoList.map((item) => ({
+                ...item,
+                warName: item.warName ?? '',
+              }))
             : defaults.promocaoList,
+          promocaoBulletins: Array.isArray(saved.promocaoBulletins)
+            ? saved.promocaoBulletins
+            : defaults.promocaoBulletins,
+          promocaoIncludeReturn:
+            typeof saved.promocaoIncludeReturn === 'boolean'
+              ? saved.promocaoIncludeReturn
+              : defaults.promocaoIncludeReturn,
           customBoxes: Array.isArray(saved.customBoxes) ? saved.customBoxes : [],
           manualBoxOverrides:
             saved.manualBoxOverrides && typeof saved.manualBoxOverrides === 'object'
@@ -325,10 +361,17 @@ export const RoteirosGenerator: React.FC = () => {
   }, []);
 
   const logicalBoxes = useMemo(() => buildLogicalRoteiroBoxes(state), [state]);
+  const showExternalTopTitle = useMemo(() => shouldShowExternalPage1Title(state), [state]);
 
   const pages: PaginatedRoteiroPage[] = useMemo(
-    () => paginateRoteiroBoxesToA4Pages(logicalBoxes, state.fontSizePt, state.lineHeight),
-    [logicalBoxes, state.fontSizePt, state.lineHeight]
+    () =>
+      paginateRoteiroBoxesToA4Pages(
+        logicalBoxes,
+        state.fontSizePt,
+        state.lineHeight,
+        showExternalTopTitle
+      ),
+    [logicalBoxes, state.fontSizePt, state.lineHeight, showExternalTopTitle]
   );
 
   const effectiveTitle = useMemo(() => getEffectiveRoteiroTitle(state), [state]);
@@ -336,12 +379,13 @@ export const RoteirosGenerator: React.FC = () => {
 
   // Keep editable Page 1 title synced when not actively focused
   useEffect(() => {
+    if (!showExternalTopTitle) return;
     const el = titleElRef.current;
     if (!el || titleFocusedRef.current) return;
     if (el.textContent !== effectiveTitle) {
       el.textContent = effectiveTitle;
     }
-  }, [effectiveTitle]);
+  }, [effectiveTitle, showExternalTopTitle]);
 
   const registerSliceEl = useCallback((sliceKey: string, el: HTMLDivElement | null) => {
     if (el) {
@@ -627,6 +671,7 @@ export const RoteirosGenerator: React.FC = () => {
       previousRank: '',
       newRank: '',
       branch: 'DE INFANTARIA',
+      warName: '',
       fullName: '',
       criterionOrDate: 'POR MERECIMENTO',
     };
@@ -648,6 +693,184 @@ export const RoteirosGenerator: React.FC = () => {
       ...prev,
       promocaoList: prev.promocaoList.filter((m) => m.id !== id),
     }));
+  };
+
+  const addPromocaoBulletin = () => {
+    const nextBlock: PromocaoBulletinBlock = {
+      id: createRoteiroId('bol'),
+      referenceLabel: `Boletim ${state.promocaoBulletins.length + 1}`,
+      transcriptionText: '',
+    };
+    setState((prev) => ({
+      ...prev,
+      promocaoBulletins: [...prev.promocaoBulletins, nextBlock],
+    }));
+  };
+
+  const updatePromocaoBulletin = (id: string, patch: Partial<PromocaoBulletinBlock>) => {
+    setState((prev) => ({
+      ...prev,
+      promocaoBulletins: prev.promocaoBulletins.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+    }));
+  };
+
+  const removePromocaoBulletin = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      promocaoBulletins: prev.promocaoBulletins.filter((b) => b.id !== id),
+    }));
+  };
+
+  const handleGenerateBulletinFromPromocaoList = () => {
+    const generated = buildAutoPromocaoBulletinText(state.promocaoList);
+    if (!generated) {
+      showStatus('Cadastre ao menos um militar promovido antes de gerar o texto.');
+      return;
+    }
+    setState((prev) => ({
+      ...prev,
+      promocaoBulletins: [
+        {
+          id: createRoteiroId('bol'),
+          referenceLabel: 'Transcrição automática pela lista',
+          transcriptionText: generated,
+        },
+      ],
+    }));
+    showStatus('Texto de transcrição gerado a partir da lista de promovidos.');
+  };
+
+  const handleApplyRegimentoPromocaoPreset = () => {
+    setState((prev) => {
+      const cleanedOverrides: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev.manualBoxOverrides)) {
+        if (!k.startsWith('promocao_') && k !== 'opening' && k !== 'purpose') {
+          cleanedOverrides[k] = v;
+        }
+      }
+      return {
+        ...prev,
+        enabledCeremonies: ['promocao'],
+        promocaoHeaderTitle: 'PROMOÇÃO DE MILITAR',
+        promocaoSeparateBoxes: false,
+        promocaoIncludeInsignia: true,
+        promocaoIncludeReturn: true,
+        fontFamily: 'Times New Roman',
+        fontSizePt: '12pt',
+        lineHeight: '1.5',
+        uppercaseMode: true,
+        manualBoxOverrides: cleanedOverrides,
+      };
+    });
+    showStatus('Padrão Regimento Sampaio (Times New Roman 12pt) aplicado.');
+  };
+
+  const handleImportPromocaoFiles = async (files: FileList | File[]) => {
+    const fileArr = Array.from(files).filter((f) => f && f.size > 0);
+    if (fileArr.length === 0 || promocaoImporting) return;
+
+    setPromocaoImporting(true);
+    setPromocaoImportError(null);
+
+    const extractedBulletins: PromocaoBulletinBlock[] = [];
+    const extractedMilitary: PromocaoMilitary[] = [];
+    const errors: string[] = [];
+
+    try {
+      for (let i = 0; i < fileArr.length; i++) {
+        const file = fileArr[i];
+        const filePrefix = fileArr.length > 1 ? `(${i + 1}/${fileArr.length}) ` : '';
+        try {
+          const result = await extractRoteiroPromocaoFromFile(file, (percent, label) => {
+            const overall = Math.round(((i + percent / 100) / fileArr.length) * 100);
+            setPromocaoImportProgress({
+              percent: overall,
+              label: `${filePrefix}${file.name}: ${label}`,
+            });
+          });
+          extractedBulletins.push(...result.bulletins);
+          extractedMilitary.push(...result.promotedMilitary);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Erro inesperado na leitura.';
+          errors.push(`${file.name}: ${msg}`);
+        }
+      }
+
+      if (extractedBulletins.length === 0 && extractedMilitary.length === 0) {
+        setPromocaoImportError(
+          errors.length > 0
+            ? errors.join(' | ')
+            : 'Nenhum militar promovido ou boletim de promoção foi encontrado nos arquivos enviados.'
+        );
+        return;
+      }
+
+      setState((prev) => {
+        const nextBulletins =
+          promocaoImportMode === 'append'
+            ? [...prev.promocaoBulletins, ...extractedBulletins]
+            : extractedBulletins.length > 0
+              ? extractedBulletins
+              : prev.promocaoBulletins;
+
+        let nextMilitary = prev.promocaoList;
+        if (extractedMilitary.length > 0) {
+          if (promocaoImportMode === 'append') {
+            const seen = new Set(
+              prev.promocaoList.map((m) =>
+                (m.fullName || m.warName || '').trim().toUpperCase()
+              )
+            );
+            const merged = [...prev.promocaoList];
+            for (const m of extractedMilitary) {
+              const key = (m.fullName || m.warName || '').trim().toUpperCase();
+              if (key && !seen.has(key)) {
+                seen.add(key);
+                merged.push(m);
+              }
+            }
+            nextMilitary = merged;
+          } else {
+            nextMilitary = extractedMilitary;
+          }
+        }
+
+        // Clear stale manual overrides on auto-generated promotion boxes so imported data shows immediately
+        const cleanedOverrides: Record<string, string> = {};
+        for (const [k, v] of Object.entries(prev.manualBoxOverrides)) {
+          if (!k.startsWith('promocao_')) {
+            cleanedOverrides[k] = v;
+          }
+        }
+
+        return {
+          ...prev,
+          promocaoBulletins: nextBulletins,
+          promocaoList: nextMilitary,
+          manualBoxOverrides: cleanedOverrides,
+        };
+      });
+
+      if (errors.length > 0) {
+        setPromocaoImportError(`Alguns arquivos falharam: ${errors.join(' | ')}`);
+      }
+
+      showStatus(
+        `Importação concluída: ${extractedMilitary.length} promovido(s) e ${extractedBulletins.length} boletim(ns).`
+      );
+      void logActivity({
+        module: 'roteiros',
+        action: 'import_promocao_boletim',
+        summary: `Importou ${fileArr.length} arquivo(s) de promoção no roteiro`,
+        detail: `${extractedMilitary.length} militar(es) e ${extractedBulletins.length} boletim(ns)`,
+      });
+    } finally {
+      setPromocaoImporting(false);
+      setPromocaoImportProgress(null);
+      if (promocaoFileInputRef.current) {
+        promocaoFileInputRef.current.value = '';
+      }
+    }
   };
 
   // Custom extra boxes
@@ -694,8 +917,27 @@ export const RoteirosGenerator: React.FC = () => {
   };
 
   const handleLoadTemplate = (tpl: SavedRoteiroTemplate) => {
+    const defaults = createDefaultRoteiroState();
     setState((prev) => ({
+      ...defaults,
       ...tpl.state,
+      promocaoHeaderTitle:
+        typeof tpl.state.promocaoHeaderTitle === 'string' && tpl.state.promocaoHeaderTitle.trim()
+          ? tpl.state.promocaoHeaderTitle
+          : defaults.promocaoHeaderTitle,
+      promocaoList: Array.isArray(tpl.state.promocaoList)
+        ? tpl.state.promocaoList.map((item) => ({
+            ...item,
+            warName: item.warName ?? '',
+          }))
+        : [],
+      promocaoBulletins: Array.isArray(tpl.state.promocaoBulletins)
+        ? tpl.state.promocaoBulletins
+        : [],
+      promocaoIncludeReturn:
+        typeof tpl.state.promocaoIncludeReturn === 'boolean'
+          ? tpl.state.promocaoIncludeReturn
+          : true,
       apresentacaoList: Array.isArray(tpl.state.apresentacaoList)
         ? tpl.state.apresentacaoList.map((item) => ({
             ...item,
@@ -1596,6 +1838,207 @@ export const RoteirosGenerator: React.FC = () => {
                 </span>
               </div>
 
+              {/* Padrão Regimento Sampaio preset + título do 1º quadro */}
+              <div className="rounded-lg bg-black/25 border border-white/[0.08] p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] text-[#9EB0A6]">Título do 1º quadro</label>
+                  <button
+                    type="button"
+                    onClick={handleApplyRegimentoPromocaoPreset}
+                    className="text-[10.5px] font-medium px-2 py-0.5 rounded bg-[#1E3B2C]/80 hover:bg-[#274D3A] border border-[#7CB698]/35 text-[#DDF2E6] cursor-pointer transition-colors"
+                  >
+                    Padrão Regimento (Times 12pt)
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={state.promocaoHeaderTitle}
+                  onChange={(e) =>
+                    setState((prev) => ({ ...prev, promocaoHeaderTitle: e.target.value }))
+                  }
+                  placeholder="PROMOÇÃO DE MILITAR"
+                  className="siscom-input w-full text-xs"
+                />
+              </div>
+
+              {/* Transcrição do Boletim — Upload de Arquivos (PDF, Word, Imagens, Planilhas, TXT) */}
+              <div className="rounded-lg bg-[#0F1B15]/80 border border-[#C8A461]/30 p-2.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#E5C17B] inline-flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5" />
+                    Transcrição do Boletim
+                  </span>
+                  <span className="text-[10.5px] text-[#98A89F]">
+                    {state.promocaoBulletins.length} bloco(s)
+                  </span>
+                </div>
+
+                {/* Replace / Append mode toggle */}
+                <div className="flex items-center justify-between gap-2 text-[11px] text-[#B7C7BE]">
+                  <span>Ao subir arquivos:</span>
+                  <div className="inline-flex rounded-md overflow-hidden border border-white/15 bg-black/30">
+                    <button
+                      type="button"
+                      onClick={() => setPromocaoImportMode('replace')}
+                      className={`px-2 py-0.5 text-[10.5px] cursor-pointer transition-colors ${
+                        promocaoImportMode === 'replace'
+                          ? 'bg-[#2C5540] text-white font-semibold'
+                          : 'text-[#9EB0A6] hover:text-white'
+                      }`}
+                    >
+                      Substituir
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPromocaoImportMode('append')}
+                      className={`px-2 py-0.5 text-[10.5px] cursor-pointer transition-colors ${
+                        promocaoImportMode === 'append'
+                          ? 'bg-[#2C5540] text-white font-semibold'
+                          : 'text-[#9EB0A6] hover:text-white'
+                      }`}
+                    >
+                      Acrescentar
+                    </button>
+                  </div>
+                </div>
+
+                {/* Dropzone / Multi-file Upload */}
+                <input
+                  ref={promocaoFileInputRef}
+                  type="file"
+                  multiple
+                  accept={ROTEIRO_PROMOCAO_IMPORT_ACCEPT}
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      void handleImportPromocaoFiles(e.target.files);
+                    }
+                  }}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={promocaoImporting}
+                  onClick={() => promocaoFileInputRef.current?.click()}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setPromocaoDragOver(true);
+                  }}
+                  onDragLeave={() => setPromocaoDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setPromocaoDragOver(false);
+                    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                      void handleImportPromocaoFiles(e.dataTransfer.files);
+                    }
+                  }}
+                  className={`w-full rounded-lg border border-dashed px-3 py-3 text-center transition-all cursor-pointer disabled:opacity-60 ${
+                    promocaoDragOver
+                      ? 'border-[#E5C17B] bg-[#24382D]/70'
+                      : 'border-[#C8A461]/45 bg-black/25 hover:bg-[#192820]/70 hover:border-[#E5C17B]/75'
+                  }`}
+                >
+                  {promocaoImporting ? (
+                    <div className="space-y-1.5">
+                      <div className="inline-flex items-center gap-2 text-xs text-[#F4E6C4]">
+                        <Loader2 className="w-4 h-4 animate-spin text-[#E5C17B]" />
+                        <span>Extraindo boletim e promovidos...</span>
+                      </div>
+                      {promocaoImportProgress && (
+                        <div className="space-y-1">
+                          <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                            <div
+                              className="h-full bg-[#C9A961] transition-all duration-300"
+                              style={{ width: `${Math.max(8, promocaoImportProgress.percent)}%` }}
+                            />
+                          </div>
+                          <p className="text-[10.5px] text-[#A9B9B0] truncate">
+                            {promocaoImportProgress.label}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center gap-1">
+                      <FileUp className="w-4 h-4 text-[#E5C17B]" />
+                      <span className="text-[11.5px] font-semibold text-[#F4E6C4]">
+                        Subir Boletim / Portaria de Promoção
+                      </span>
+                      <span className="text-[10px] text-[#98A89F]">
+                        PDF, Word, Imagem, Planilha ou TXT • Extrai nomes e transcrição
+                      </span>
+                    </div>
+                  )}
+                </button>
+
+                {promocaoImportError && (
+                  <div className="rounded-lg bg-red-950/55 border border-red-400/35 px-2.5 py-2 text-[11px] text-red-200 flex items-start gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-red-300" />
+                    <span>{promocaoImportError}</span>
+                  </div>
+                )}
+
+                {/* Editable Bulletin Blocks */}
+                {state.promocaoBulletins.length > 0 && (
+                  <div className="space-y-2">
+                    {state.promocaoBulletins.map((b, bIdx) => (
+                      <div
+                        key={b.id}
+                        className="rounded-lg bg-black/35 border border-white/[0.1] p-2 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <input
+                            type="text"
+                            value={b.referenceLabel}
+                            onChange={(e) =>
+                              updatePromocaoBulletin(b.id, { referenceLabel: e.target.value })
+                            }
+                            placeholder={`Referência do Boletim ${bIdx + 1}`}
+                            className="siscom-input flex-1 text-[11px] !py-1"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removePromocaoBulletin(b.id)}
+                            title="Remover boletim"
+                            className="p-1 text-red-300/80 hover:text-red-200 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <textarea
+                          value={b.transcriptionText}
+                          onChange={(e) =>
+                            updatePromocaoBulletin(b.id, { transcriptionText: e.target.value })
+                          }
+                          rows={4}
+                          placeholder="Texto da transcrição do Boletim / Portaria..."
+                          className="siscom-input w-full text-[11px] leading-relaxed resize-y"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={addPromocaoBulletin}
+                    className="siscom-btn-secondary text-[11px] py-1.5 inline-flex items-center justify-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Adicionar boletim
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleGenerateBulletinFromPromocaoList}
+                    className="siscom-btn-secondary text-[11px] py-1.5 inline-flex items-center justify-center gap-1"
+                  >
+                    <Sparkles className="w-3 h-3 text-[#D8B870]" />
+                    Gerar pela lista
+                  </button>
+                </div>
+              </div>
+
+              {/* Opções dos quadros */}
               <div className="space-y-1.5">
                 <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer">
                   <input
@@ -1625,8 +2068,23 @@ export const RoteirosGenerator: React.FC = () => {
                   />
                   Incluir quadrado de Imposição de Insígnias
                 </label>
+                <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={state.promocaoIncludeReturn}
+                    onChange={(e) =>
+                      setState((prev) => ({
+                        ...prev,
+                        promocaoIncludeReturn: e.target.checked,
+                      }))
+                    }
+                    className="accent-[#3A7456]"
+                  />
+                  Incluir retorno ao lugar no auditório/recinto
+                </label>
               </div>
 
+              {/* Lista de Militares Promovidos */}
               <div className="space-y-2.5">
                 {state.promocaoList.map((m, idx) => (
                   <div
@@ -1698,7 +2156,16 @@ export const RoteirosGenerator: React.FC = () => {
                       />
                     </div>
 
-                    <div className="grid grid-cols-[110px_1fr] gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={m.warName || ''}
+                        onChange={(e) =>
+                          updatePromocaoMilitary(m.id, { warName: e.target.value })
+                        }
+                        placeholder="Nome de guerra (destaque)"
+                        className="siscom-input text-xs"
+                      />
                       <input
                         type="text"
                         value={m.branch}
@@ -1708,16 +2175,17 @@ export const RoteirosGenerator: React.FC = () => {
                         placeholder="Arma/Quadro"
                         className="siscom-input text-xs"
                       />
-                      <input
-                        type="text"
-                        value={m.fullName}
-                        onChange={(e) =>
-                          updatePromocaoMilitary(m.id, { fullName: e.target.value })
-                        }
-                        placeholder="Nome completo"
-                        className="siscom-input text-xs"
-                      />
                     </div>
+
+                    <input
+                      type="text"
+                      value={m.fullName}
+                      onChange={(e) =>
+                        updatePromocaoMilitary(m.id, { fullName: e.target.value })
+                      }
+                      placeholder="Nome completo (boletim)"
+                      className="siscom-input w-full text-xs"
+                    />
 
                     <input
                       type="text"
@@ -2559,7 +3027,23 @@ export const RoteirosGenerator: React.FC = () => {
       content: renderStylePanelBody(),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabletDrawer, state, zoomPercent, showBulkPaste, bulkPasteText, newAnivRank, newAnivName, saveTemplateName, confirmReset, statusMessage]);
+  }, [
+    tabletDrawer,
+    state,
+    zoomPercent,
+    showBulkPaste,
+    bulkPasteText,
+    newAnivRank,
+    newAnivName,
+    saveTemplateName,
+    confirmReset,
+    statusMessage,
+    promocaoImporting,
+    promocaoImportProgress,
+    promocaoImportError,
+    promocaoImportMode,
+    promocaoDragOver,
+  ]);
 
   // ── Center Stage (Paginated A4 Sheets) ─────────────────────────────────────
   const SheetsStage: React.FC = () => {
@@ -2622,8 +3106,8 @@ export const RoteirosGenerator: React.FC = () => {
                     padding: '80px 76px',
                   }}
                 >
-                  {/* Page 1 centered bold title */}
-                  {page.pageIndex === 0 && (
+                  {/* Page 1 centered bold title (hidden when standalone Promoção embeds it inside Box 1) */}
+                  {page.pageIndex === 0 && showExternalTopTitle && (
                     <div
                       ref={titleElRef}
                       contentEditable

@@ -1345,6 +1345,7 @@
             "agenda",
             "arquivo",
             "demandas",
+            "efetivo",
             "sistema"
           ],
           "description": "Módulo do SISCOM onde a ação ocorreu"
@@ -1606,6 +1607,209 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "EfetivoMember": {
+      "title": "EfetivoMember",
+      "description": "Integrante da seção no Pronto de Efetivo, com graduação, controle de participação ativa, alerta diário às 06:30 e vínculo com a conta SISCOM correspondente.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48,
+          "pattern": "^[a-z0-9_\\-]+$",
+          "description": "Identificador único do integrante da seção"
+        },
+        "rank": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Posto ou graduação do militar exibido no Pronto da Seção"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de guerra exibido no Pronto da Seção"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Ordem de exibição na lista e tabela de efetivo"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Indica se o militar está ativo na tabela de condição da seção"
+        },
+        "notifyDaily0630": {
+          "type": "boolean",
+          "description": "Indica se o militar recebe o alerta diário padronizado às 06:30"
+        },
+        "linkedUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da conta SISCOM vinculada a este militar (vazio quando não vinculado)"
+        },
+        "linkedUsername": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "description": "Username da conta vinculada"
+        },
+        "linkedDisplayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Nome de exibição da conta vinculada"
+        },
+        "sectionScope": {
+          "type": "string",
+          "enum": ["siscom"],
+          "description": "Escopo institucional compartilhado do efetivo"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da conta que atualizou o integrante"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome da conta que atualizou o integrante"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo de atualização no servidor"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "order",
+        "linkedUid",
+        "linkedUsername",
+        "linkedDisplayName",
+        "sectionScope",
+        "updatedByUid",
+        "updatedByName",
+        "updatedAt"
+      ]
+    },
+    "EfetivoRecord": {
+      "title": "EfetivoRecord",
+      "description": "Registro diário ou de período (Baixado/Férias) da condição de um militar no Pronto da Seção.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador do registro de condição do efetivo"
+        },
+        "memberId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48,
+          "pattern": "^[a-z0-9_\\-]+$",
+          "description": "Integrante da seção a quem o registro pertence"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pronto",
+            "servico",
+            "dispensado",
+            "missao",
+            "baixado",
+            "ferias"
+          ],
+          "description": "Condição do militar no dia ou período"
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Descrição do serviço, missão ou observação complementar (obrigatória para serviço e missão)"
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Data inicial no formato YYYY-MM-DD"
+        },
+        "endDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Data final no formato YYYY-MM-DD (igual a startDate para registros diários)"
+        },
+        "sectionScope": {
+          "type": "string",
+          "enum": ["siscom"],
+          "description": "Escopo institucional compartilhado do efetivo"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID de quem registrou a condição"
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de exibição de quem registrou"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID de quem atualizou a condição por último"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de exibição de quem atualizou por último"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo de criação no servidor"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo da última atualização no servidor"
+        }
+      },
+      "required": [
+        "id",
+        "memberId",
+        "status",
+        "detail",
+        "startDate",
+        "endDate",
+        "sectionScope",
+        "createdByUid",
+        "createdByName",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1680,6 +1884,14 @@
     "/custom_card_templates/{templateId}": {
       "schema": { "$ref": "#/entities/CustomCardTemplate" },
       "description": "Modelos personalizados criados no Cartão Livre e exibidos na lista de modelos de Cartões"
+    },
+    "/efetivo_members/{memberId}": {
+      "schema": { "$ref": "#/entities/EfetivoMember" },
+      "description": "Integrantes da seção no Pronto de Efetivo e vínculos com contas SISCOM"
+    },
+    "/efetivo_records/{recordId}": {
+      "schema": { "$ref": "#/entities/EfetivoRecord" },
+      "description": "Registros diários e períodos (Baixado/Férias) de condição do efetivo visíveis para toda a seção"
     }
   }
 }

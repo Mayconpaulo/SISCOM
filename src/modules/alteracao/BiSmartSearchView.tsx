@@ -57,6 +57,7 @@ import {
   BiSemesterSelection,
   buildStructuredAlteracaoFromBiOccurrences,
   formatAllSelectedPlainText,
+  formatBiBadgeLabel,
   formatBiReferencePrefix,
   formatSingleOccurrencePlainText,
   getSemesterLabels,
@@ -295,12 +296,31 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
       return [...prev, ...additions];
     });
     if (!semesterTouchedRef.current) {
+      const ptMonthMap: Record<string, number> = {
+        jan: 1, janeiro: 1, fev: 2, fevereiro: 2, mar: 3, marco: 3,
+        abr: 4, abril: 4, mai: 5, maio: 5, jun: 6, junho: 6,
+        jul: 7, julho: 7, ago: 8, agosto: 8, set: 9, setembro: 9,
+        out: 10, outubro: 10, nov: 11, novembro: 11, dez: 12, dezembro: 12,
+      };
       for (const file of incoming) {
-        const m = file.name.match(/\b(20\d{2})-(\d{2})-\d{2}\b/);
-        if (m) {
-          const year = parseInt(m[1], 10);
-          const month = parseInt(m[2], 10);
+        const isoMatch = file.name.match(/\b(20\d{2})-(\d{2})-\d{2}\b/);
+        if (isoMatch) {
+          const year = parseInt(isoMatch[1], 10);
+          const month = parseInt(isoMatch[2], 10);
           if (year >= 2000 && year <= 2100 && month >= 1 && month <= 12) {
+            setSemester({ half: month <= 6 ? '1' : '2', year });
+            break;
+          }
+        }
+        const classicMatch = file.name
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .match(/(?:^|[\s_\-])\d{1,2}[\s_\-]+(jan(?:eiro)?|fev(?:ereiro)?|mar(?:co)?|abr(?:il)?|mai(?:o)?|jun(?:ho)?|jul(?:ho)?|ago(?:sto)?|set(?:embro)?|out(?:ubro)?|nov(?:embro)?|dez(?:embro)?)[\s_\-]+(\d{2,4})(?:$|[\s_\-.])/i);
+        if (classicMatch) {
+          const month = ptMonthMap[classicMatch[1].toLowerCase()];
+          const rawY = parseInt(classicMatch[2], 10);
+          const year = classicMatch[2].length === 2 ? (rawY >= 70 ? 1900 + rawY : 2000 + rawY) : rawY;
+          if (year >= 1990 && year <= 2100 && month >= 1 && month <= 12) {
             setSemester({ half: month <= 6 ? '1' : '2', year });
             break;
           }
@@ -1179,7 +1199,9 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-[#8EA196]">
                   <span className="font-mono">{formatBytes(f.fileSize)}</span>
                   {f.bulletinNumber && (
-                    <span className="font-mono text-[#E5C17B]">BI Nº {f.bulletinNumber}</span>
+                    <span className="font-mono text-[#E5C17B]">
+                      {formatBiBadgeLabel(f.bulletinNumber)}
+                    </span>
                   )}
                   {f.status === 'reading' || f.status === 'ocr' || f.status === 'analyzing' ? (
                     <span className="inline-flex items-center gap-1 text-[#E5C17B]">

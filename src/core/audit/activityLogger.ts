@@ -26,6 +26,7 @@ export type ActivityModule =
   | 'agenda'
   | 'arquivo'
   | 'demandas'
+  | 'efetivo'
   | 'sistema';
 
 export interface ActivityLogRecord {
@@ -69,6 +70,7 @@ export const ACTIVITY_MODULE_LABELS: Record<ActivityModule, string> = {
   agenda: 'Agenda',
   arquivo: 'Arquivo',
   demandas: 'Demandas',
+  efetivo: 'Efetivo',
   sistema: 'Sistema',
 };
 

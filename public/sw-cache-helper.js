@@ -299,6 +299,113 @@ async function evaluatePendingDemandasInSw() {
   }
 }
 
+function getEasterDateSw(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return { month, day };
+}
+
+function formatUtcMonthDayOffsetSw(year, month1Based, day, offsetDays) {
+  const dt = new Date(Date.UTC(year, month1Based - 1, day + offsetDays));
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${mm}-${dd}`;
+}
+
+function isEfetivoNotificationDaySw(date) {
+  const dow = date.getDay();
+  // Monday (1) through Friday (5) only
+  if (dow < 1 || dow > 5) return false;
+
+  const year = date.getFullYear();
+  const md = `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const fixed = new Set([
+    '01-01',
+    '04-21',
+    '05-01',
+    '09-07',
+    '10-12',
+    '11-02',
+    '11-15',
+    '11-20',
+    '12-25',
+  ]);
+  if (fixed.has(md)) return false;
+
+  const easter = getEasterDateSw(year);
+  const movable = new Set([
+    formatUtcMonthDayOffsetSw(year, easter.month, easter.day, -48), // Segunda de Carnaval
+    formatUtcMonthDayOffsetSw(year, easter.month, easter.day, -47), // Terça de Carnaval
+    formatUtcMonthDayOffsetSw(year, easter.month, easter.day, -2), // Sexta-feira Santa
+    formatUtcMonthDayOffsetSw(year, easter.month, easter.day, 60), // Corpus Christi
+  ]);
+  return !movable.has(md);
+}
+
+async function evaluateEfetivoDailyInSw() {
+  const state = await readSwDemandasState();
+  const cfg = state && state.efetivoCheckin;
+  if (!cfg || !cfg.enabled) return;
+
+  const now = new Date();
+  if (!isEfetivoNotificationDaySw(now)) return;
+
+  const nowMs = now.getTime();
+  const todayKey = formatDateKeyLocalSw(now);
+  const localMinutes = now.getHours() * 60 + now.getMinutes();
+  const targetHour = typeof cfg.targetHour === 'number' ? cfg.targetHour : 6;
+  const targetMinute = typeof cfg.targetMinute === 'number' ? cfg.targetMinute : 30;
+  const targetMinutes = targetHour * 60 + targetMinute;
+
+  if (localMinutes < targetMinutes || localMinutes >= 7 * 60) return;
+
+  const alreadyDates = Array.isArray(cfg.alreadyUpdatedDates) ? cfg.alreadyUpdatedDates : [];
+  if (alreadyDates.includes(todayKey)) return;
+
+  const notifiedMap =
+    state.notifiedMap && typeof state.notifiedMap === 'object' ? { ...state.notifiedMap } : {};
+  const milestoneKey = `efetivo-daily::${todayKey}`;
+  if (notifiedMap[milestoneKey]) return;
+
+  notifiedMap[milestoneKey] = nowMs;
+
+  const label = typeof cfg.memberLabel === 'string' ? cfg.memberLabel.trim() : '';
+  try {
+    await self.registration.showNotification('Pronto da Seção (06:30)', {
+      body: label
+        ? `${label}, informe sua condição de hoje no SISCOM.`
+        : 'Informe sua condição de hoje no SISCOM.',
+      tag: `siscom-efetivo-daily-${todayKey}`,
+      icon: SW_NOTIFICATION_ICON,
+      badge: SW_NOTIFICATION_BADGE,
+      data: {
+        url: '/?openEfetivoCheckin=1',
+        kind: 'efetivo',
+      },
+    });
+  } catch {
+    // ignore showNotification failures when permission revoked
+  }
+
+  await writeSwDemandasState({
+    ...state,
+    notifiedMap,
+    updatedAt: nowMs,
+  });
+}
+
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
@@ -325,6 +432,7 @@ self.addEventListener('message', (event) => {
         };
         const demandas = Array.isArray(event.data.demandas) ? event.data.demandas : [];
         await writeSwDemandasState({
+          ...prev,
           userId: typeof event.data.userId === 'string' ? event.data.userId : prev.userId || '',
           demandas,
           notifiedMap: mergedNotified,
@@ -335,8 +443,40 @@ self.addEventListener('message', (event) => {
     return;
   }
 
+  if (event.data.type === 'SISCOM_SYNC_EFETIVO') {
+    event.waitUntil(
+      (async () => {
+        const prev = (await readSwDemandasState()) || {};
+        const incomingNotified =
+          event.data.notifiedMap && typeof event.data.notifiedMap === 'object'
+            ? event.data.notifiedMap
+            : {};
+        const mergedNotified = {
+          ...(prev.notifiedMap && typeof prev.notifiedMap === 'object' ? prev.notifiedMap : {}),
+          ...incomingNotified,
+        };
+        await writeSwDemandasState({
+          ...prev,
+          userId: typeof event.data.userId === 'string' ? event.data.userId : prev.userId || '',
+          efetivoCheckin:
+            event.data.efetivoCheckin && typeof event.data.efetivoCheckin === 'object'
+              ? event.data.efetivoCheckin
+              : { enabled: false },
+          notifiedMap: mergedNotified,
+          updatedAt: Date.now(),
+        });
+      })()
+    );
+    return;
+  }
+
   if (event.data.type === 'SISCOM_CHECK_DEMANDAS_NOW') {
-    event.waitUntil(evaluatePendingDemandasInSw());
+    event.waitUntil(Promise.all([evaluatePendingDemandasInSw(), evaluateEfetivoDailyInSw()]));
+    return;
+  }
+
+  if (event.data.type === 'SISCOM_CHECK_EFETIVO_NOW') {
+    event.waitUntil(evaluateEfetivoDailyInSw());
     return;
   }
 
@@ -444,23 +584,25 @@ self.addEventListener('push', (event) => {
 
 // Periodic Background Sync (Chromium / Android PWA) checks reminders even when closed
 self.addEventListener('periodicsync', (event) => {
-  if (event.tag === 'siscom-demandas-check') {
-    event.waitUntil(evaluatePendingDemandasInSw());
+  if (event.tag === 'siscom-demandas-check' || event.tag === 'siscom-efetivo-check') {
+    event.waitUntil(Promise.all([evaluatePendingDemandasInSw(), evaluateEfetivoDailyInSw()]));
   }
 });
 
 self.addEventListener('sync', (event) => {
-  if (event.tag === 'siscom-demandas-check') {
-    event.waitUntil(evaluatePendingDemandasInSw());
+  if (event.tag === 'siscom-demandas-check' || event.tag === 'siscom-efetivo-check') {
+    event.waitUntil(Promise.all([evaluatePendingDemandasInSw(), evaluateEfetivoDailyInSw()]));
   }
 });
 
-// Clicking an OS notification focuses SISCOM and opens the Demandas panel
+// Clicking an OS notification focuses SISCOM and opens the appropriate panel/modal
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = (event.notification && event.notification.data) || {};
   const targetUrl =
     typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/?openDemandas=1';
+  const isEfetivo =
+    data.kind === 'efetivo' || targetUrl.includes('openEfetivoCheckin=1');
 
   event.waitUntil(
     (async () => {
@@ -472,10 +614,14 @@ self.addEventListener('notificationclick', (event) => {
         for (const client of allClients) {
           if ('focus' in client) {
             await client.focus();
-            client.postMessage({
-              type: 'SISCOM_OPEN_DEMANDAS',
-              demandaId: typeof data.demandaId === 'string' ? data.demandaId : '',
-            });
+            client.postMessage(
+              isEfetivo
+                ? { type: 'SISCOM_OPEN_EFETIVO_CHECKIN' }
+                : {
+                    type: 'SISCOM_OPEN_DEMANDAS',
+                    demandaId: typeof data.demandaId === 'string' ? data.demandaId : '',
+                  }
+            );
             return;
           }
         }
