@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 100 100">
+  <!-- Enfeite floral de canto (verde) — recriação do ornamento do PDF "PRISMA RANCHO".
+       Desenhado para o canto superior esquerdo; os demais cantos usam rotação de 180°. -->
+  <g fill="none" stroke="#4E7A5B" stroke-width="2" stroke-linecap="round">
+    <!-- Hastes principais do canto -->
+    <path d="M6 16 C 32 8, 62 6, 92 12" />
+    <path d="M16 6 C 8 32, 6 62, 12 92" />
+    <!-- Espirais nas pontas das hastes -->
+    <path d="M92 12 c 5 -1, 7 4, 3 7 c -3 2, -7 -1, -5 -4" />
+    <path d="M12 92 c -1 5, 4 7, 7 3 c 2 -3, -1 -7, -4 -5" />
+    <!-- Pequena espiral junto ao canto -->
+    <path d="M8 26 C 4 18, 8 8, 16 8 C 22 8, 24 16, 18 19" />
+  </g>
+  <!-- Roseta junto ao canto -->
+  <g fill="#4E7A5B">
+    <ellipse cx="15" cy="8.5" rx="2.2" ry="4.5" transform="rotate(0 15 15)" />
+    <ellipse cx="21.5" cy="15" rx="2.2" ry="4.5" transform="rotate(72 15 15)" />
+    <ellipse cx="19" cy="23.5" rx="2.2" ry="4.5" transform="rotate(144 15 15)" />
+    <ellipse cx="11" cy="23.5" rx="2.2" ry="4.5" transform="rotate(216 15 15)" />
+    <ellipse cx="8.5" cy="15" rx="2.2" ry="4.5" transform="rotate(288 15 15)" />
+    <circle cx="15" cy="15" r="2.4" fill="#3C6247" />
+  </g>
+  <!-- Folhas ao longo da haste superior -->
+  <g fill="#4E7A5B">
+    <path d="M32 9 C 38 3, 48 3, 52 8 C 46 13, 36 13, 32 9 Z" />
+    <path d="M58 7 C 64 2, 73 3, 76 8 C 70 12, 62 12, 58 7 Z" />
+    <path d="M76 10 C 82 6, 89 7, 92 12 C 86 15, 79 14, 76 10 Z" />
+    <!-- Folhas ao longo da haste esquerda -->
+    <path d="M9 32 C 3 38, 3 48, 8 52 C 13 46, 13 36, 9 32 Z" />
+    <path d="M7 58 C 2 64, 3 73, 8 76 C 12 70, 12 62, 7 58 Z" />
+    <path d="M10 76 C 6 82, 7 89, 12 92 C 15 86, 14 79, 10 76 Z" />
+  </g>
+  <!-- Pontinhos -->
+  <g fill="#4E7A5B">
+    <circle cx="26" cy="15" r="1.6" />
+    <circle cx="46" cy="13" r="1.6" />
+    <circle cx="68" cy="14" r="1.6" />
+    <circle cx="15" cy="26" r="1.6" />
+    <circle cx="13" cy="46" r="1.6" />
+    <circle cx="14" cy="68" r="1.6" />
+  </g>
+</svg>

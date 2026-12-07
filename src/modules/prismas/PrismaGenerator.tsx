@@ -26,6 +26,7 @@ import {
   type PrismaFontSettings,
 } from './prismaPdf';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
+import { RanchoGenerator } from './RanchoGenerator';
 import { PinchZoomSheetFrame } from '../../shared/PinchZoomSheetFrame';
 import {
   WorkspaceSplitLayout,
@@ -364,6 +365,7 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
   const [notice, setNotice] = useState<string | null>(null);
   const [fontsTick, setFontsTick] = useState(0);
   const [tabletDrawer, setTabletDrawer] = useState<'prisma1' | 'prisma2' | null>(null);
+  const [mode, setMode] = useState<'nomes' | 'rancho'>('nomes');
 
   const toggleTabletDrawer = (key: 'prisma1' | 'prisma2') => {
     setTabletDrawer((prev) => (prev === key ? null : key));
@@ -558,7 +560,23 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
   }, [tabletDrawer, count, prismas, sizeDiagnostics, fontSettings.nomePt]);
 
   return (
-    <WorkspaceSplitLayout
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="no-print flex justify-center px-3 pt-2">
+        <SiscomSegmentedTabs
+          layoutId="prisma-mode-tabs"
+          ariaLabel="Modo do Prisma"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'nomes', label: 'Nomes' },
+            { value: 'rancho', label: 'Rancho' },
+          ]}
+        />
+      </div>
+      {mode === 'rancho' ? (
+        <RanchoGenerator />
+      ) : (
+        <WorkspaceSplitLayout
       sidebarWidthClass="lg:w-[285px] xl:w-[310px]"
       rightSidebarWidthClass="lg:w-[285px] xl:w-[315px]"
       tabletDrawer={activeTabletDrawer}
@@ -961,6 +979,8 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
           </div>
         </PinchZoomSheetFrame>
       </div>
-    </WorkspaceSplitLayout>
+        </WorkspaceSplitLayout>
+      )}
+    </div>
   );
 };
