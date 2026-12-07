@@ -1113,7 +1113,12 @@ service cloud.firestore {
           'updatedByUid',
           'updatedByName',
           'createdAt',
-          'updatedAt'
+          'updatedAt',
+          'source',
+          'sourceUrl',
+          'confidence',
+          'verifiedAt',
+          'updatedVia'
         ])
         && isValidId(data.id)
         && data.id == commanderId
@@ -1149,7 +1154,13 @@ service cloud.firestore {
         && data.updatedByName.size() >= 1
         && data.updatedByName.size() <= 80
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        // Campos opcionais de procedência (API de Comandantes / conector).
+        && (!('source' in data) || (data.source is string && data.source.size() >= 1 && data.source.size() <= 200))
+        && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 500))
+        && (!('confidence' in data) || (data.confidence is string && data.confidence in ['alta', 'media', 'baixa']))
+        && (!('verifiedAt' in data) || data.verifiedAt is timestamp)
+        && (!('updatedVia' in data) || (data.updatedVia is string && data.updatedVia.size() <= 60));
     }
 
     function isValidCustomCardConfigMap(cfg) {
@@ -1890,6 +1901,11 @@ service cloud.firestore {
           'customCardConfigJson',
           'agendaEventId',
           'agendaCardAttachmentId',
+          'source',
+          'sourceUrl',
+          'confidence',
+          'verifiedAt',
+          'updatedVia',
           'updatedByUid',
           'updatedByName',
           'updatedAt'

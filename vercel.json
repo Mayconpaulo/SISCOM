@@ -19,6 +19,15 @@
     "api/push/cron.ts": {
       "maxDuration": 30,
       "includeFiles": "firebase-applet-config.json"
+    },
+    "api/commanders/index.ts": {
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/commanders/preview.ts": {
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/commanders/apply.ts": {
+      "includeFiles": "firebase-applet-config.json"
     }
   },
   "crons": [

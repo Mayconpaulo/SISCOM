@@ -55,6 +55,26 @@ function getCommanderImportModule() {
   return commanderImportPromise;
 }
 
+let commanderApiPromise:
+  | Promise<typeof import('./server/commanderApi.ts')>
+  | null = null;
+function getCommanderApiModule() {
+  if (!commanderApiPromise) {
+    commanderApiPromise = import('./server/commanderApi.ts');
+  }
+  return commanderApiPromise;
+}
+
+let commanderApiAuthPromise:
+  | Promise<typeof import('./server/commanderApiAuth.ts')>
+  | null = null;
+function getCommanderApiAuthModule() {
+  if (!commanderApiAuthPromise) {
+    commanderApiAuthPromise = import('./server/commanderApiAuth.ts');
+  }
+  return commanderApiAuthPromise;
+}
+
 let promocaoImportPromise:
   | Promise<typeof import('./server/promocaoImportService.ts')>
   | null = null;
@@ -136,6 +156,24 @@ function biExtractRateLimitMiddleware(req: Request, res: Response, next: NextFun
   const rateResult = checkBiExtractRateLimit(clientIp);
   if (!rateResult.ok) {
     res.status(rateResult.status).json({ error: rateResult.error });
+    return;
+  }
+  next();
+}
+
+// API de Comandantes: autenticação por chave própria do conector
+// (cabeçalho X-Siscom-Api-Key, variável SISCOM_API_KEY). Não usa login/senha
+// nem token Firebase — ver server/commanderApiAuth.ts.
+async function verifyCommanderApiKeyMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  setNoStoreHeaders(res);
+  const { verifyCommanderApiKey } = await getCommanderApiAuthModule();
+  const authResult = verifyCommanderApiKey(req.headers['x-siscom-api-key']);
+  if (!authResult.ok) {
+    res.status(authResult.status).json({ error: authResult.error });
     return;
   }
   next();
@@ -593,6 +631,106 @@ async function startServer() {
     } catch (err) {
       console.error('[Push Cron Error]', err instanceof Error ? err.message : err);
       res.status(500).json({ error: 'Erro ao executar varredura de notificações.' });
+    }
+  });
+
+  // API de Comandantes (espelho das funções serverless api/commanders/*).
+  // Fluxo: GET lista -> POST preview (sem gravar) -> aprovação humana ->
+  // POST apply (grava só os itens aprovados). Autenticação por API key.
+  app.get('/api/commanders', verifyCommanderApiKeyMiddleware, async (req, res) => {
+    setNoStoreHeaders(res);
+    try {
+      const { listCommanders, isServiceAccountNotConfiguredError } =
+        await getCommanderApiModule();
+      const rawMonth = req.query.month;
+      let month: number | undefined;
+      if (rawMonth !== undefined) {
+        const parsed = Number(Array.isArray(rawMonth) ? rawMonth[0] : rawMonth);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 12) {
+          res.status(400).json({ error: 'Parâmetro month inválido: use um mês de 1 a 12.' });
+          return;
+        }
+        month = parsed;
+      }
+      const commanders = await listCommanders(month !== undefined ? { month } : undefined);
+      res.json({ commanders, total: commanders.length });
+    } catch (err) {
+      const { isServiceAccountNotConfiguredError } = await getCommanderApiModule();
+      if (isServiceAccountNotConfiguredError(err)) {
+        res.status(503).json({ error: err instanceof Error ? err.message : 'Conta de serviço não configurada.' });
+        return;
+      }
+      console.error('[Commanders List Error]', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Não foi possível listar os comandantes no momento.' });
+    }
+  });
+
+  app.post('/api/commanders/preview', verifyCommanderApiKeyMiddleware, async (req, res) => {
+    setNoStoreHeaders(res);
+    try {
+      const { compareCommanders, isServiceAccountNotConfiguredError, listCommanders, validateCommanderInput } =
+        await getCommanderApiModule();
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      if (!Array.isArray(body.commanders) || body.commanders.length === 0) {
+        res.status(400).json({ error: 'Envie uma lista não vazia em "commanders".' });
+        return;
+      }
+      if (body.commanders.length > 100) {
+        res.status(400).json({ error: 'Envie no máximo 100 comandantes por vez.' });
+        return;
+      }
+      const errors: Array<{ index: number; error: string }> = [];
+      const valid: Parameters<typeof compareCommanders>[1] = [];
+      body.commanders.forEach((raw: unknown, index: number) => {
+        const validation = validateCommanderInput(raw);
+        if (!validation.ok) {
+          errors.push({ index, error: validation.error });
+          return;
+        }
+        valid.push(validation.input);
+      });
+      const existing = await listCommanders();
+      const compared = compareCommanders(existing, valid);
+      res.json({ summary: compared.summary, items: compared.items, errors });
+    } catch (err) {
+      const { isServiceAccountNotConfiguredError } = await getCommanderApiModule();
+      if (isServiceAccountNotConfiguredError(err)) {
+        res.status(503).json({ error: err instanceof Error ? err.message : 'Conta de serviço não configurada.' });
+        return;
+      }
+      console.error('[Commanders Preview Error]', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Não foi possível comparar os comandantes no momento.' });
+    }
+  });
+
+  app.post('/api/commanders/apply', verifyCommanderApiKeyMiddleware, async (req, res) => {
+    setNoStoreHeaders(res);
+    try {
+      const { applyCommanders, isServiceAccountNotConfiguredError } =
+        await getCommanderApiModule();
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      if (!Array.isArray(body.items) || body.items.length === 0) {
+        res.status(400).json({ error: 'Envie uma lista não vazia em "items".' });
+        return;
+      }
+      if (body.items.length > 100) {
+        res.status(400).json({ error: 'Envie no máximo 100 itens por vez.' });
+        return;
+      }
+      const actorName = typeof body.actorName === 'string' ? body.actorName : undefined;
+      const result = await applyCommanders({
+        items: body.items as Parameters<typeof applyCommanders>[0]['items'],
+        actorName,
+      });
+      res.json(result);
+    } catch (err) {
+      const { isServiceAccountNotConfiguredError } = await getCommanderApiModule();
+      if (isServiceAccountNotConfiguredError(err)) {
+        res.status(503).json({ error: err instanceof Error ? err.message : 'Conta de serviço não configurada.' });
+        return;
+      }
+      console.error('[Commanders Apply Error]', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Não foi possível gravar os comandantes no momento.' });
     }
   });
 
