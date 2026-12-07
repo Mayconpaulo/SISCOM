@@ -49,7 +49,7 @@ export const EfetivoSheetsAutoSyncModal: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.97 }}
             transition={{ duration: 0.2 }}
-            className="no-print fixed bottom-4 left-4 z-[85] max-w-[calc(100vw-2rem)] sm:max-w-md"
+            className="no-print fixed bottom-4 left-4 z-[165] max-w-[calc(100vw-2rem)] sm:max-w-md"
           >
             <div
               className={`rounded-xl border px-3.5 py-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.55)] backdrop-blur-xl flex items-start gap-2.5 text-xs ${
@@ -89,7 +89,7 @@ export const EfetivoSheetsAutoSyncModal: React.FC = () => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="no-print fixed inset-0 z-[90] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+            className="no-print fixed inset-0 z-[160] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
           >
             <motion.div
               role="alertdialog"

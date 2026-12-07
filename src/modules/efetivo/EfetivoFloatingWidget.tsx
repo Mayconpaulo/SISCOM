@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowLeft,
   Bell,
   BellOff,
   BellRing,
@@ -19,6 +18,11 @@ import type { ActiveScreen } from '../registry';
 import { SPRING_SNAPPY } from '../../shared/motion';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import { useEfetivo } from './EfetivoContext';
+import {
+  EfetivoOriginPopup,
+  PopupOrigin,
+  computePopupOriginFromElement,
+} from './EfetivoOriginPopup';
 import { EfetivoStatusForm } from './EfetivoStatusForm';
 import {
   EfetivoFolgaDayCell,
@@ -57,6 +61,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     prontoTodayCount,
     popoverOpen,
     setPopoverOpen,
+    tableModalOpen,
     setTableModalOpen,
     openTableManager,
     openTableSheetsSync,
@@ -70,7 +75,10 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
   } = useEfetivo();
 
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
-  const [editingMemberId, setEditingMemberId] = useState<EfetivoMemberId | null>(null);
+  const [editingTarget, setEditingTarget] = useState<{
+    memberId: EfetivoMemberId;
+    origin: PopupOrigin;
+  } | null>(null);
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
   const [testingNotif, setTestingNotif] = useState(false);
   const isTabletPortrait = useTabletPortrait();
@@ -82,26 +90,22 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     }
   }, [todayKey, popoverOpen]);
 
-  // Close popover on Escape
+  // Close floating popover on Escape only when no nested modal/popup is open above it
   useEffect(() => {
-    if (!popoverOpen) return;
+    if (!popoverOpen || tableModalOpen || editingTarget) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (editingMemberId) {
-          setEditingMemberId(null);
-        } else {
-          setPopoverOpen(false);
-        }
+        setPopoverOpen(false);
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [popoverOpen, editingMemberId, setPopoverOpen]);
+  }, [popoverOpen, tableModalOpen, editingTarget, setPopoverOpen]);
 
-  // Reset inline editor and date back to today when popover closes
+  // Reset editor and date back to today when popover closes
   useEffect(() => {
     if (!popoverOpen) {
-      setEditingMemberId(null);
+      setEditingTarget(null);
       setNotifFeedback(null);
       setSelectedDateKey(todayKey);
     }
@@ -153,11 +157,11 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     return `${formatWeekdayShortPtBr(selectedDateKey)}, ${formatFullPtBrDate(selectedDateKey)}`;
   }, [selectedDateKey, todayKey, yesterdayKey, tomorrowKey]);
 
-  const editingMember: EfetivoMember | null = editingMemberId
-    ? members.find((m) => m.id === editingMemberId) ?? null
+  const editingMember: EfetivoMember | null = editingTarget
+    ? members.find((m) => m.id === editingTarget.memberId) ?? null
     : null;
-  const editingRecord = editingMemberId
-    ? selectedStatusByMember[editingMemberId] ?? null
+  const editingRecord = editingTarget
+    ? selectedStatusByMember[editingTarget.memberId] ?? null
     : null;
 
   // Only highlight pending check-in if this user is active in the table AND allowed to self-edit
@@ -166,13 +170,15 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
   const mySelectedRecord = myMemberId ? selectedStatusByMember[myMemberId] ?? null : null;
 
   const handleOpenExpandedTable = () => {
-    setPopoverOpen(false);
     setTableModalOpen(true);
   };
 
-  const handleClickMemberRow = (member: EfetivoMember) => {
+  const handleClickMemberRow = (member: EfetivoMember, el?: HTMLElement | null) => {
     if (!canEditMember(member.id)) return;
-    setEditingMemberId(member.id);
+    setEditingTarget({
+      memberId: member.id,
+      origin: computePopupOriginFromElement(el),
+    });
   };
 
   const handleEnableNotif = async () => {
@@ -229,23 +235,10 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
             {/* Header */}
             <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.1] bg-white/[0.04]">
               <div className="flex items-center gap-2 min-w-0">
-                {editingMember ? (
-                  <button
-                    type="button"
-                    onClick={() => setEditingMemberId(null)}
-                    aria-label="Voltar para lista do efetivo"
-                    className="w-7 h-7 rounded-[7px] flex items-center justify-center text-[#DFBC75] hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
-                  >
-                    <ArrowLeft className="w-4 h-4" />
-                  </button>
-                ) : (
-                  <Users className="w-4 h-4 text-[#DFBC75] shrink-0" />
-                )}
+                <Users className="w-4 h-4 text-[#DFBC75] shrink-0" />
                 <div className="min-w-0">
                   <div className="font-display text-sm font-semibold text-[#F4E6C4] truncate">
-                    {editingMember
-                      ? `Editar — ${formatEfetivoMemberLabel(editingMember)}`
-                      : 'Efetivo da Seção'}
+                    Efetivo da Seção
                   </div>
                   <div className="text-[11px] text-[#98A89F]">
                     {selectedDateLabel} ·{' '}
@@ -300,49 +293,8 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
               </div>
             </div>
 
-            {/* Body: Inline Editor OR Selected Day's Roster List */}
-            {editingMember ? (
-              <div className="p-3.5 max-h-[75vh] overflow-y-auto">
-                <EfetivoStatusForm
-                  compact
-                  allowDateChange
-                  todayKey={todayKey}
-                  defaultDateKey={selectedDateKey}
-                  onDateChange={(nextKey) => setSelectedDateKey(nextKey)}
-                  initialRecord={editingRecord}
-                  submitLabel="Salvar condição"
-                  secondaryLabel="Voltar"
-                  onSecondary={() => setEditingMemberId(null)}
-                  onDelete={
-                    editingRecord && !editingRecord.isAutoDerived
-                      ? async () => {
-                          await removeMemberRecord(editingRecord);
-                          setEditingMemberId(null);
-                        }
-                      : undefined
-                  }
-                  onSubmit={async ({ status, secondaryStatuses, detail, startDate, endDate }) => {
-                    await saveMemberStatus({
-                      memberId: editingMember.id,
-                      status,
-                      secondaryStatuses,
-                      detail,
-                      startDate,
-                      endDate,
-                      existingRecordId:
-                        editingRecord &&
-                        !editingRecord.isAutoDerived &&
-                        editingRecord.startDate === startDate &&
-                        editingRecord.endDate === endDate
-                          ? editingRecord.id
-                          : undefined,
-                    });
-                    setEditingMemberId(null);
-                  }}
-                />
-              </div>
-            ) : (
-              <div className="p-3 space-y-2.5">
+            {/* Body: Selected Day's Roster List (stays open underneath the centered editor pop-up) */}
+            <div className="p-3 space-y-2.5">
                 {/* Date Switcher Bar (Today / Tomorrow / Next Days) */}
                 <div className="flex items-center justify-between gap-1.5 rounded-xl border border-white/[0.08] bg-[#0B120E]/85 px-2 py-1.5">
                   <button
@@ -415,7 +367,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                 {myMember && canSelfUpdateOwn && !mySelectedRecord && (
                   <button
                     type="button"
-                    onClick={() => setEditingMemberId(myMember.id)}
+                    onClick={(e) => handleClickMemberRow(myMember, e.currentTarget)}
                     className="w-full rounded-xl border border-[#D8B46E]/45 bg-[#C9A961]/14 hover:bg-[#C9A961]/22 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
                   >
                     <div className="min-w-0">
@@ -453,7 +405,9 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                       return (
                         <li key={member.id}>
                           <div
-                            onClick={editable ? () => handleClickMemberRow(member) : undefined}
+                            onClick={
+                              editable ? (e) => handleClickMemberRow(member, e.currentTarget) : undefined
+                            }
                             role={editable ? 'button' : undefined}
                             tabIndex={editable ? 0 : undefined}
                             onKeyDown={
@@ -461,7 +415,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                                 ? (e) => {
                                     if (e.key === 'Enter' || e.key === ' ') {
                                       e.preventDefault();
-                                      handleClickMemberRow(member);
+                                      handleClickMemberRow(member, e.currentTarget);
                                     }
                                   }
                                 : undefined
@@ -620,10 +574,68 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                   </button>
                 </div>
               </div>
-            )}
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Centered Status Editor Pop-up emerging from the clicked member row (keeps floating list open behind) */}
+      <EfetivoOriginPopup
+        open={Boolean(editingTarget && editingMember)}
+        origin={editingTarget?.origin}
+        title={
+          editingMember
+            ? `${formatEfetivoMemberLabel(editingMember)} — ${formatFullPtBrDate(selectedDateKey)}`
+            : ''
+        }
+        subtitle="Selecione uma ou mais situações para este dia ou lance um período."
+        ariaLabel={
+          editingMember
+            ? `Editar situação de ${formatEfetivoMemberLabel(editingMember)}`
+            : 'Editar situação'
+        }
+        zIndexClass="z-[140]"
+        onClose={() => setEditingTarget(null)}
+      >
+        {editingMember && (
+          <EfetivoStatusForm
+            compact
+            allowDateChange
+            todayKey={todayKey}
+            defaultDateKey={selectedDateKey}
+            onDateChange={(nextKey) => setSelectedDateKey(nextKey)}
+            initialRecord={editingRecord}
+            submitLabel="Salvar condição"
+            secondaryLabel="Voltar"
+            onSecondary={() => setEditingTarget(null)}
+            onDelete={
+              editingRecord && !editingRecord.isAutoDerived
+                ? async () => {
+                    await removeMemberRecord(editingRecord);
+                    setEditingTarget(null);
+                  }
+                : undefined
+            }
+            onSubmit={async ({ status, secondaryStatuses, detail, startDate, endDate }) => {
+              await saveMemberStatus({
+                memberId: editingMember.id,
+                status,
+                secondaryStatuses,
+                detail,
+                startDate,
+                endDate,
+                existingRecordId:
+                  editingRecord &&
+                  !editingRecord.isAutoDerived &&
+                  editingRecord.startDate === startDate &&
+                  editingRecord.endDate === endDate
+                    ? editingRecord.id
+                    : undefined,
+              });
+              setEditingTarget(null);
+            }}
+          />
+        )}
+      </EfetivoOriginPopup>
 
       {/* Floating Circular Efetivo Button */}
       <button

@@ -108,7 +108,6 @@ export const EfetivoDailyCheckinModal: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                dismissDailyCheckinForToday();
                 setTableModalOpen(true);
               }}
               className="inline-flex items-center gap-1 font-semibold text-[#E5C17B] hover:text-[#FFF0C7] transition-colors cursor-pointer shrink-0"

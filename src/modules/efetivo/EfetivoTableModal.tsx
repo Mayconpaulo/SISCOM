@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -25,6 +24,11 @@ import {
 import { useAuth } from '../../core/auth/AuthContext';
 import { SiscomModal, SiscomSpinner } from '../../shared/ui';
 import { useEfetivo } from './EfetivoContext';
+import {
+  EfetivoOriginPopup,
+  PopupOrigin,
+  computePopupOriginFromElement,
+} from './EfetivoOriginPopup';
 import { EfetivoSheetsSyncPanel } from './EfetivoSheetsSyncPanel';
 import { EfetivoStatusForm } from './EfetivoStatusForm';
 import {
@@ -63,6 +67,7 @@ interface CellEditorTarget {
   member: EfetivoMember;
   dateKey: string;
   existingRecord: EfetivoRecord | null;
+  origin: PopupOrigin;
 }
 
 interface MemberEditDraft {
@@ -115,18 +120,6 @@ export const EfetivoTableModal: React.FC = () => {
   const [rangeMode, setRangeMode] = useState<RangeMode>('week');
   const [anchorKey, setAnchorKey] = useState<string>(() => todayKey);
   const [cellEditor, setCellEditor] = useState<CellEditorTarget | null>(null);
-
-  useEffect(() => {
-    if (!cellEditor) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setCellEditor(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [cellEditor]);
 
   // Manager drawer state (synced with context so floating widget can open directly on it)
   const [manageTab, setManageTab] = useState<ManageTab>('roster');
@@ -564,19 +557,23 @@ export const EfetivoTableModal: React.FC = () => {
   };
 
   return (
-    <SiscomModal
-      open={tableModalOpen}
-      onClose={() => {
-        setCellEditor(null);
-        setTableManagePanelOpen(false);
-        setTableSheetsPanelOpen(false);
-        setConfirmRemoveId(null);
-        setTableModalOpen(false);
-      }}
-      title="Pronto da Seção — Mapa de Efetivo"
-      maxWidthClass="max-w-6xl"
-      zIndexClass="z-50"
-    >
+    <>
+      <SiscomModal
+        open={tableModalOpen}
+        onClose={() => {
+          if (cellEditor) {
+            setCellEditor(null);
+            return;
+          }
+          setTableManagePanelOpen(false);
+          setTableSheetsPanelOpen(false);
+          setConfirmRemoveId(null);
+          setTableModalOpen(false);
+        }}
+        title="Pronto da Seção — Mapa de Efetivo"
+        maxWidthClass="max-w-6xl"
+        zIndexClass="z-[60]"
+      >
       <div className="space-y-4">
         {/* Controls Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -1747,12 +1744,13 @@ export const EfetivoTableModal: React.FC = () => {
                             <button
                               type="button"
                               disabled={!editable}
-                              onClick={() => {
+                              onClick={(e) => {
                                 if (!editable) return;
                                 setCellEditor({
                                   member,
                                   dateKey: dk,
                                   existingRecord: rec,
+                                  origin: computePopupOriginFromElement(e.currentTarget),
                                 });
                               }}
                               className={`w-full min-h-[42px] rounded-lg border px-1.5 py-1 text-left transition-all flex flex-col justify-center gap-0.5 ${
@@ -1860,12 +1858,13 @@ export const EfetivoTableModal: React.FC = () => {
                     key={rec.id}
                     type="button"
                     disabled={!editable || !m}
-                    onClick={() => {
+                    onClick={(e) => {
                       if (!editable || !m) return;
                       setCellEditor({
                         member: m,
                         dateKey: rec.startDate,
                         existingRecord: rec,
+                        origin: computePopupOriginFromElement(e.currentTarget),
                       });
                     }}
                     className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${
@@ -1889,97 +1888,78 @@ export const EfetivoTableModal: React.FC = () => {
         )}
 
       </div>
+      </SiscomModal>
 
-      {/* Instant Pop-up Cell Editor Modal (no scrolling needed on mobile) */}
-      {cellEditor &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Editar situação de ${formatEfetivoMemberLabel(cellEditor.member)}`}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                setCellEditor(null);
-              }
+      {/* Centered Cell Editor Pop-up emerging smoothly from the clicked cell */}
+      <EfetivoOriginPopup
+        open={Boolean(cellEditor)}
+        origin={cellEditor?.origin}
+        title={
+          cellEditor
+            ? `${formatEfetivoMemberLabel(cellEditor.member)} — ${formatFullPtBrDate(
+                cellEditor.dateKey
+              )}`
+            : ''
+        }
+        subtitle="Selecione uma ou mais situações para este dia ou lance um período."
+        ariaLabel={
+          cellEditor
+            ? `Editar situação de ${formatEfetivoMemberLabel(cellEditor.member)}`
+            : 'Editar situação'
+        }
+        zIndexClass="z-[140]"
+        onClose={() => setCellEditor(null)}
+      >
+        {cellEditor && (
+          <EfetivoStatusForm
+            allowDateChange
+            defaultDateKey={cellEditor.dateKey}
+            todayKey={todayKey}
+            onDateChange={(nextKey) => {
+              setCellEditor((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      dateKey: nextKey,
+                      existingRecord: resolveMemberRecordForDate(prev.member.id, nextKey, records),
+                    }
+                  : null
+              );
             }}
-            className="fixed inset-0 z-[140] flex items-end sm:items-center justify-center p-2.5 sm:p-4 bg-black/75 backdrop-blur-sm"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#D8B46E]/50 bg-[#0D1612] p-4 space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.8)]"
-            >
-              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#F6EAD0] truncate">
-                    {formatEfetivoMemberLabel(cellEditor.member)} —{' '}
-                    {formatFullPtBrDate(cellEditor.dateKey)}
-                  </div>
-                  <div className="text-[11px] text-[#9EB0A6]">
-                    Selecione uma ou mais situações para este dia ou lance um período.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCellEditor(null)}
-                  aria-label="Fechar pop-up de edição"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <EfetivoStatusForm
-                allowDateChange
-                defaultDateKey={cellEditor.dateKey}
-                todayKey={todayKey}
-                onDateChange={(nextKey) => {
-                  setCellEditor((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          dateKey: nextKey,
-                          existingRecord: resolveMemberRecordForDate(prev.member.id, nextKey, records),
-                        }
-                      : null
-                  );
-                }}
-                initialRecord={cellEditor.existingRecord}
-                submitLabel="Salvar alteração"
-                secondaryLabel="Cancelar"
-                onSecondary={() => setCellEditor(null)}
-                onDelete={
-                  cellEditor.existingRecord && !cellEditor.existingRecord.isAutoDerived
-                    ? async () => {
-                        await removeMemberRecord(cellEditor.existingRecord!);
-                        setCellEditor(null);
-                      }
-                    : undefined
-                }
-                onSubmit={async ({ status, secondaryStatuses, detail, startDate, endDate }) => {
-                  const existing = cellEditor.existingRecord;
-                  await saveMemberStatus({
-                    memberId: cellEditor.member.id,
-                    status,
-                    secondaryStatuses,
-                    detail,
-                    startDate,
-                    endDate,
-                    existingRecordId:
-                      existing &&
-                      !existing.isAutoDerived &&
-                      existing.startDate === startDate &&
-                      existing.endDate === endDate
-                        ? existing.id
-                        : undefined,
-                  });
-                  setCellEditor(null);
-                }}
-              />
-            </div>
-          </div>,
-          document.body
+            initialRecord={cellEditor.existingRecord}
+            submitLabel="Salvar alteração"
+            secondaryLabel="Cancelar"
+            onSecondary={() => setCellEditor(null)}
+            onDelete={
+              cellEditor.existingRecord && !cellEditor.existingRecord.isAutoDerived
+                ? async () => {
+                    await removeMemberRecord(cellEditor.existingRecord!);
+                    setCellEditor(null);
+                  }
+                : undefined
+            }
+            onSubmit={async ({ status, secondaryStatuses, detail, startDate, endDate }) => {
+              const existing = cellEditor.existingRecord;
+              await saveMemberStatus({
+                memberId: cellEditor.member.id,
+                status,
+                secondaryStatuses,
+                detail,
+                startDate,
+                endDate,
+                existingRecordId:
+                  existing &&
+                  !existing.isAutoDerived &&
+                  existing.startDate === startDate &&
+                  existing.endDate === endDate
+                    ? existing.id
+                    : undefined,
+              });
+              setCellEditor(null);
+            }}
+          />
         )}
-    </SiscomModal>
+      </EfetivoOriginPopup>
+    </>
   );
 };

@@ -403,14 +403,12 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [isEfetivoAdmin, account?.active, account?.uid, efetivoConfig.editorUids]);
 
   const openTableManager = useCallback(() => {
-    setPopoverOpen(false);
     setTableSheetsPanelOpen(false);
     setTableManagePanelOpen(true);
     setTableModalOpen(true);
   }, []);
 
   const openTableSheetsSync = useCallback(() => {
-    setPopoverOpen(false);
     setTableManagePanelOpen(false);
     setTableSheetsPanelOpen(true);
     setTableModalOpen(true);
