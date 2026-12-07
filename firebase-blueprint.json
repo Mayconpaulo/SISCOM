@@ -1650,6 +1650,19 @@
           "type": "boolean",
           "description": "Indica se o militar vinculado pode alterar o próprio pronto diário (padrão true; quando false, apenas gestores podem alterar)"
         },
+        "folgaOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 365,
+          "description": "Dias de folga acumulados antes da data de referência (folgaOffsetDate)"
+        },
+        "folgaOffsetDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 10,
+          "pattern": "^$|^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Data de referência YYYY-MM-DD para a contagem base de folga (ou string vazia)"
+        },
         "linkedUid": {
           "type": "string",
           "minLength": 0,
@@ -1729,6 +1742,8 @@
           "type": "string",
           "enum": [
             "pronto",
+            "expediente",
+            "adm",
             "servico",
             "saindo_servico",
             "dispensado",
@@ -1841,6 +1856,48 @@
             "pattern": "^[a-zA-Z0-9_\\-]+$"
           },
           "description": "Lista de UIDs de contas SISCOM autorizadas por administradores a alterar o pronto de todos os militares e gerenciar participantes"
+        },
+        "sheetSpreadsheetId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "ID da planilha Google Sheets vinculada à Escala Meio Expediente (nunca armazena tokens)"
+        },
+        "sheetSpreadsheetTitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 140,
+          "description": "Título de exibição da planilha Google Sheets vinculada"
+        },
+        "sheetTabName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "Nome da aba da planilha Google Sheets utilizada na sincronização"
+        },
+        "sheetYear": {
+          "type": "integer",
+          "minimum": 2020,
+          "maximum": 2100,
+          "description": "Ano de referência da aba vinculada"
+        },
+        "sheetMonth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "Mês de referência (1 a 12) da aba vinculada"
+        },
+        "sheetLastSyncedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Data/hora ISO da última sincronização entre SISCOM e Google Sheets"
+        },
+        "sheetLastSyncedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Nome de exibição de quem executou a última sincronização"
         },
         "updatedByUid": {
           "type": "string",

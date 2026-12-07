@@ -80,6 +80,17 @@ export function subscribeEfetivoConfig(
         id: 'settings',
         sectionScope: 'siscom',
         editorUids,
+        sheetSpreadsheetId:
+          typeof raw.sheetSpreadsheetId === 'string' ? raw.sheetSpreadsheetId : '',
+        sheetSpreadsheetTitle:
+          typeof raw.sheetSpreadsheetTitle === 'string' ? raw.sheetSpreadsheetTitle : '',
+        sheetTabName: typeof raw.sheetTabName === 'string' ? raw.sheetTabName : '',
+        sheetYear: typeof raw.sheetYear === 'number' ? raw.sheetYear : undefined,
+        sheetMonth: typeof raw.sheetMonth === 'number' ? raw.sheetMonth : undefined,
+        sheetLastSyncedAt:
+          typeof raw.sheetLastSyncedAt === 'string' ? raw.sheetLastSyncedAt : '',
+        sheetLastSyncedBy:
+          typeof raw.sheetLastSyncedBy === 'string' ? raw.sheetLastSyncedBy : '',
         updatedByUid: raw.updatedByUid,
         updatedByName: raw.updatedByName,
         updatedAt: raw.updatedAt,
@@ -147,6 +158,59 @@ export async function saveEfetivoEditorUids(params: {
   }
 }
 
+export async function saveEfetivoSheetsConfig(params: {
+  sheetSpreadsheetId: string;
+  sheetSpreadsheetTitle: string;
+  sheetTabName: string;
+  sheetYear: number;
+  sheetMonth: number;
+  sheetLastSyncedAt?: string;
+  sheetLastSyncedBy?: string;
+  actorUid: string;
+  actorName: string;
+  auditSummary?: string;
+}): Promise<void> {
+  const path = `${CONFIG_COLLECTION}/${CONFIG_DOC_ID}`;
+  const ref = doc(db, CONFIG_COLLECTION, CONFIG_DOC_ID);
+  const cleanActorName = clampName(params.actorName, 'Gestor');
+  const payload = {
+    sheetSpreadsheetId: params.sheetSpreadsheetId.trim().slice(0, 160),
+    sheetSpreadsheetTitle: params.sheetSpreadsheetTitle.trim().slice(0, 140),
+    sheetTabName: params.sheetTabName.trim().slice(0, 100),
+    sheetYear: Math.max(2020, Math.min(2100, Math.round(params.sheetYear))),
+    sheetMonth: Math.max(1, Math.min(12, Math.round(params.sheetMonth))),
+    sheetLastSyncedAt: (params.sheetLastSyncedAt ?? '').trim().slice(0, 40),
+    sheetLastSyncedBy: (params.sheetLastSyncedBy ?? '').trim().slice(0, 80),
+    updatedByUid: params.actorUid,
+    updatedByName: cleanActorName,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, payload);
+    } else {
+      await setDoc(ref, {
+        id: CONFIG_DOC_ID,
+        sectionScope: 'siscom',
+        editorUids: [],
+        ...payload,
+      });
+    }
+
+    if (params.auditSummary) {
+      void logActivity({
+        module: 'efetivo',
+        action: 'sheets_sync',
+        summary: params.auditSummary,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
 function buildDefaultMembersMap(): Map<EfetivoMemberId, EfetivoMember> {
   const map = new Map<EfetivoMemberId, EfetivoMember>();
   for (const item of buildDefaultMembersList()) {
@@ -189,6 +253,12 @@ export function subscribeEfetivoMembers(
           notifyDaily0630:
             typeof raw.notifyDaily0630 === 'boolean' ? raw.notifyDaily0630 : true,
           canSelfEdit: typeof raw.canSelfEdit === 'boolean' ? raw.canSelfEdit : true,
+          folgaOffset:
+            typeof raw.folgaOffset === 'number' && Number.isFinite(raw.folgaOffset)
+              ? Math.max(0, Math.min(365, Math.floor(raw.folgaOffset)))
+              : base?.folgaOffset ?? 0,
+          folgaOffsetDate:
+            typeof raw.folgaOffsetDate === 'string' ? raw.folgaOffsetDate : base?.folgaOffsetDate || '',
           linkedUid: typeof raw.linkedUid === 'string' ? raw.linkedUid : '',
           linkedUsername: typeof raw.linkedUsername === 'string' ? raw.linkedUsername : '',
           linkedDisplayName:
@@ -426,6 +496,8 @@ export async function upsertEfetivoMemberDetails(params: {
   active?: boolean;
   notifyDaily0630?: boolean;
   canSelfEdit?: boolean;
+  folgaOffset?: number;
+  folgaOffsetDate?: string;
   linkedUid: string;
   linkedUsername: string;
   linkedDisplayName: string;
@@ -450,6 +522,15 @@ export async function upsertEfetivoMemberDetails(params: {
   const nextActive = params.active !== false;
   const nextNotify = params.notifyDaily0630 !== false;
   const nextSelfEdit = params.canSelfEdit !== false;
+  const hasFolgaOffset = typeof params.folgaOffset === 'number' && Number.isFinite(params.folgaOffset);
+  const cleanFolgaOffset = hasFolgaOffset
+    ? Math.max(0, Math.min(365, Math.floor(params.folgaOffset!)))
+    : undefined;
+  const cleanFolgaOffsetDate =
+    typeof params.folgaOffsetDate === 'string' &&
+    (params.folgaOffsetDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(params.folgaOffsetDate))
+      ? params.folgaOffsetDate
+      : undefined;
 
   try {
     const existingSnap = await getDoc(ref);
@@ -461,6 +542,8 @@ export async function upsertEfetivoMemberDetails(params: {
         active: nextActive,
         notifyDaily0630: nextNotify,
         canSelfEdit: nextSelfEdit,
+        ...(cleanFolgaOffset !== undefined ? { folgaOffset: cleanFolgaOffset } : {}),
+        ...(cleanFolgaOffsetDate !== undefined ? { folgaOffsetDate: cleanFolgaOffsetDate } : {}),
         linkedUid: params.linkedUid.trim(),
         linkedUsername: params.linkedUsername.trim().slice(0, 60),
         linkedDisplayName: params.linkedDisplayName.trim().slice(0, 80),
@@ -477,6 +560,8 @@ export async function upsertEfetivoMemberDetails(params: {
         active: nextActive,
         notifyDaily0630: nextNotify,
         canSelfEdit: nextSelfEdit,
+        ...(cleanFolgaOffset !== undefined ? { folgaOffset: cleanFolgaOffset } : {}),
+        ...(cleanFolgaOffsetDate !== undefined ? { folgaOffsetDate: cleanFolgaOffsetDate } : {}),
         linkedUid: params.linkedUid.trim(),
         linkedUsername: params.linkedUsername.trim().slice(0, 60),
         linkedDisplayName: params.linkedDisplayName.trim().slice(0, 80),

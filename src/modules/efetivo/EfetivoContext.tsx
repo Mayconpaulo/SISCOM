@@ -21,22 +21,26 @@ import {
   removeEfetivoMemberFromTable,
   restoreEfetivoMemberToTable,
   saveEfetivoEditorUids,
+  saveEfetivoSheetsConfig,
   saveEfetivoStatusRecord,
   subscribeEfetivoConfig,
   subscribeEfetivoMembers,
   subscribeEfetivoRecords,
   upsertEfetivoMemberDetails,
 } from './efetivoService';
+import type { EscalaSyncPlan } from './efetivoSheetsService';
 import {
   EFETIVO_DAILY_NOTIFY_HOUR,
   EFETIVO_DAILY_NOTIFY_MINUTE,
   EFETIVO_POPUP_CUTOFF_HOUR,
   EfetivoConfig,
+  EfetivoFolgaDayCell,
   EfetivoMember,
   EfetivoMemberId,
   EfetivoRecord,
   EfetivoStatus,
   collectCoveredDatesForMember,
+  computeMemberFolgaMap,
   doesAccountMatchMember,
   formatEfetivoMemberLabel,
   formatLocalDateKey,
@@ -68,6 +72,7 @@ export interface EfetivoContextValue {
   myMemberExplicitlyLinked: boolean;
   myTodayRecord: EfetivoRecord | null;
   todayStatusByMember: Record<EfetivoMemberId, EfetivoRecord | null>;
+  todayFolgaByMember: Record<EfetivoMemberId, EfetivoFolgaDayCell>;
   prontoTodayCount: number;
   informedTodayCount: number;
   popoverOpen: boolean;
@@ -78,7 +83,12 @@ export interface EfetivoContextValue {
   setTableModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   tableManagePanelOpen: boolean;
   setTableManagePanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  tableSheetsPanelOpen: boolean;
+  setTableSheetsPanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
   openTableManager: () => void;
+  openTableSheetsSync: () => void;
+  hasPendingSheetSync: boolean;
+  clearPendingSheetSync: () => void;
   notificationPermission: BrowserNotificationPermission;
   efetivoPushStatus: BackgroundPushStatus;
   enableDailyNotification: () => Promise<BrowserNotificationPermission>;
@@ -110,6 +120,8 @@ export interface EfetivoContextValue {
     order?: number;
     notifyDaily0630?: boolean;
     canSelfEdit?: boolean;
+    folgaOffset?: number;
+    folgaOffsetDate?: string;
     linkedUid: string;
     linkedUsername: string;
     linkedDisplayName: string;
@@ -122,6 +134,21 @@ export interface EfetivoContextValue {
     targetLabel: string,
     allow: boolean
   ) => Promise<void>;
+  saveSheetsConfig: (params: {
+    sheetSpreadsheetId: string;
+    sheetSpreadsheetTitle: string;
+    sheetTabName: string;
+    sheetYear: number;
+    sheetMonth: number;
+    sheetLastSyncedAt?: string;
+    sheetLastSyncedBy?: string;
+    auditSummary?: string;
+  }) => Promise<void>;
+  applySheetPullToSiscom: (plan: EscalaSyncPlan) => Promise<{
+    addedMembers: number;
+    updatedRecords: number;
+    updatedOffsets: number;
+  }>;
 }
 
 const DEFAULT_MEMBERS: EfetivoMember[] = buildDefaultMembersList();
@@ -158,6 +185,8 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [checkinModalOpen, setCheckinModalOpen] = useState(false);
   const [tableModalOpen, setTableModalOpen] = useState(false);
   const [tableManagePanelOpen, setTableManagePanelOpen] = useState(false);
+  const [tableSheetsPanelOpen, setTableSheetsPanelOpen] = useState(false);
+  const [hasPendingSheetSync, setHasPendingSheetSync] = useState(false);
 
   const [notificationPermission, setNotificationPermission] =
     useState<BrowserNotificationPermission>(() => getBrowserNotificationPermission());
@@ -283,8 +312,20 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const openTableManager = useCallback(() => {
     setPopoverOpen(false);
+    setTableSheetsPanelOpen(false);
     setTableManagePanelOpen(true);
     setTableModalOpen(true);
+  }, []);
+
+  const openTableSheetsSync = useCallback(() => {
+    setPopoverOpen(false);
+    setTableManagePanelOpen(false);
+    setTableSheetsPanelOpen(true);
+    setTableModalOpen(true);
+  }, []);
+
+  const clearPendingSheetSync = useCallback(() => {
+    setHasPendingSheetSync(false);
   }, []);
 
   // Enrich active/removed members with rank parsed from linked/matched SISCOM accounts
@@ -462,6 +503,19 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const map: Record<EfetivoMemberId, EfetivoRecord | null> = {};
     for (const m of members) {
       map[m.id] = resolveMemberRecordForDate(m.id, todayKey, records);
+    }
+    return map;
+  }, [members, records, todayKey]);
+
+  const todayFolgaByMember = useMemo(() => {
+    const map: Record<EfetivoMemberId, EfetivoFolgaDayCell> = {};
+    for (const m of members) {
+      const computed = computeMemberFolgaMap(m, [todayKey], records);
+      map[m.id] = computed[todayKey] || {
+        folgaCount: 0,
+        isOffDayX: false,
+        sheetCode: '',
+      };
     }
     return map;
   }, [members, records, todayKey]);
@@ -721,6 +775,10 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         existingRecordId: params.existingRecordId,
       });
 
+      if (efetivoConfig.sheetSpreadsheetId) {
+        setHasPendingSheetSync(true);
+      }
+
       if (
         params.memberId === myMemberId &&
         params.startDate <= todayKey &&
@@ -729,7 +787,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         markPopupDismissedStorage(account.uid, todayKey);
       }
     },
-    [account, members, isOwnerEditor, myMemberId, todayKey]
+    [account, members, isOwnerEditor, myMemberId, todayKey, efetivoConfig.sheetSpreadsheetId]
   );
 
   const removeMemberRecord = useCallback(
@@ -742,8 +800,11 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         removedMembers.find((m) => m.id === record.memberId);
       const label = target ? formatEfetivoMemberLabel(target) : record.memberId;
       await deleteEfetivoRecord(record, label);
+      if (efetivoConfig.sheetSpreadsheetId) {
+        setHasPendingSheetSync(true);
+      }
     },
-    [canEditMember, members, removedMembers]
+    [canEditMember, members, removedMembers, efetivoConfig.sheetSpreadsheetId]
   );
 
   const addMemberToRoster = useCallback(
@@ -785,6 +846,8 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       order?: number;
       notifyDaily0630?: boolean;
       canSelfEdit?: boolean;
+      folgaOffset?: number;
+      folgaOffsetDate?: string;
       linkedUid: string;
       linkedUsername: string;
       linkedDisplayName: string;
@@ -801,6 +864,8 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         active: existing?.active !== false,
         notifyDaily0630: params.notifyDaily0630 ?? existing?.notifyDaily0630 ?? true,
         canSelfEdit: params.canSelfEdit ?? existing?.canSelfEdit ?? true,
+        folgaOffset: params.folgaOffset ?? existing?.folgaOffset,
+        folgaOffsetDate: params.folgaOffsetDate ?? existing?.folgaOffsetDate,
         linkedUid: params.linkedUid,
         linkedUsername: params.linkedUsername,
         linkedDisplayName: params.linkedDisplayName,
@@ -912,6 +977,147 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [account, isEfetivoAdmin, efetivoConfig.editorUids]
   );
 
+  const saveSheetsConfig = useCallback(
+    async (params: {
+      sheetSpreadsheetId: string;
+      sheetSpreadsheetTitle: string;
+      sheetTabName: string;
+      sheetYear: number;
+      sheetMonth: number;
+      sheetLastSyncedAt?: string;
+      sheetLastSyncedBy?: string;
+      auditSummary?: string;
+    }) => {
+      if (!account?.uid || !isOwnerEditor) {
+        throw new Error('Somente gestores autorizados podem configurar a sincronização com o Google Sheets.');
+      }
+      await saveEfetivoSheetsConfig({
+        ...params,
+        actorUid: account.uid,
+        actorName: account.displayName || account.username,
+      });
+    },
+    [account, isOwnerEditor]
+  );
+
+  const applySheetPullToSiscom = useCallback(
+    async (plan: EscalaSyncPlan) => {
+      if (!account?.uid || !isOwnerEditor) {
+        throw new Error('Somente gestores autorizados podem importar alterações da planilha para o SISCOM.');
+      }
+      const actorName = account.displayName || account.username;
+      let addedMembers = 0;
+      let updatedRecords = 0;
+      let updatedOffsets = 0;
+
+      // 1. Add military names present in the spreadsheet but missing from SISCOM
+      const existingIds = rawAllMembers.map((m) => m.id);
+      let nextOrder = rawAllMembers.reduce((max, m) => Math.max(max, m.order || 0), 0) + 1;
+
+      for (const item of plan.newMembersForSiscom) {
+        const newId = await addEfetivoMember({
+          rank: '',
+          name: item.cleanName,
+          notifyDaily0630: true,
+          canSelfEdit: true,
+          order: nextOrder++,
+          existingIds,
+          actorUid: account.uid,
+          actorName,
+        });
+        existingIds.push(newId);
+        addedMembers++;
+
+        if (
+          typeof item.row.inferredFolgaOffset === 'number' &&
+          item.row.inferredFolgaOffsetDate
+        ) {
+          await upsertEfetivoMemberDetails({
+            memberId: newId,
+            rank: '',
+            name: item.cleanName,
+            order: nextOrder - 1,
+            active: true,
+            notifyDaily0630: true,
+            canSelfEdit: true,
+            folgaOffset: item.row.inferredFolgaOffset,
+            folgaOffsetDate: item.row.inferredFolgaOffsetDate,
+            linkedUid: '',
+            linkedUsername: '',
+            linkedDisplayName: '',
+            actorUid: account.uid,
+            actorName,
+            silentAudit: true,
+          });
+          updatedOffsets++;
+        }
+
+        for (const [dk, status] of Object.entries(item.row.statusesByDate)) {
+          await saveEfetivoStatusRecord({
+            memberId: newId,
+            memberLabel: item.cleanName,
+            status,
+            detail:
+              status === 'servico'
+                ? 'Serviço (Planilha)'
+                : status === 'missao'
+                ? 'Missão (Planilha)'
+                : '',
+            startDate: dk,
+            endDate: dk,
+            actorUid: account.uid,
+            actorName,
+          });
+          updatedRecords++;
+        }
+      }
+
+      // 2. Update folga offsets inferred from the spreadsheet for existing members
+      for (const off of plan.folgaOffsetsToPull) {
+        const member = rawAllMembers.find((m) => m.id === off.memberId);
+        if (!member) continue;
+        await upsertEfetivoMemberDetails({
+          memberId: member.id,
+          rank: member.rank,
+          name: member.name,
+          order: member.order,
+          active: member.active !== false,
+          notifyDaily0630: member.notifyDaily0630 !== false,
+          canSelfEdit: member.canSelfEdit !== false,
+          folgaOffset: off.folgaOffset,
+          folgaOffsetDate: off.folgaOffsetDate,
+          linkedUid: member.linkedUid || '',
+          linkedUsername: member.linkedUsername || '',
+          linkedDisplayName: member.linkedDisplayName || '',
+          actorUid: account.uid,
+          actorName,
+          silentAudit: true,
+        });
+        updatedOffsets++;
+      }
+
+      // 3. Upsert pulled statuses (EXPD., ADM, BAIXADO, FÉRIAS, SV, etc.) into SISCOM
+      for (const rec of plan.recordsToPullToSiscom) {
+        const member = members.find((m) => m.id === rec.memberId);
+        const label = member ? formatEfetivoMemberLabel(member) : rec.memberName;
+        await saveEfetivoStatusRecord({
+          memberId: rec.memberId,
+          memberLabel: label,
+          status: rec.status,
+          detail: rec.detail,
+          startDate: rec.dateKey,
+          endDate: rec.dateKey,
+          actorUid: account.uid,
+          actorName,
+        });
+        updatedRecords++;
+      }
+
+      return { addedMembers, updatedRecords, updatedOffsets };
+    },
+    [account, isOwnerEditor, rawAllMembers, members]
+  );
+
   const value: EfetivoContextValue = useMemo(
     () => ({
       members,
@@ -928,6 +1134,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       myMemberExplicitlyLinked,
       myTodayRecord,
       todayStatusByMember,
+      todayFolgaByMember,
       prontoTodayCount,
       informedTodayCount,
       popoverOpen,
@@ -938,7 +1145,12 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setTableModalOpen,
       tableManagePanelOpen,
       setTableManagePanelOpen,
+      tableSheetsPanelOpen,
+      setTableSheetsPanelOpen,
       openTableManager,
+      openTableSheetsSync,
+      hasPendingSheetSync,
+      clearPendingSheetSync,
       notificationPermission,
       efetivoPushStatus,
       enableDailyNotification,
@@ -953,6 +1165,8 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       removeMemberFromRoster,
       restoreMemberToRoster,
       toggleGlobalEditorPermission,
+      saveSheetsConfig,
+      applySheetPullToSiscom,
     }),
     [
       members,
@@ -969,13 +1183,18 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       myMemberExplicitlyLinked,
       myTodayRecord,
       todayStatusByMember,
+      todayFolgaByMember,
       prontoTodayCount,
       informedTodayCount,
       popoverOpen,
       checkinModalOpen,
       tableModalOpen,
       tableManagePanelOpen,
+      tableSheetsPanelOpen,
       openTableManager,
+      openTableSheetsSync,
+      hasPendingSheetSync,
+      clearPendingSheetSync,
       notificationPermission,
       efetivoPushStatus,
       enableDailyNotification,
@@ -990,6 +1209,8 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       removeMemberFromRoster,
       restoreMemberToRoster,
       toggleGlobalEditorPermission,
+      saveSheetsConfig,
+      applySheetPullToSiscom,
     ]
   );
 

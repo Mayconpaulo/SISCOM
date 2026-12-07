@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Edit3,
+  FileSpreadsheet,
   Maximize2,
   UserCog,
   Users,
@@ -21,10 +22,12 @@ import { useEfetivo } from './EfetivoContext';
 import { EfetivoStatusForm } from './EfetivoStatusForm';
 import {
   EFETIVO_STATUS_META,
+  EfetivoFolgaDayCell,
   EfetivoMember,
   EfetivoMemberId,
   EfetivoRecord,
   addDaysToKey,
+  computeMemberFolgaMap,
   formatEfetivoMemberLabel,
   formatFullPtBrDate,
   formatRecordPeriodLabel,
@@ -53,6 +56,8 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     setPopoverOpen,
     setTableModalOpen,
     openTableManager,
+    openTableSheetsSync,
+    hasPendingSheetSync,
     notificationPermission,
     enableDailyNotification,
     sendTestDailyNotification,
@@ -105,6 +110,19 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     const map: Record<EfetivoMemberId, EfetivoRecord | null> = {};
     for (const m of members) {
       map[m.id] = resolveMemberRecordForDate(m.id, selectedDateKey, records);
+    }
+    return map;
+  }, [members, records, selectedDateKey]);
+
+  const selectedFolgaByMember = useMemo(() => {
+    const map: Record<EfetivoMemberId, EfetivoFolgaDayCell> = {};
+    for (const m of members) {
+      const computed = computeMemberFolgaMap(m, [selectedDateKey], records);
+      map[m.id] = computed[selectedDateKey] || {
+        folgaCount: 0,
+        isOffDayX: false,
+        sheetCode: '',
+      };
     }
     return map;
   }, [members, records, selectedDateKey]);
@@ -230,14 +248,27 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
 
               <div className="flex items-center gap-1 shrink-0">
                 {isOwnerEditor && (
-                  <button
-                    type="button"
-                    onClick={openTableManager}
-                    title="Gerenciar participantes e quem pode alterar"
-                    className="w-7 h-7 rounded-[8px] flex items-center justify-center text-[#E5C17B] bg-white/[0.05] hover:bg-[#C29B56]/22 border border-white/[0.1] hover:border-[#C29B56]/40 transition-colors cursor-pointer"
-                  >
-                    <UserCog className="w-3.5 h-3.5" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={openTableSheetsSync}
+                      title="Sincronizar com Google Sheets (Escala Meio Expediente)"
+                      className="relative w-7 h-7 rounded-[8px] flex items-center justify-center text-[#83B499] bg-white/[0.05] hover:bg-[#2D5A43]/30 border border-white/[0.1] hover:border-[#83B499]/45 transition-colors cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      {hasPendingSheetSync && (
+                        <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-300 border border-[#0B0E0D]" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openTableManager}
+                      title="Gerenciar participantes e quem pode alterar"
+                      className="w-7 h-7 rounded-[8px] flex items-center justify-center text-[#E5C17B] bg-white/[0.05] hover:bg-[#C29B56]/22 border border-white/[0.1] hover:border-[#C29B56]/40 transition-colors cursor-pointer"
+                    >
+                      <UserCog className="w-3.5 h-3.5" />
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -390,6 +421,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                     {members.map((member) => {
                       const rec = selectedStatusByMember[member.id];
                       const meta = rec ? EFETIVO_STATUS_META[rec.status] : null;
+                      const folgaCell = selectedFolgaByMember[member.id];
                       const editable = canEditMember(member.id);
                       const isMe = member.id === myMemberId;
                       const isPeriod = Boolean(rec && rec.startDate !== rec.endDate);
@@ -453,11 +485,29 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
+                              {folgaCell && (
+                                <span
+                                  title={
+                                    folgaCell.isOffDayX
+                                      ? 'Fim de semana / Feriado (X — não conta folga)'
+                                      : `${folgaCell.folgaCount} dia(s) de folga de serviço`
+                                  }
+                                  className={`inline-flex items-center px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-semibold tabular-nums ${
+                                    folgaCell.isOffDayX && !meta
+                                      ? 'border-white/[0.08] bg-white/[0.03] text-[#7D8F85]'
+                                      : folgaCell.folgaCount === 0
+                                      ? 'border-indigo-400/30 bg-indigo-500/15 text-indigo-200'
+                                      : 'border-[#D8B46E]/30 bg-[#C9A961]/12 text-[#F2DFB4]'
+                                  }`}
+                                >
+                                  {folgaCell.isOffDayX && !meta ? 'X' : `F:${folgaCell.folgaCount}`}
+                                </span>
+                              )}
                               {meta ? (
                                 <span
                                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${meta.badgeClass}`}
                                 >
-                                  <span>{meta.label}</span>
+                                  <span>{meta.shortLabel}</span>
                                   {rec?.isAutoDerived && (
                                     <span className="text-[9px] uppercase tracking-wide opacity-80">
                                       auto

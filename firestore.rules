@@ -1351,7 +1351,8 @@ service cloud.firestore {
         'perluci',
         'barros',
         'g_sousa',
-        'guimaraes'
+        'guimaraes',
+        'moreira'
       ];
     }
 
@@ -1396,6 +1397,13 @@ service cloud.firestore {
           'id',
           'sectionScope',
           'editorUids',
+          'sheetSpreadsheetId',
+          'sheetSpreadsheetTitle',
+          'sheetTabName',
+          'sheetYear',
+          'sheetMonth',
+          'sheetLastSyncedAt',
+          'sheetLastSyncedBy',
           'updatedByUid',
           'updatedByName',
           'updatedAt'
@@ -1412,6 +1420,13 @@ service cloud.firestore {
             && isValidId(data.editorUids[data.editorUids.size() - 1])
           )
         )
+        && (!('sheetSpreadsheetId' in data) || (data.sheetSpreadsheetId is string && data.sheetSpreadsheetId.size() <= 160))
+        && (!('sheetSpreadsheetTitle' in data) || (data.sheetSpreadsheetTitle is string && data.sheetSpreadsheetTitle.size() <= 140))
+        && (!('sheetTabName' in data) || (data.sheetTabName is string && data.sheetTabName.size() <= 100))
+        && (!('sheetYear' in data) || (data.sheetYear is int && data.sheetYear >= 2020 && data.sheetYear <= 2100))
+        && (!('sheetMonth' in data) || (data.sheetMonth is int && data.sheetMonth >= 1 && data.sheetMonth <= 12))
+        && (!('sheetLastSyncedAt' in data) || (data.sheetLastSyncedAt is string && data.sheetLastSyncedAt.size() <= 40))
+        && (!('sheetLastSyncedBy' in data) || (data.sheetLastSyncedBy is string && data.sheetLastSyncedBy.size() <= 80))
         && isValidId(data.updatedByUid)
         && data.updatedByName is string
         && data.updatedByName.size() >= 1
@@ -1440,6 +1455,8 @@ service cloud.firestore {
           'active',
           'notifyDaily0630',
           'canSelfEdit',
+          'folgaOffset',
+          'folgaOffsetDate',
           'linkedUid',
           'linkedUsername',
           'linkedDisplayName',
@@ -1460,6 +1477,17 @@ service cloud.firestore {
         && (!('active' in data) || data.active is bool)
         && (!('notifyDaily0630' in data) || data.notifyDaily0630 is bool)
         && (!('canSelfEdit' in data) || data.canSelfEdit is bool)
+        && (!('folgaOffset' in data) || (data.folgaOffset is int && data.folgaOffset >= 0 && data.folgaOffset <= 365))
+        && (
+          !('folgaOffsetDate' in data)
+          || (
+            data.folgaOffsetDate is string
+            && (
+              data.folgaOffsetDate == ''
+              || (data.folgaOffsetDate.size() == 10 && data.folgaOffsetDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))
+            )
+          )
+        )
         && isValidOptionalId(data.linkedUid)
         && data.linkedUsername is string
         && data.linkedUsername.size() <= 60
@@ -1507,7 +1535,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.id == recordId
         && isValidEfetivoMemberId(data.memberId)
-        && data.status in ['pronto', 'servico', 'saindo_servico', 'dispensado', 'missao', 'baixado', 'ferias']
+        && data.status in ['pronto', 'expediente', 'adm', 'servico', 'saindo_servico', 'dispensado', 'missao', 'baixado', 'ferias']
         && data.detail is string
         && data.detail.size() <= 160
         && ((!(data.status in ['servico', 'missao'])) || data.detail.size() >= 1)
@@ -2086,19 +2114,46 @@ service cloud.firestore {
         && isValidEfetivoConfig(incoming(), configId)
         && incoming().updatedByUid == request.auth.uid
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
-        && configId == 'settings'
+      allow update: if configId == 'settings'
         && isValidEfetivoConfig(incoming(), configId)
         && incoming().id == existing().id
         && incoming().sectionScope == existing().sectionScope
         && incoming().updatedByUid == request.auth.uid
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'editorUids',
-          'updatedByUid',
-          'updatedByName',
-          'updatedAt'
-        ]);
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'editorUids',
+              'sheetSpreadsheetId',
+              'sheetSpreadsheetTitle',
+              'sheetTabName',
+              'sheetYear',
+              'sheetMonth',
+              'sheetLastSyncedAt',
+              'sheetLastSyncedBy',
+              'updatedByUid',
+              'updatedByName',
+              'updatedAt'
+            ])
+          )
+          || (
+            isEfetivoManager()
+            && incoming().editorUids == existing().editorUids
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'sheetSpreadsheetId',
+              'sheetSpreadsheetTitle',
+              'sheetTabName',
+              'sheetYear',
+              'sheetMonth',
+              'sheetLastSyncedAt',
+              'sheetLastSyncedBy',
+              'updatedByUid',
+              'updatedByName',
+              'updatedAt'
+            ])
+          )
+        );
       allow delete: if false;
     }
 
@@ -2137,6 +2192,8 @@ service cloud.firestore {
               'active',
               'notifyDaily0630',
               'canSelfEdit',
+              'folgaOffset',
+              'folgaOffsetDate',
               'linkedUid',
               'linkedUsername',
               'linkedDisplayName',

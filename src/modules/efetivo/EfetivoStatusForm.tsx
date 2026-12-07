@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Briefcase,
+  Building2,
   CalendarDays,
   CalendarRange,
   Check,
   CheckCircle2,
+  ClipboardCheck,
   Compass,
   HeartPulse,
   Info,
@@ -46,6 +48,8 @@ interface EfetivoStatusFormProps {
 
 const STATUS_ICONS: Record<EfetivoStatus, React.ReactNode> = {
   pronto: <CheckCircle2 className="w-4 h-4 shrink-0" />,
+  expediente: <ClipboardCheck className="w-4 h-4 shrink-0" />,
+  adm: <Building2 className="w-4 h-4 shrink-0" />,
   servico: <Shield className="w-4 h-4 shrink-0" />,
   saindo_servico: <LogOut className="w-4 h-4 shrink-0" />,
   dispensado: <Briefcase className="w-4 h-4 shrink-0" />,
@@ -278,6 +282,16 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
           );
         })}
       </div>
+
+      {/* Folga reset hint for EXPD. and ADM */}
+      {(status === 'expediente' || status === 'adm') && (
+        <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/12 px-3 py-2 flex items-start gap-2 text-[11px] text-indigo-100 leading-snug">
+          <Info className="w-3.5 h-3.5 text-indigo-300 shrink-0 mt-0.5" />
+          <span>
+            Marcar <strong>{meta.shortLabel}</strong> zera a contagem de folga neste dia — o próximo dia útil reinicia automaticamente em <strong>1</strong> (igual à planilha de escala).
+          </span>
+        </div>
+      )}
 
       {/* Text input for Serviço / Missão */}
       {meta.needsDetail && (

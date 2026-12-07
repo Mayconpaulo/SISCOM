@@ -76,13 +76,14 @@ const GOOGLE_CALENDAR_OAUTH_CONFIG = resolveGoogleCalendarOAuthConfig();
 
 const CALENDAR_APP_NAME = 'siscom-google-calendar';
 
-// Strict least-privilege scopes: Calendar + Contacts autocomplete + Drive app-created attachments (ZERO Gmail)
+// Strict least-privilege scopes: Calendar + Contacts autocomplete + Drive app-created files + Google Sheets sync (ZERO Gmail)
 export const GOOGLE_WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
   'https://www.googleapis.com/auth/contacts.readonly',
   'https://www.googleapis.com/auth/contacts.other.readonly',
   'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/spreadsheets',
 ] as const;
 
 const CALENDAR_API_BASE = 'https://www.googleapis.com/calendar/v3';
@@ -245,6 +246,13 @@ function requireAccessToken(): string {
     );
   }
   return cachedAccessToken;
+}
+
+export async function googleWorkspaceApiFetch<T>(
+  fullUrl: string,
+  options: RequestInit = {}
+): Promise<T> {
+  return googleApiFetch<T>(fullUrl, options);
 }
 
 async function googleApiFetch<T>(

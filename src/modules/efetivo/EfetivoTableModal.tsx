@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Edit3,
+  FileSpreadsheet,
   Lock,
   Plus,
   RotateCcw,
@@ -22,16 +23,19 @@ import {
 import { useAuth } from '../../core/auth/AuthContext';
 import { SiscomModal, SiscomSpinner } from '../../shared/ui';
 import { useEfetivo } from './EfetivoContext';
+import { EfetivoSheetsSyncPanel } from './EfetivoSheetsSyncPanel';
 import { EfetivoStatusForm } from './EfetivoStatusForm';
 import {
   EFETIVO_RANK_SUGGESTIONS,
   EFETIVO_STATUS_META,
   EFETIVO_STATUS_ORDER,
+  EfetivoFolgaDayCell,
   EfetivoMember,
   EfetivoMemberId,
   EfetivoRecord,
   addDaysToKey,
   buildDateKeysRange,
+  computeMemberFolgaMap,
   formatEfetivoMemberLabel,
   formatFullPtBrDate,
   formatRecordPeriodLabel,
@@ -39,7 +43,9 @@ import {
   formatWeekdayShortPtBr,
   getMondayOfWeekKey,
   getMonthDateKeys,
+  isBrazilianHolidayDate,
   isWeekendDateKey,
+  parseDateKeyLocal,
   parseRankAndWarName,
   resolveMemberRecordForDate,
 } from './efetivoTypes';
@@ -57,6 +63,7 @@ interface MemberEditDraft {
   rank: string;
   name: string;
   linkedUid: string;
+  folgaOffset: string;
 }
 
 export const EfetivoTableModal: React.FC = () => {
@@ -70,10 +77,14 @@ export const EfetivoTableModal: React.FC = () => {
     isEfetivoAdmin,
     isOwnerEditor,
     myMemberId,
+    todayFolgaByMember,
     tableModalOpen,
     setTableModalOpen,
     tableManagePanelOpen,
     setTableManagePanelOpen,
+    tableSheetsPanelOpen,
+    setTableSheetsPanelOpen,
+    hasPendingSheetSync,
     canEditMember,
     saveMemberStatus,
     removeMemberRecord,
@@ -156,6 +167,23 @@ export const EfetivoTableModal: React.FC = () => {
       .sort((a, b) => a.startDate.localeCompare(b.startDate));
   }, [records, dateKeys, members]);
 
+  const folgaByMemberByDate = useMemo(() => {
+    const out: Record<EfetivoMemberId, Record<string, EfetivoFolgaDayCell>> = {};
+    for (const m of members) {
+      out[m.id] = computeMemberFolgaMap(m, dateKeys, records);
+    }
+    return out;
+  }, [members, dateKeys, records]);
+
+  const maxTodayFolga = useMemo(() => {
+    let max = 0;
+    for (const m of members) {
+      const c = todayFolgaByMember[m.id]?.folgaCount ?? 0;
+      if (c > max) max = c;
+    }
+    return max;
+  }, [members, todayFolgaByMember]);
+
   const activeUsersForLink = useMemo(() => {
     return managedUsers
       .filter((u) => u.active)
@@ -228,6 +256,7 @@ export const EfetivoTableModal: React.FC = () => {
         rank: m.rank || '',
         name: m.name,
         linkedUid: m.linkedUid || '',
+        folgaOffset: String(m.folgaOffset ?? 0),
       }
     );
   };
@@ -240,6 +269,7 @@ export const EfetivoTableModal: React.FC = () => {
           rank: m.rank || '',
           name: m.name,
           linkedUid: m.linkedUid || '',
+          folgaOffset: String(m.folgaOffset ?? 0),
         }),
         ...patch,
       },
@@ -264,6 +294,9 @@ export const EfetivoTableModal: React.FC = () => {
       finalRank = parseRankAndWarName(linkedUser.displayName).rank;
     }
 
+    const parsedFolgaOffset = Math.max(0, Math.min(365, parseInt(draft.folgaOffset, 10) || 0));
+    const offsetChanged = parsedFolgaOffset !== (m.folgaOffset ?? 0);
+
     setSavingMemberId(m.id);
     setManageError(null);
     setManageNotice(null);
@@ -275,6 +308,8 @@ export const EfetivoTableModal: React.FC = () => {
         order: m.order,
         notifyDaily0630: m.notifyDaily0630 !== false,
         canSelfEdit: m.canSelfEdit !== false,
+        folgaOffset: parsedFolgaOffset,
+        folgaOffsetDate: offsetChanged ? todayKey : m.folgaOffsetDate || '',
         linkedUid: linkedUser?.uid || '',
         linkedUsername: linkedUser?.username || '',
         linkedDisplayName: linkedUser?.displayName || '',
@@ -433,6 +468,7 @@ export const EfetivoTableModal: React.FC = () => {
       onClose={() => {
         setCellEditor(null);
         setTableManagePanelOpen(false);
+        setTableSheetsPanelOpen(false);
         setConfirmRemoveId(null);
         setTableModalOpen(false);
       }}
@@ -497,24 +533,84 @@ export const EfetivoTableModal: React.FC = () => {
             </span>
           </div>
 
-          {/* Manager Roster & Permissions Button */}
+          {/* Manager Actions: Google Sheets Sync + Roster & Permissions */}
           {isOwnerEditor && (
-            <button
-              type="button"
-              onClick={() => {
-                setManageError(null);
-                setManageNotice(null);
-                setTableManagePanelOpen((prev) => !prev);
-              }}
-              className={`siscom-btn !min-h-[34px] !px-3 text-xs ${
-                tableManagePanelOpen ? 'siscom-btn-primary' : 'siscom-btn-secondary'
-              }`}
-            >
-              <UserCog className="w-3.5 h-3.5" />
-              <span>Gerenciar efetivo</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setTableManagePanelOpen(false);
+                  setTableSheetsPanelOpen((prev) => !prev);
+                }}
+                className={`relative siscom-btn !min-h-[34px] !px-3 text-xs ${
+                  tableSheetsPanelOpen ? 'siscom-btn-primary' : 'siscom-btn-secondary'
+                }`}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#83B499]" />
+                <span>Google Sheets</span>
+                {hasPendingSheetSync && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-amber-300"
+                    title="Há alterações recentes prontas para sincronizar"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setManageError(null);
+                  setManageNotice(null);
+                  setTableSheetsPanelOpen(false);
+                  setTableManagePanelOpen((prev) => !prev);
+                }}
+                className={`siscom-btn !min-h-[34px] !px-3 text-xs ${
+                  tableManagePanelOpen ? 'siscom-btn-primary' : 'siscom-btn-secondary'
+                }`}
+              >
+                <UserCog className="w-3.5 h-3.5" />
+                <span>Gerenciar efetivo</span>
+              </button>
+            </div>
           )}
         </div>
+
+        {/* Pending Google Sheets Sync Banner */}
+        {isOwnerEditor &&
+          efetivoConfig.sheetSpreadsheetId &&
+          hasPendingSheetSync &&
+          !tableSheetsPanelOpen && (
+            <div className="rounded-xl border border-amber-400/40 bg-amber-500/12 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-amber-100">
+                <FileSpreadsheet className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>
+                  Há alterações recentes no SISCOM prontas para sincronizar com a planilha{' '}
+                  <strong>{efetivoConfig.sheetSpreadsheetTitle || 'Google Sheets'}</strong>.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setTableManagePanelOpen(false);
+                  setTableSheetsPanelOpen(true);
+                }}
+                className="siscom-btn siscom-btn-primary !min-h-[30px] !px-2.5 text-[11px]"
+              >
+                Revisar e sincronizar
+              </button>
+            </div>
+          )}
+
+        {/* Google Sheets Bidirectional Sync Panel */}
+        {isOwnerEditor && tableSheetsPanelOpen && (
+          <EfetivoSheetsSyncPanel
+            onClose={() => setTableSheetsPanelOpen(false)}
+            onJumpToDate={(dk) => {
+              setRangeMode('month');
+              setAnchorKey(dk);
+            }}
+          />
+        )}
 
         {/* Manager Drawer: Participating Roster + Permissions ("Quem pode mudar") */}
         {isOwnerEditor && tableManagePanelOpen && (
@@ -703,7 +799,8 @@ export const EfetivoTableModal: React.FC = () => {
                       const isDirty =
                         draft.rank.trim() !== (m.rank || '').trim() ||
                         draft.name.trim() !== m.name.trim() ||
-                        draft.linkedUid !== (m.linkedUid || '');
+                        draft.linkedUid !== (m.linkedUid || '') ||
+                        (parseInt(draft.folgaOffset, 10) || 0) !== (m.folgaOffset ?? 0);
                       const isBusy = savingMemberId === m.id;
                       const confirmingRemove = confirmRemoveId === m.id;
                       const notifyOn = m.notifyDaily0630 !== false;
@@ -785,7 +882,7 @@ export const EfetivoTableModal: React.FC = () => {
                               onChange={(e) => updateDraft(m, { rank: e.target.value })}
                               placeholder="Grad."
                               aria-label={`Graduação de ${m.name}`}
-                              className="col-span-4 siscom-input !min-h-[32px] !py-1 !px-2 text-xs"
+                              className="col-span-3 siscom-input !min-h-[32px] !py-1 !px-2 text-xs"
                             />
                             <input
                               type="text"
@@ -794,7 +891,18 @@ export const EfetivoTableModal: React.FC = () => {
                               onChange={(e) => updateDraft(m, { name: e.target.value })}
                               placeholder="Nome de guerra"
                               aria-label={`Nome de ${m.name}`}
-                              className="col-span-8 siscom-input !min-h-[32px] !py-1 !px-2 text-xs"
+                              className="col-span-6 siscom-input !min-h-[32px] !py-1 !px-2 text-xs"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              max={365}
+                              value={draft.folgaOffset}
+                              onChange={(e) => updateDraft(m, { folgaOffset: e.target.value })}
+                              placeholder="Folga"
+                              title="Folga base (dias acumulados antes da data de referência)"
+                              aria-label={`Folga base de ${m.name}`}
+                              className="col-span-3 siscom-input !min-h-[32px] !py-1 !px-2 text-xs font-mono text-center"
                             />
                           </div>
 
@@ -1092,30 +1200,40 @@ export const EfetivoTableModal: React.FC = () => {
           <table className="w-full border-collapse text-xs">
             <thead>
               <tr className="border-b border-white/[0.1] bg-white/[0.03]">
-                <th className="sticky left-0 z-10 bg-[#0E1712] px-3 py-2.5 text-left font-semibold text-[#F4E6C4] border-r border-white/[0.1] min-w-[170px]">
+                <th className="sticky left-0 z-20 bg-[#0E1712] px-3 py-2.5 text-left font-semibold text-[#F4E6C4] border-r border-white/[0.1] w-[170px] min-w-[170px] max-w-[170px]">
                   <span className="inline-flex items-center gap-1.5">
                     <Users className="w-3.5 h-3.5 text-[#DFBC75]" />
                     <span>Militar</span>
                   </span>
                 </th>
+                <th
+                  title="Dias de folga acumulados até hoje (zera em EXPD., ADM ou Serviço)"
+                  className="sticky left-[170px] z-20 bg-[#0E1712] px-2 py-2.5 text-center font-semibold text-[#DFBC75] border-r border-white/[0.12] w-[66px] min-w-[66px]"
+                >
+                  <div className="text-[10px] uppercase tracking-wider">Folga</div>
+                  <div className="text-[9px] font-normal text-[#8FA197]">hoje</div>
+                </th>
                 {dateKeys.map((dk) => {
                   const isToday = dk === todayKey;
                   const isWeekend = isWeekendDateKey(dk);
+                  const isHoliday = !isWeekend && isBrazilianHolidayDate(parseDateKeyLocal(dk));
                   return (
                     <th
                       key={dk}
+                      title={isHoliday ? 'Feriado nacional (X)' : undefined}
                       className={`px-2 py-2 text-center border-r border-white/[0.06] last:border-r-0 ${
                         rangeMode === 'month' ? 'min-w-[66px]' : 'min-w-[108px]'
                       } ${
                         isToday
                           ? 'bg-[#C9A961]/18 text-[#FFF3D1]'
-                          : isWeekend
+                          : isWeekend || isHoliday
                           ? 'bg-white/[0.02] text-[#7F9187]'
                           : 'text-[#BAC8C0]'
                       }`}
                     >
                       <div className="text-[10px] uppercase tracking-wider opacity-80">
                         {formatWeekdayShortPtBr(dk)}
+                        {isHoliday ? ' · Fer.' : ''}
                       </div>
                       <div className="font-mono text-[11px] font-semibold tabular-nums">
                         {formatShortPtBrDate(dk)}
@@ -1129,7 +1247,7 @@ export const EfetivoTableModal: React.FC = () => {
               {members.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={dateKeys.length + 1}
+                    colSpan={dateKeys.length + 2}
                     className="px-4 py-8 text-center text-xs text-[#8FA197]"
                   >
                     Nenhum militar na tabela de efetivo.
@@ -1140,37 +1258,78 @@ export const EfetivoTableModal: React.FC = () => {
                   const editable = canEditMember(member.id);
                   const isMe = member.id === myMemberId;
                   const fullLabel = formatEfetivoMemberLabel(member);
+                  const todayFolga = todayFolgaByMember[member.id]?.folgaCount ?? 0;
+                  const isHighestFolga = maxTodayFolga > 0 && todayFolga === maxTodayFolga;
 
                   return (
                     <tr
                       key={member.id}
-                      className={isMe ? 'bg-[#2D5A43]/[0.07] hover:bg-[#2D5A43]/[0.11]' : 'hover:bg-white/[0.02]'}
+                      className={
+                        isMe
+                          ? 'bg-[#2D5A43]/[0.07] hover:bg-[#2D5A43]/[0.11]'
+                          : 'hover:bg-white/[0.02]'
+                      }
                     >
                       <td
-                        className={`sticky left-0 z-10 px-3 py-2.5 border-r border-white/[0.1] whitespace-nowrap ${
+                        className={`sticky left-0 z-10 px-3 py-2.5 border-r border-white/[0.1] w-[170px] min-w-[170px] max-w-[170px] ${
                           isMe ? 'bg-[#102018]' : 'bg-[#0D1511]'
                         }`}
                       >
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           {member.rank && (
-                            <span className="text-[11px] font-semibold text-[#DFBC75]">
+                            <span className="text-[11px] font-semibold text-[#DFBC75] shrink-0">
                               {member.rank}
                             </span>
                           )}
-                          <span className="font-semibold text-[#EDF3EF]">{member.name}</span>
+                          <span className="font-semibold text-[#EDF3EF] truncate">
+                            {member.name}
+                          </span>
                           {isMe && (
-                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#2D5A43]/40 text-[#9AD0B3] border border-[#83B499]/30">
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#2D5A43]/40 text-[#9AD0B3] border border-[#83B499]/30 shrink-0">
                               Você
                             </span>
                           )}
                         </div>
                       </td>
 
+                      {/* Sticky Folga Counter Column */}
+                      <td
+                        title={
+                          isHighestFolga
+                            ? `${fullLabel}: maior folga atual (${todayFolga} dias)`
+                            : `${fullLabel}: ${todayFolga} dia(s) de folga acumulados`
+                        }
+                        className={`sticky left-[170px] z-10 px-2 py-2.5 text-center border-r border-white/[0.12] w-[66px] min-w-[66px] ${
+                          isMe ? 'bg-[#102018]' : 'bg-[#0D1511]'
+                        }`}
+                      >
+                        <span
+                          className={`inline-flex items-center justify-center min-w-[36px] px-1.5 py-0.5 rounded-md border font-mono text-[11px] font-bold tabular-nums ${
+                            isHighestFolga
+                              ? 'bg-[#C9A961]/26 border-[#E5C17B]/65 text-[#FFF2CE]'
+                              : todayFolga === 0
+                              ? 'bg-indigo-500/18 border-indigo-400/35 text-indigo-200'
+                              : 'bg-white/[0.05] border-white/[0.12] text-[#D7E3DC]'
+                          }`}
+                        >
+                          {todayFolga}d
+                        </span>
+                      </td>
+
                       {dateKeys.map((dk) => {
                         const rec = resolveMemberRecordForDate(member.id, dk, records);
                         const meta = rec ? EFETIVO_STATUS_META[rec.status] : null;
+                        const folgaCell = folgaByMemberByDate[member.id]?.[dk];
                         const isToday = dk === todayKey;
                         const isWeekend = isWeekendDateKey(dk);
+                        const isOffDay = Boolean(folgaCell?.isOffDayX);
+
+                        const folgaSummary = folgaCell
+                          ? folgaCell.isOffDayX
+                            ? 'Fim de semana / Feriado (X)'
+                            : `Folga: ${folgaCell.folgaCount} dia(s)`
+                          : '';
+
                         const tooltip = rec
                           ? `${fullLabel} (${formatFullPtBrDate(dk)}): ${meta?.label}${
                               rec.isAutoDerived && rec.autoSourceDate
@@ -1180,8 +1339,10 @@ export const EfetivoTableModal: React.FC = () => {
                               rec.startDate !== rec.endDate
                                 ? ` (${formatRecordPeriodLabel(rec)})`
                                 : ''
-                            }`
-                          : `${fullLabel} (${formatFullPtBrDate(dk)}): Não informado`;
+                            }${folgaSummary ? ` · ${folgaSummary}` : ''}`
+                          : `${fullLabel} (${formatFullPtBrDate(dk)}): ${
+                              folgaSummary || 'Não informado'
+                            }`;
 
                         return (
                           <td
@@ -1190,8 +1351,8 @@ export const EfetivoTableModal: React.FC = () => {
                             className={`p-1.5 border-r border-white/[0.06] last:border-r-0 align-top ${
                               isToday
                                 ? 'bg-[#C9A961]/[0.07]'
-                                : isWeekend
-                                ? 'bg-black/20'
+                                : isWeekend || isOffDay
+                                ? 'bg-black/25'
                                 : ''
                             }`}
                           >
@@ -1209,7 +1370,9 @@ export const EfetivoTableModal: React.FC = () => {
                               className={`w-full min-h-[42px] rounded-lg border px-1.5 py-1 text-left transition-all flex flex-col justify-center ${
                                 meta
                                   ? `${meta.cellClass}`
-                                  : 'border-dashed border-white/[0.08] text-[#6D7F75]'
+                                  : isOffDay
+                                  ? 'border-white/[0.06] bg-white/[0.025] text-[#6F8077]'
+                                  : 'border-white/[0.08] bg-white/[0.015] text-[#BFD0C6]'
                               } ${
                                 editable
                                   ? 'hover:border-[#E5C17B]/70 hover:brightness-110 cursor-pointer'
@@ -1227,6 +1390,13 @@ export const EfetivoTableModal: React.FC = () => {
                                         ? meta.shortLabel.slice(0, 6)
                                         : meta.shortLabel}
                                     </span>
+                                    {rec?.status === 'pronto' &&
+                                      folgaCell &&
+                                      !folgaCell.isOffDayX && (
+                                        <span className="ml-auto font-mono text-[10px] font-bold text-[#F4E6C4]/90 tabular-nums shrink-0">
+                                          {folgaCell.folgaCount}
+                                        </span>
+                                      )}
                                     {rec?.isAutoDerived && rangeMode !== 'month' && (
                                       <span className="ml-auto text-[9px] uppercase tracking-wide opacity-75 shrink-0">
                                         auto
@@ -1239,6 +1409,14 @@ export const EfetivoTableModal: React.FC = () => {
                                     </span>
                                   )}
                                 </>
+                              ) : isOffDay ? (
+                                <span className="text-[11px] font-mono font-semibold text-center opacity-55">
+                                  X
+                                </span>
+                              ) : folgaCell ? (
+                                <span className="text-xs font-mono font-semibold text-center tabular-nums text-[#CFE0D6]">
+                                  {folgaCell.folgaCount}
+                                </span>
                               ) : (
                                 <span className="text-[10px] text-center opacity-50">—</span>
                               )}
