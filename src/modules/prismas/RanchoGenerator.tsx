@@ -13,7 +13,9 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import {
+  clampRanchoColsPerRow,
   clampRanchoFontPt,
+  clampRanchoPerPage,
   clampRanchoScalePct,
   computeRanchoFittedFontPt,
   DEFAULT_RANCHO_ITEMS,
@@ -47,9 +49,10 @@ import {
   TabletRibbonGroup,
   TabletRibbonIconButton,
   TabletRibbonRow,
+  TabletRibbonSegment,
 } from '../../shared/TabletRibbonPrimitives';
 import { fadeSlideVariants } from '../../shared/motion';
-import { SiscomAlert, SiscomSpinner } from '../../shared/ui';
+import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
 
 const STORAGE_KEY = 'siscom_rancho_state_v1';
@@ -63,6 +66,8 @@ interface StoredRanchoState {
   items: string[];
   scalePct: number;
   fontPt: number;
+  colsPerRow: 1 | 2;
+  perPage: number | null;
   uppercase: boolean;
 }
 
@@ -80,6 +85,8 @@ function loadInitialRanchoState(): StoredRanchoState {
     items: [...DEFAULT_RANCHO_ITEMS],
     scalePct: DEFAULT_RANCHO_SETTINGS.scalePct,
     fontPt: DEFAULT_RANCHO_SETTINGS.fontPt,
+    colsPerRow: DEFAULT_RANCHO_SETTINGS.colsPerRow,
+    perPage: DEFAULT_RANCHO_SETTINGS.perPage,
     uppercase: false,
   };
   try {
@@ -99,6 +106,11 @@ function loadInitialRanchoState(): StoredRanchoState {
         typeof parsed.fontPt === 'number'
           ? clampRanchoFontPt(parsed.fontPt)
           : fallback.fontPt,
+      colsPerRow: clampRanchoColsPerRow(parsed.colsPerRow),
+      perPage:
+        parsed.perPage == null
+          ? null
+          : clampRanchoPerPage(parsed.perPage, 200) ?? null,
       uppercase: typeof parsed.uppercase === 'boolean' ? parsed.uppercase : false,
     };
   } catch {
@@ -182,7 +194,7 @@ const RanchoSheetPreview: React.FC<RanchoSheetPreviewProps> = ({
               textAnchor="middle"
               dominantBaseline="central"
               fill="#000000"
-              fontWeight={600}
+              fontWeight={400}
               fontSize={fontMm}
               style={{ fontFamily: RANCHO_SERIF_FONT }}
               transform={`rotate(180 ${centerX} ${topFaceCenterY})`}
@@ -198,7 +210,7 @@ const RanchoSheetPreview: React.FC<RanchoSheetPreviewProps> = ({
               textAnchor="middle"
               dominantBaseline="central"
               fill="#000000"
-              fontWeight={600}
+              fontWeight={400}
               fontSize={fontMm}
               style={{ fontFamily: RANCHO_SERIF_FONT }}
             >
@@ -447,6 +459,8 @@ export const RanchoGenerator: React.FC = () => {
   const [settings, setSettings] = useState<RanchoSettings>({
     scalePct: initial.scalePct,
     fontPt: initial.fontPt,
+    colsPerRow: initial.colsPerRow,
+    perPage: initial.perPage,
   });
   const [uppercase, setUppercase] = useState(initial.uppercase);
   const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null);
@@ -467,9 +481,49 @@ export const RanchoGenerator: React.FC = () => {
     [nonEmptyTexts, settings]
   );
 
-  const isCustomSize =
+  const perPageControl = (
+    <div className="space-y-2">
+      <RanchoSliderControl
+        id="rancho-per-page"
+        label="Prismas por página"
+        sliderAriaLabel="Quantidade de prismas por página"
+        value={geometry.perPage}
+        min={1}
+        max={geometry.capacityPerPage}
+        step={1}
+        unit=""
+        onChange={(next) =>
+          setSettings((prev) => ({
+            ...prev,
+            perPage: clampRanchoPerPage(next, geometry.capacityPerPage),
+          }))
+        }
+      />
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] text-[#A2B1A8]">
+          {geometry.perPageAuto
+            ? `Automático: ${geometry.perPage} por folha`
+            : 'Quantidade definida por você'}
+        </span>
+        {!geometry.perPageAuto && (
+          <button
+            type="button"
+            onClick={() => setSettings((prev) => ({ ...prev, perPage: null }))}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-[#83B499] hover:text-[#F4E6C4] transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Automático</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const isCustomSettings =
     settings.scalePct !== DEFAULT_RANCHO_SETTINGS.scalePct ||
-    settings.fontPt !== DEFAULT_RANCHO_SETTINGS.fontPt;
+    settings.fontPt !== DEFAULT_RANCHO_SETTINGS.fontPt ||
+    settings.colsPerRow !== DEFAULT_RANCHO_SETTINGS.colsPerRow ||
+    settings.perPage !== DEFAULT_RANCHO_SETTINGS.perPage;
 
   useEffect(() => {
     try {
@@ -479,6 +533,8 @@ export const RanchoGenerator: React.FC = () => {
           items: items.map((item) => item.texto),
           scalePct: settings.scalePct,
           fontPt: settings.fontPt,
+          colsPerRow: settings.colsPerRow,
+          perPage: settings.perPage,
           uppercase,
         })
       );
@@ -502,6 +558,12 @@ export const RanchoGenerator: React.FC = () => {
   useEffect(() => {
     let active = true;
     if (typeof document !== 'undefined' && document.fonts) {
+      // Dispara o carregamento da CMU Serif (fonte local) para a prévia.
+      try {
+        void document.fonts.load(`400 40px ${RANCHO_SERIF_FONT}`);
+      } catch {
+        // Segue com a fonte de fallback se o carregamento falhar.
+      }
       document.fonts.ready.then(() => {
         if (active) setFontsTick((t) => t + 1);
       });
@@ -647,11 +709,19 @@ export const RanchoGenerator: React.FC = () => {
         title: `Cardápio (${items.length})`,
         anchor: 'bottom',
         onClose: () => setMenuDrawerOpen(false),
-        content: menuPanel,
+        content: (
+          <div className="space-y-5">
+            {menuPanel}
+            <div className="space-y-3 pt-4 border-t border-white/8">
+              <span className="siscom-field-label">Folha A4</span>
+              {perPageControl}
+            </div>
+          </div>
+        ),
       }
     : null;
 
-  const resetSizes = () => setSettings({ ...DEFAULT_RANCHO_SETTINGS });
+  const resetSettings = () => setSettings({ ...DEFAULT_RANCHO_SETTINGS });
 
   return (
     <WorkspaceSplitLayout
@@ -737,6 +807,25 @@ export const RanchoGenerator: React.FC = () => {
           <TabletRibbonDivider />
 
           <TabletRibbonGroup>
+            <TabletRibbonSegment
+              ariaLabel="Prismas por linha"
+              value={String(geometry.cols) as '1' | '2'}
+              onChange={(val) =>
+                setSettings((prev) => ({
+                  ...prev,
+                  colsPerRow: clampRanchoColsPerRow(Number(val)),
+                }))
+              }
+              options={[
+                { value: '1', label: '1/linha' },
+                { value: '2', label: '2/linha' },
+              ]}
+            />
+          </TabletRibbonGroup>
+
+          <TabletRibbonDivider />
+
+          <TabletRibbonGroup>
             <div className="inline-flex items-center gap-1 bg-black/35 border border-white/[0.11] rounded-xl px-2 py-1 shrink-0">
               <span className="text-[11px] font-medium text-[#A2B1A8] px-1">Prisma</span>
               <TabletRibbonIconButton
@@ -803,9 +892,9 @@ export const RanchoGenerator: React.FC = () => {
               </TabletRibbonIconButton>
             </div>
 
-            {isCustomSize && (
+            {isCustomSettings && (
               <TabletRibbonButton
-                onClick={resetSizes}
+                onClick={resetSettings}
                 icon={<RotateCcw className="w-3.5 h-3.5 text-[#83B499]" />}
               >
                 Padrão
@@ -888,10 +977,10 @@ export const RanchoGenerator: React.FC = () => {
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="siscom-field-label">Texto e Estilo</span>
-              {isCustomSize && (
+              {isCustomSettings && (
                 <button
                   type="button"
-                  onClick={resetSizes}
+                  onClick={resetSettings}
                   className="inline-flex items-center gap-1 text-[11px] font-mono text-[#83B499] hover:text-[#F4E6C4] transition-colors cursor-pointer"
                   title="Restaurar tamanho padrão"
                 >
@@ -943,14 +1032,37 @@ export const RanchoGenerator: React.FC = () => {
             />
           </div>
 
-          <div className="space-y-2 pt-4 border-t border-white/8">
+          <div className="space-y-3 pt-4 border-t border-white/8">
             <span className="siscom-field-label">Folha A4</span>
+            <div className="space-y-2">
+              <span className="siscom-field-label">Prismas por linha</span>
+              <SiscomSegmentedTabs
+                layoutId="rancho-cols-tabs"
+                ariaLabel="Prismas por linha"
+                value={String(geometry.cols) as '1' | '2'}
+                onChange={(val) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    colsPerRow: clampRanchoColsPerRow(Number(val)),
+                  }))
+                }
+                options={[
+                  { value: '1', label: '1 por linha' },
+                  { value: '2', label: '2 por linha' },
+                ]}
+              />
+              {geometry.maxCols === 1 && (
+                <p className="text-[11px] text-[#A2B1A8] leading-relaxed">
+                  No tamanho atual só cabe 1 prisma por linha.
+                </p>
+              )}
+            </div>
+            {perPageControl}
             <p className="text-xs text-[#A2B1A8] leading-relaxed">
               {geometry.cols === 2
                 ? '2 prismas por linha, dividindo a linha central de corte.'
                 : '1 prisma por linha, centralizado.'}{' '}
-              {geometry.perPage} {geometry.perPage === 1 ? 'prisma cabe' : 'prismas cabem'} por
-              folha · {pages.length} {pages.length === 1 ? 'folha' : 'folhas'} no total.
+              {pages.length} {pages.length === 1 ? 'folha' : 'folhas'} no total.
             </p>
             <p className="text-xs text-[#A2B1A8] leading-relaxed">
               Cada prisma tem a comida nas duas faces: a de cima sai invertida para ficar

@@ -4,16 +4,23 @@ import { A4_HEIGHT_MM, A4_WIDTH_MM } from './prismaPdf';
  * Motor dos prismas de Rancho (cardápio do refeitório).
  *
  * Geometria decidida pelo Maycon (2026-12-07), a partir do PDF "PRISMA RANCHO":
- * cada prisma são DOIS retângulos empilhados. O de baixo é exatamente o desenho do
- * PDF — tira larga, comida escrita uma vez, centralizada, fonte serifada grande,
- * enfeite floral verde nos cantos. O de cima é o mesmo retângulo duplicado e
- * invertido (girado 180°). A dobra é na linha horizontal entre os dois retângulos
- * e forma o triângulo/tenda com a comida legível dos dois lados.
+ * cada prisma são DOIS retângulos empilhados. Cada retângulo é UMA METADE da tira
+ * do PDF — ≈ 94 × 15,75 mm (medido no PDF) — com a comida escrita uma vez,
+ * serifada grande e enfeite floral verde nos cantos (superior esquerdo + inferior
+ * direito). O retângulo de baixo é como o Maycon escreve; o de cima é o mesmo
+ * retângulo duplicado e invertido (girado 180°). A dobra é na linha horizontal
+ * entre os dois retângulos e forma o triângulo/tenda com a comida legível dos dois
+ * lados. A plaquinha pronta (dobrada) tem 93,5 mm de largura — igual à do PDF.
+ *
+ * Padrão: 2 prismas por linha (2 × 94 = 188 mm = largura da tira do PDF),
+ * dividindo a linha central de corte (um corte só separa os dois). A quantidade
+ * de prismas por página é definida pelo Maycon (controle "Prismas por página";
+ * padrão = quantos cabem na folha no tamanho atual).
  *
  * Na folha A4 vão SOMENTE os prismas — nada de título, instruções ou rodapé.
  * Paginação: nunca encolher para caber tudo numa folha; o modelo é uma folha com
- * quantos prismas couberem naquele tamanho e os excedentes fluem para outras
- * folhas geradas sozinhas.
+ * quantos prismas couberem naquele tamanho (ou quantos o Maycon definir) e os
+ * excedentes fluem para outras folhas geradas sozinhas.
  */
 
 export interface RanchoSettings {
@@ -21,16 +28,27 @@ export interface RanchoSettings {
   scalePct: number;
   /** Tamanho alvo da fonte do texto, em pt. */
   fontPt: number;
+  /** Prismas por linha: 1 ou 2 (padrão 2). */
+  colsPerRow: 1 | 2;
+  /**
+   * Prismas por página definidos pelo Maycon; null = automático (quantos cabem
+   * na folha no tamanho atual).
+   */
+  perPage: number | null;
 }
 
-export const RANCHO_SERIF_FONT = '"Cormorant Garamond", Georgia, "Times New Roman", serif';
+/** Fonte dos prismas de Rancho: a mesma do PDF "PRISMA RANCHO" (CMUSerif-Roman). */
+export const RANCHO_SERIF_FONT = '"CMU Serif", Georgia, "Times New Roman", serif';
+export const RANCHO_SERIF_WEIGHT = '400';
 
-export const RANCHO_FACE_WIDTH_MM = 187;
-export const RANCHO_FACE_HEIGHT_MM = 17;
+/** Largura de um retângulo = metade da tira do PDF (188 / 2), medida no PDF. */
+export const RANCHO_FACE_WIDTH_MM = 94;
+/** Altura de um retângulo = altura da tira do PDF, medida no PDF (93 px a 150 DPI). */
+export const RANCHO_FACE_HEIGHT_MM = 15.75;
 export const RANCHO_PRISM_GAP_MM = 6;
 export const RANCHO_PAGE_MARGIN_MM = 8;
-/** Largura útil de uma linha de prismas na folha (margens laterais de 11,5 mm). */
-export const RANCHO_MAX_ROW_WIDTH_MM = 187;
+/** Largura útil de uma linha de prismas na folha (= largura da tira do PDF, 2 × 94). */
+export const RANCHO_MAX_ROW_WIDTH_MM = 188;
 export const RANCHO_BORDER_MM = 0.5;
 export const RANCHO_FOLD_LINE_MM = 0.35;
 
@@ -41,7 +59,14 @@ export const RANCHO_ORNAMENTO = {
   insetMm: 1.2,
 };
 
-export const RANCHO_STANDARD_FONT_PT = 40;
+/**
+ * Tamanho padrão da fonte: medido no PDF (tinta dos glifos, não a caixa do
+ * pdftotext) — "Vinagrete" tem 41 mm de largura e 6,9 mm de altura de caixa na
+ * fonte CMUSerif-Roman, o que corresponde a ≈ 28 pt. (A estimativa antiga de
+ * 40 pt tratava a altura da caixa do pdftotext como altura de caixa e deixava o
+ * texto ~40% maior que o do PDF.)
+ */
+export const RANCHO_STANDARD_FONT_PT = 28;
 export const RANCHO_MIN_FONT_PT = 12;
 export const RANCHO_MAX_FONT_PT = 80;
 export const RANCHO_DEFAULT_SCALE_PCT = 100;
@@ -51,6 +76,8 @@ export const RANCHO_MAX_SCALE_PCT = 200;
 export const DEFAULT_RANCHO_SETTINGS: RanchoSettings = {
   scalePct: RANCHO_DEFAULT_SCALE_PCT,
   fontPt: RANCHO_STANDARD_FONT_PT,
+  colsPerRow: 2,
+  perPage: null,
 };
 
 export const DEFAULT_RANCHO_ITEMS: string[] = [
@@ -79,15 +106,33 @@ export function clampRanchoScalePct(value: number): number {
   );
 }
 
+export function clampRanchoColsPerRow(value: unknown): 1 | 2 {
+  return value === 1 ? 1 : 2;
+}
+
+/** Prismas por página definidos pelo Maycon, limitados à capacidade da folha. */
+export function clampRanchoPerPage(value: unknown, capacityPerPage: number): number | null {
+  if (value == null) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.min(Math.max(1, Math.floor(value)), Math.max(1, capacityPerPage));
+}
+
 export interface RanchoGeometry {
   faceWmm: number;
   faceHmm: number;
   prismWmm: number;
   prismHmm: number;
-  /** 1 ou 2 prismas por linha (2 só quando cabem lado a lado). */
+  /** Prismas por linha efetivos (1 ou 2). */
   cols: number;
+  /** Máximo de prismas por linha que cabem lado a lado no tamanho atual. */
+  maxCols: number;
   rows: number;
+  /** Prismas por página efetivos (definidos pelo Maycon ou automáticos). */
   perPage: number;
+  /** Quantos prismas cabem por folha no tamanho atual (teto do controle). */
+  capacityPerPage: number;
+  /** true quando a quantidade por página é automática. */
+  perPageAuto: boolean;
   /** Ornamento escalado junto com o prisma (nunca maior que a face). */
   ornSizeMm: number;
   ornInsetMm: number;
@@ -99,7 +144,9 @@ export function getRanchoGeometry(settings: RanchoSettings): RanchoGeometry {
   const faceHmm = RANCHO_FACE_HEIGHT_MM * scale;
   const prismWmm = faceWmm;
   const prismHmm = faceHmm * 2;
-  const cols = prismWmm * 2 <= RANCHO_MAX_ROW_WIDTH_MM + 0.01 ? 2 : 1;
+  // 2 por linha só quando dois prismas cabem lado a lado na largura útil.
+  const maxCols = prismWmm * 2 <= RANCHO_MAX_ROW_WIDTH_MM + 0.01 ? 2 : 1;
+  const cols = Math.min(clampRanchoColsPerRow(settings.colsPerRow), maxCols);
   const rows = Math.max(
     1,
     Math.floor(
@@ -107,14 +154,22 @@ export function getRanchoGeometry(settings: RanchoSettings): RanchoGeometry {
         (prismHmm + RANCHO_PRISM_GAP_MM)
     )
   );
+  const capacityPerPage = rows * cols;
+  const perPageAuto = settings.perPage == null;
+  const perPage = perPageAuto
+    ? capacityPerPage
+    : clampRanchoPerPage(settings.perPage, capacityPerPage) ?? capacityPerPage;
   return {
     faceWmm,
     faceHmm,
     prismWmm,
     prismHmm,
     cols,
+    maxCols,
     rows,
-    perPage: rows * cols,
+    perPage,
+    capacityPerPage,
+    perPageAuto,
     ornSizeMm: RANCHO_ORNAMENTO.sizeMm * scale,
     ornInsetMm: RANCHO_ORNAMENTO.insetMm * scale,
   };
@@ -233,7 +288,7 @@ export function computeRanchoFittedFontPt(
   const maxWidthPx = getRanchoSafeWidthMm(faceWmm, ornSizeMm, ornInsetMm) * 0.97 * mmToPx;
 
   while (sizePt > 8) {
-    ctx.font = `600 ${sizePt * ptToPx}px ${RANCHO_SERIF_FONT}`;
+    ctx.font = `${RANCHO_SERIF_WEIGHT} ${sizePt * ptToPx}px ${RANCHO_SERIF_FONT}`;
     if (measureTextSafeWidthPx(ctx, clean) <= maxWidthPx) {
       return sizePt;
     }
@@ -262,6 +317,12 @@ export async function renderRanchoPageCanvas(
 ): Promise<HTMLCanvasElement> {
   if (typeof document !== 'undefined' && document.fonts) {
     await document.fonts.ready;
+    // Garante que a CMU Serif (fonte local) esteja carregada antes de medir/desenhar.
+    try {
+      await document.fonts.load(`${RANCHO_SERIF_WEIGHT} 40px ${RANCHO_SERIF_FONT}`);
+    } catch {
+      // Segue com a fonte de fallback se o carregamento falhar.
+    }
   }
 
   const ornamentoImg = await loadImage(RANCHO_ORNAMENTO.src);
@@ -326,7 +387,7 @@ export async function renderRanchoPageCanvas(
       ctx.fillStyle = '#000000';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = `600 ${fontPx}px ${RANCHO_SERIF_FONT}`;
+      ctx.font = `${RANCHO_SERIF_WEIGHT} ${fontPx}px ${RANCHO_SERIF_FONT}`;
       if (text) {
         ctx.fillText(text, 0, 0);
       }
