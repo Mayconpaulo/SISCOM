@@ -38,6 +38,9 @@ import {
   subscribeCarometroEntries,
 } from './carometroService';
 
+const A4_WIDTH_PX = 794; // 210mm at 96 DPI
+const A4_HEIGHT_PX = 1123; // 297mm at 96 DPI
+
 interface EntryDraft {
   id?: string;
   row: number;
@@ -159,7 +162,10 @@ export function CarometroPage() {
   const [exportingPdf, setExportingPdf] = useState(false);
 
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+  const [sheetScale, setSheetScale] = useState<number>(1);
+  const [sheetNaturalHeight, setSheetNaturalHeight] = useState<number>(A4_HEIGHT_PX);
 
+  const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -215,6 +221,43 @@ export function CarometroPage() {
     : DEFAULT_CAROMETRO_ENTRIES;
 
   const groupedRows = useMemo(() => groupEntriesByRow(effectiveEntries), [effectiveEntries]);
+  const rowCount = groupedRows.length;
+  const isFixedSingleA4 = rowCount <= 6;
+
+  useEffect(() => {
+    const container = stageContainerRef.current;
+    if (!container) return;
+
+    const updateScale = () => {
+      const availableWidth = container.clientWidth;
+      if (availableWidth > 0) {
+        setSheetScale(Math.min(1, Math.max(0.28, availableWidth / A4_WIDTH_PX)));
+      }
+    };
+
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [loadedConfig, loadedEntries]);
+
+  useEffect(() => {
+    const node = sheetRef.current;
+    if (!node) return;
+    if (isFixedSingleA4) {
+      setSheetNaturalHeight(A4_HEIGHT_PX);
+      return;
+    }
+
+    const updateHeight = () => {
+      setSheetNaturalHeight(Math.max(A4_HEIGHT_PX, node.scrollHeight));
+    };
+
+    updateHeight();
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, [isFixedSingleA4, rowCount, effectiveEntries]);
 
   const actor = useMemo(
     () => ({
@@ -512,10 +555,25 @@ export function CarometroPage() {
 
     try {
       await new Promise((r) => window.setTimeout(r, 120));
+      const exportHeight = isFixedSingleA4
+        ? A4_HEIGHT_PX
+        : Math.max(A4_HEIGHT_PX, node.scrollHeight);
+
       const dataUrl = await toPng(node, {
         cacheBust: true,
-        pixelRatio: 2.2,
-        backgroundColor: '#F7F7F7',
+        width: A4_WIDTH_PX,
+        height: exportHeight,
+        pixelRatio: 2.4,
+        backgroundColor: '#F6F6F6',
+        style: {
+          transform: 'none',
+          transformOrigin: 'top left',
+          width: `${A4_WIDTH_PX}px`,
+          height: `${exportHeight}px`,
+          margin: '0',
+          borderRadius: '0',
+          boxShadow: 'none',
+        },
         filter: (domNode) => {
           if (domNode instanceof HTMLElement && domNode.classList.contains('no-print')) {
             return false;
@@ -531,14 +589,19 @@ export function CarometroPage() {
       });
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
-      const imgProps = pdf.getImageProperties(dataUrl);
-      const ratio = Math.min(pageWidth / imgProps.width, pageHeight / imgProps.height);
-      const renderW = imgProps.width * ratio;
-      const renderH = imgProps.height * ratio;
-      const x = (pageWidth - renderW) / 2;
-      const y = (pageHeight - renderH) / 2;
 
-      pdf.addImage(dataUrl, 'PNG', x, y, renderW, renderH, undefined, 'FAST');
+      if (isFixedSingleA4) {
+        pdf.addImage(dataUrl, 'PNG', 0, 0, pageWidth, pageHeight, undefined, 'FAST');
+      } else {
+        const imgProps = pdf.getImageProperties(dataUrl);
+        const ratio = Math.min(pageWidth / imgProps.width, pageHeight / imgProps.height);
+        const renderW = imgProps.width * ratio;
+        const renderH = imgProps.height * ratio;
+        const x = (pageWidth - renderW) / 2;
+        const y = (pageHeight - renderH) / 2;
+        pdf.addImage(dataUrl, 'PNG', x, y, renderW, renderH, undefined, 'FAST');
+      }
+
       const slug = effectiveConfig.title
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
@@ -546,7 +609,7 @@ export function CarometroPage() {
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_+|_+$/g, '');
       pdf.save(`carometro_${slug || 'subordinacao'}.pdf`);
-      showOk('PDF do Carômetro gerado.');
+      showOk('PDF do Carômetro gerado em folha A4.');
     } catch (err) {
       showError(err, 'Não foi possível gerar o PDF. Use a opção Imprimir.');
     } finally {
@@ -562,8 +625,28 @@ export function CarometroPage() {
 
   const isLoading = !loadedConfig || !loadedEntries;
 
+  // Adaptive portrait & typography metrics calibrated for exact 794×1123px A4 distribution
+  const portraitBoxClass =
+    rowCount <= 5
+      ? 'w-[118px] h-[142px]'
+      : rowCount === 6
+      ? 'w-[100px] h-[120px]'
+      : 'w-[90px] h-[108px]';
+  const nameTextClass =
+    rowCount <= 5
+      ? 'mt-[6px] text-[18px] leading-[1.2]'
+      : rowCount === 6
+      ? 'mt-[5px] text-[15.5px] leading-[1.2]'
+      : 'mt-[4px] text-[14.5px] leading-[1.2]';
+  const roleTextClass =
+    rowCount <= 5
+      ? 'mt-[2px] text-[13px] leading-[1.25]'
+      : rowCount === 6
+      ? 'mt-[2px] text-[11.5px] leading-[1.22]'
+      : 'mt-[2px] text-[11px] leading-[1.22]';
+
   return (
-    <div className="workspace-scroll-pane flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+    <div className="workspace-scroll-pane flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 print:p-0">
       {/* Hidden quick file inputs */}
       <input
         ref={quickPhotoInputRef}
@@ -580,7 +663,7 @@ export function CarometroPage() {
         className="hidden"
       />
 
-      <div className="max-w-[940px] mx-auto flex flex-col gap-4">
+      <div className="max-w-[940px] mx-auto flex flex-col gap-4 print:max-w-none print:m-0 print:gap-0">
         {/* Top Utility Toolbar */}
         <div className="no-print siscom-card px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -694,235 +777,259 @@ export function CarometroPage() {
           )}
         </div>
 
-        {/* Institutional Carômetro A4 Sheet */}
-        <div className="print-wrapper flex justify-center pb-10">
+        {/* Institutional Carômetro A4 Sheet (Exact 210×297mm / 794×1123px Canvas) */}
+        <div ref={stageContainerRef} className="print-wrapper w-full flex justify-center pb-10 print:pb-0">
           {isLoading ? (
-            <div className="siscom-card w-full max-w-[820px] min-h-[520px] flex flex-col items-center justify-center gap-3 text-sm text-[#B8C4BD]">
+            <div className="siscom-card w-full max-w-[794px] min-h-[520px] flex flex-col items-center justify-center gap-3 text-sm text-[#B8C4BD]">
               <SiscomSpinner className="w-6 h-6" tone="gold" />
               <span>Carregando Carômetro...</span>
             </div>
           ) : (
             <div
-              ref={sheetRef}
-              className="print-a4-portrait relative w-full max-w-[820px] bg-[#F7F7F7] text-[#111111] shadow-[0_24px_64px_-20px_rgba(0,0,0,0.85)] rounded-sm sm:rounded-md px-4 sm:px-10 py-6 sm:py-8 print:rounded-none print:px-[14mm] print:py-[9mm] flex flex-col justify-between"
-              style={{ minHeight: 'min(1158px, auto)' }}
+              className="print-zoom-reset relative shrink-0"
+              style={{
+                width: `${Math.round(A4_WIDTH_PX * sheetScale)}px`,
+                height: `${Math.round(sheetNaturalHeight * sheetScale)}px`,
+              }}
             >
-              {/* Header: Left Crest · Editable Title · Right Crest */}
-              <div className="grid grid-cols-[62px_1fr_62px] sm:grid-cols-[84px_1fr_84px] items-center gap-2 sm:gap-4 mb-5 sm:mb-7">
-                {/* Left Crest */}
-                <button
-                  type="button"
-                  onClick={() => !cleanPreview && setEditingEmblemSide('left')}
-                  disabled={cleanPreview}
-                  className={`group relative w-[56px] h-[68px] sm:w-[74px] sm:h-[88px] mx-auto flex items-center justify-center rounded transition-transform ${
-                    cleanPreview
-                      ? 'cursor-default'
-                      : 'cursor-pointer hover:ring-2 hover:ring-[#2F6349]/50 hover:scale-[1.03]'
-                  }`}
-                  title={cleanPreview ? undefined : 'Alterar brasão esquerdo'}
-                >
-                  <EmblemImage src={effectiveConfig.leftEmblemUrl} alt="Brasão esquerdo" />
-                  {!cleanPreview && (
-                    <span className="no-print absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#0D1411]/90 text-[#F6EAD0] border border-[#C9A961]/50 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shadow">
-                      <Camera className="w-3 h-3" />
-                    </span>
-                  )}
-                </button>
-
-                {/* Center Title */}
-                <div className="flex flex-col items-center justify-center min-w-0">
-                  {editingTitle ? (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void handleSaveTitle();
-                      }}
-                      className="no-print w-full max-w-[440px] flex items-center gap-1.5"
-                    >
-                      <input
-                        ref={titleInputRef}
-                        type="text"
-                        value={titleDraft}
-                        maxLength={CAROMETRO_LIMITS.TITLE_MAX}
-                        onChange={(e) => setTitleDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') setEditingTitle(false);
-                        }}
-                        disabled={savingTitle}
-                        className="w-full px-3 py-1.5 text-center text-lg sm:text-2xl font-bold tracking-[0.02em] text-[#0A0A0A] bg-white border-2 border-[#2F6349] rounded-md focus:outline-none"
-                        placeholder="Título do Carômetro"
-                      />
-                      <button
-                        type="submit"
-                        disabled={savingTitle}
-                        className="shrink-0 w-9 h-9 rounded-md bg-[#2F6349] text-white flex items-center justify-center hover:bg-[#26503B] transition-colors"
-                        title="Salvar título"
-                      >
-                        {savingTitle ? (
-                          <SiscomSpinner className="w-4 h-4" />
-                        ) : (
-                          <Check className="w-4 h-4" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingTitle(false)}
-                        disabled={savingTitle}
-                        className="shrink-0 w-9 h-9 rounded-md bg-neutral-200 text-neutral-700 flex items-center justify-center hover:bg-neutral-300 transition-colors"
-                        title="Cancelar"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </form>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleStartEditTitle}
-                      disabled={cleanPreview}
-                      className={`group relative inline-flex items-center justify-center gap-2 px-3 py-1 rounded-md transition-colors max-w-full ${
-                        cleanPreview
-                          ? 'cursor-default'
-                          : 'cursor-pointer hover:bg-black/[0.04]'
-                      }`}
-                      title={cleanPreview ? undefined : 'Clique para editar o título'}
-                    >
-                      <h2
-                        className="text-[20px] sm:text-[28px] print:text-[24pt] font-bold tracking-[0.02em] text-[#0A0A0A] text-center leading-tight break-words"
-                        style={{ fontFamily: '"Plus Jakarta Sans", Arial, sans-serif' }}
-                      >
-                        {effectiveConfig.title}
-                      </h2>
-                      {!cleanPreview && (
-                        <Pencil className="no-print w-4 h-4 text-neutral-500 opacity-50 group-hover:opacity-100 shrink-0 transition-opacity" />
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                {/* Right Crest */}
-                <button
-                  type="button"
-                  onClick={() => !cleanPreview && setEditingEmblemSide('right')}
-                  disabled={cleanPreview}
-                  className={`group relative w-[56px] h-[68px] sm:w-[74px] sm:h-[90px] mx-auto flex items-center justify-center rounded transition-transform ${
-                    cleanPreview
-                      ? 'cursor-default'
-                      : 'cursor-pointer hover:ring-2 hover:ring-[#2F6349]/50 hover:scale-[1.03]'
-                  }`}
-                  title={cleanPreview ? undefined : 'Alterar brasão direito'}
-                >
-                  <EmblemImage src={effectiveConfig.rightEmblemUrl} alt="Brasão direito" />
-                  {!cleanPreview && (
-                    <span className="no-print absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#0D1411]/90 text-[#F6EAD0] border border-[#C9A961]/50 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shadow">
-                      <Camera className="w-3 h-3" />
-                    </span>
-                  )}
-                </button>
-              </div>
-
-              {/* Chain of Command Rows */}
-              {groupedRows.length === 0 ? (
-                <div className="flex-1 flex flex-col items-center justify-center py-20 text-neutral-500 gap-3">
-                  <p className="text-sm">Nenhum comandante cadastrado no Carômetro.</p>
+              <div
+                ref={sheetRef}
+                className="print-a4-portrait relative bg-[#F6F6F6] text-[#111111] shadow-[0_24px_64px_-20px_rgba(0,0,0,0.85)] rounded-sm print:rounded-none px-[34px] pt-[24px] pb-[24px] flex flex-col box-border"
+                style={{
+                  width: `${A4_WIDTH_PX}px`,
+                  height: isFixedSingleA4 ? `${A4_HEIGHT_PX}px` : undefined,
+                  minHeight: `${A4_HEIGHT_PX}px`,
+                  transform: sheetScale < 1 ? `scale(${sheetScale})` : undefined,
+                  transformOrigin: 'top left',
+                }}
+              >
+                {/* Header: Left Crest · Editable Title · Right Crest */}
+                <div className="relative flex items-center justify-center min-h-[56px] mb-[12px]">
+                  {/* Left Crest (Top-Left Corner matching PDF) */}
                   <button
                     type="button"
-                    onClick={handleOpenAddEntry}
-                    className="no-print px-4 py-2 rounded-lg bg-[#2F6349] text-white text-xs font-medium hover:bg-[#26503B]"
+                    onClick={() => !cleanPreview && setEditingEmblemSide('left')}
+                    disabled={cleanPreview}
+                    className={`group absolute left-[8px] top-[0px] w-[72px] h-[84px] flex items-center justify-center rounded transition-transform z-10 ${
+                      cleanPreview
+                        ? 'cursor-default'
+                        : 'cursor-pointer hover:ring-2 hover:ring-[#2F6349]/50 hover:scale-[1.03]'
+                    }`}
+                    title={cleanPreview ? undefined : 'Alterar brasão esquerdo'}
                   >
-                    Adicionar primeiro comandante
+                    <EmblemImage src={effectiveConfig.leftEmblemUrl} alt="Brasão esquerdo" />
+                    {!cleanPreview && (
+                      <span className="no-print absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#0D1411]/90 text-[#F6EAD0] border border-[#C9A961]/50 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shadow">
+                        <Camera className="w-3 h-3" />
+                      </span>
+                    )}
+                  </button>
+
+                  {/* Center Title */}
+                  <div className="flex flex-col items-center justify-center min-w-0 px-[96px] pt-[6px]">
+                    {editingTitle ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleSaveTitle();
+                        }}
+                        className="no-print w-full max-w-[460px] flex items-center gap-1.5"
+                      >
+                        <input
+                          ref={titleInputRef}
+                          type="text"
+                          value={titleDraft}
+                          maxLength={CAROMETRO_LIMITS.TITLE_MAX}
+                          onChange={(e) => setTitleDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') setEditingTitle(false);
+                          }}
+                          disabled={savingTitle}
+                          className="w-full px-3 py-1.5 text-center text-[24px] font-bold tracking-[0.02em] text-[#0A0A0A] bg-white border-2 border-[#2F6349] rounded-md focus:outline-none"
+                          placeholder="Título do Carômetro"
+                        />
+                        <button
+                          type="submit"
+                          disabled={savingTitle}
+                          className="shrink-0 w-9 h-9 rounded-md bg-[#2F6349] text-white flex items-center justify-center hover:bg-[#26503B] transition-colors"
+                          title="Salvar título"
+                        >
+                          {savingTitle ? (
+                            <SiscomSpinner className="w-4 h-4" />
+                          ) : (
+                            <Check className="w-4 h-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingTitle(false)}
+                          disabled={savingTitle}
+                          className="shrink-0 w-9 h-9 rounded-md bg-neutral-200 text-neutral-700 flex items-center justify-center hover:bg-neutral-300 transition-colors"
+                          title="Cancelar"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleStartEditTitle}
+                        disabled={cleanPreview}
+                        className={`group relative inline-flex items-center justify-center gap-2 px-3 py-1 rounded-md transition-colors max-w-full ${
+                          cleanPreview
+                            ? 'cursor-default'
+                            : 'cursor-pointer hover:bg-black/[0.04]'
+                        }`}
+                        title={cleanPreview ? undefined : 'Clique para editar o título'}
+                      >
+                        <h2
+                          className="text-[31px] font-bold tracking-[0.015em] text-[#0A0A0A] text-center leading-none break-words"
+                          style={{ fontFamily: '"Plus Jakarta Sans", Arial, sans-serif' }}
+                        >
+                          {effectiveConfig.title}
+                        </h2>
+                        {!cleanPreview && (
+                          <Pencil className="no-print w-4 h-4 text-neutral-500 opacity-50 group-hover:opacity-100 shrink-0 transition-opacity" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Right Crest (Top-Right Corner matching PDF) */}
+                  <button
+                    type="button"
+                    onClick={() => !cleanPreview && setEditingEmblemSide('right')}
+                    disabled={cleanPreview}
+                    className={`group absolute right-[4px] top-[-4px] w-[76px] h-[106px] flex items-center justify-center rounded transition-transform z-10 ${
+                      cleanPreview
+                        ? 'cursor-default'
+                        : 'cursor-pointer hover:ring-2 hover:ring-[#2F6349]/50 hover:scale-[1.03]'
+                    }`}
+                    title={cleanPreview ? undefined : 'Alterar brasão direito'}
+                  >
+                    <EmblemImage src={effectiveConfig.rightEmblemUrl} alt="Brasão direito" />
+                    {!cleanPreview && (
+                      <span className="no-print absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#0D1411]/90 text-[#F6EAD0] border border-[#C9A961]/50 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shadow">
+                        <Camera className="w-3 h-3" />
+                      </span>
+                    )}
                   </button>
                 </div>
-              ) : (
-                <div className="flex-1 flex flex-col justify-between gap-5 sm:gap-6 print:gap-[4.5mm]">
-                  {groupedRows.map(({ row, items }) => {
-                    const isSingle = items.length === 1;
-                    const gridClass = isSingle
-                      ? 'flex justify-center'
-                      : items.length === 2
-                      ? 'grid grid-cols-2 gap-3 sm:gap-10 max-w-[680px] mx-auto w-full'
-                      : 'grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-6 w-full';
 
-                    return (
-                      <div key={row} className={gridClass}>
-                        {items.map((entry) => {
-                          const isUploadingThis = uploadingPhotoForId === entry.id;
-                          return (
-                            <div
-                              key={entry.id}
-                              onClick={() => handleOpenEditEntry(entry)}
-                              role={cleanPreview ? undefined : 'button'}
-                              tabIndex={cleanPreview ? undefined : 0}
-                              onKeyDown={(e) => {
-                                if (!cleanPreview && (e.key === 'Enter' || e.key === ' ')) {
-                                  e.preventDefault();
-                                  handleOpenEditEntry(entry);
-                                }
-                              }}
-                              className={`group relative flex flex-col items-center text-center rounded-lg px-2 py-1.5 transition-colors ${
-                                cleanPreview
-                                  ? ''
-                                  : 'cursor-pointer hover:bg-black/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F6349]'
-                              }`}
-                            >
-                              {/* Portrait Box */}
-                              <div className="relative w-[104px] h-[132px] sm:w-[126px] sm:h-[158px] print:w-[31mm] print:h-[39mm] bg-white border border-neutral-300/80 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.08)] print:shadow-none shrink-0">
-                                <PortraitImage
-                                  src={entry.photoUrl}
-                                  alt={stripBoldMarkers(entry.name)}
-                                  positionY={entry.photoPositionY ?? 18}
-                                />
+                {/* Chain of Command Rows */}
+                {groupedRows.length === 0 ? (
+                  <div className="flex-1 flex flex-col items-center justify-center py-20 text-neutral-500 gap-3">
+                    <p className="text-sm">Nenhum comandante cadastrado no Carômetro.</p>
+                    <button
+                      type="button"
+                      onClick={handleOpenAddEntry}
+                      className="no-print px-4 py-2 rounded-lg bg-[#2F6349] text-white text-xs font-medium hover:bg-[#26503B]"
+                    >
+                      Adicionar primeiro comandante
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    className={`flex-1 flex flex-col ${
+                      isFixedSingleA4 ? 'justify-between' : 'justify-start gap-5'
+                    }`}
+                  >
+                    {groupedRows.map(({ row, items }) => {
+                      const isSingle = items.length === 1;
+                      const gridClass = isSingle
+                        ? 'flex justify-center w-full'
+                        : items.length === 2
+                        ? 'grid grid-cols-2 gap-8 w-full px-2'
+                        : 'grid grid-cols-3 gap-4 w-full';
 
-                                {isUploadingThis && (
-                                  <div className="no-print absolute inset-0 bg-black/55 flex items-center justify-center">
-                                    <SiscomSpinner className="w-5 h-5" tone="gold" />
+                      return (
+                        <div key={row} className={gridClass}>
+                          {items.map((entry) => {
+                            const isUploadingThis = uploadingPhotoForId === entry.id;
+                            return (
+                              <div
+                                key={entry.id}
+                                onClick={() => handleOpenEditEntry(entry)}
+                                role={cleanPreview ? undefined : 'button'}
+                                tabIndex={cleanPreview ? undefined : 0}
+                                onKeyDown={(e) => {
+                                  if (!cleanPreview && (e.key === 'Enter' || e.key === ' ')) {
+                                    e.preventDefault();
+                                    handleOpenEditEntry(entry);
+                                  }
+                                }}
+                                className={`group relative flex flex-col items-center text-center rounded-md px-2 py-0.5 transition-colors ${
+                                  cleanPreview
+                                    ? ''
+                                    : 'cursor-pointer hover:bg-black/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F6349]'
+                                }`}
+                              >
+                                {/* Portrait Box */}
+                                <div
+                                  className={`relative ${portraitBoxClass} bg-white border border-neutral-300/70 overflow-hidden shrink-0`}
+                                >
+                                  <PortraitImage
+                                    src={entry.photoUrl}
+                                    alt={stripBoldMarkers(entry.name)}
+                                    positionY={entry.photoPositionY ?? 18}
+                                  />
+
+                                  {isUploadingThis && (
+                                    <div className="no-print absolute inset-0 bg-black/55 flex items-center justify-center">
+                                      <SiscomSpinner className="w-5 h-5" tone="gold" />
+                                    </div>
+                                  )}
+
+                                  {!cleanPreview && !isUploadingThis && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => handleTriggerQuickPhoto(entry, e)}
+                                      className="no-print absolute bottom-1.5 right-1.5 w-8 h-8 rounded-full bg-[#0D1411]/88 hover:bg-[#2F6349] text-[#F6EAD0] border border-[#C9A961]/55 flex items-center justify-center shadow-md opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                                      title="Enviar nova foto"
+                                      aria-label={`Trocar foto de ${stripBoldMarkers(entry.name)}`}
+                                    >
+                                      <Camera className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+
+                                {/* Commander Name (Institutional Serif with bold highlights) */}
+                                <div
+                                  className={`${nameTextClass} text-[#0E0E0E] ${
+                                    isSingle ? 'max-w-[680px]' : 'max-w-[330px]'
+                                  }`}
+                                  style={{ fontFamily: 'Georgia, "Times New Roman", Times, serif' }}
+                                >
+                                  <FormattedCommanderName text={entry.name} />
+                                </div>
+
+                                {/* Commander Function / Role */}
+                                {entry.role && (
+                                  <div
+                                    className={`${roleTextClass} text-[#1F1F1F] ${
+                                      isSingle ? 'max-w-[680px]' : 'max-w-[330px]'
+                                    }`}
+                                    style={{ fontFamily: '"Plus Jakarta Sans", Arial, sans-serif' }}
+                                  >
+                                    {entry.role}
                                   </div>
                                 )}
 
-                                {!cleanPreview && !isUploadingThis && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleTriggerQuickPhoto(entry, e)}
-                                    className="no-print absolute bottom-1.5 right-1.5 w-8 h-8 rounded-full bg-[#0D1411]/88 hover:bg-[#2F6349] text-[#F6EAD0] border border-[#C9A961]/55 flex items-center justify-center shadow-md opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-                                    title="Enviar nova foto"
-                                    aria-label={`Trocar foto de ${stripBoldMarkers(entry.name)}`}
-                                  >
-                                    <Camera className="w-3.5 h-3.5" />
-                                  </button>
+                                {/* Subtle edit badge on hover (desktop) */}
+                                {!cleanPreview && (
+                                  <span className="no-print absolute top-0.5 right-1 w-6 h-6 rounded-full bg-white/95 border border-neutral-300 text-neutral-700 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-sm pointer-events-none">
+                                    <Pencil className="w-3 h-3" />
+                                  </span>
                                 )}
                               </div>
-
-                              {/* Commander Name (Institutional Serif with bold highlights) */}
-                              <div
-                                className="mt-1.5 sm:mt-2 text-[12.5px] sm:text-[15.5px] print:text-[11.5pt] leading-[1.24] text-[#0E0E0E] max-w-[360px]"
-                                style={{ fontFamily: 'Georgia, "Times New Roman", Times, serif' }}
-                              >
-                                <FormattedCommanderName text={entry.name} />
-                              </div>
-
-                              {/* Commander Function / Role */}
-                              {entry.role && (
-                                <div
-                                  className="mt-0.5 text-[10.5px] sm:text-[12.5px] print:text-[9.2pt] leading-[1.28] text-[#222222] max-w-[440px]"
-                                  style={{ fontFamily: '"Plus Jakarta Sans", Arial, sans-serif' }}
-                                >
-                                  {entry.role}
-                                </div>
-                              )}
-
-                              {/* Subtle edit badge on hover (desktop) */}
-                              {!cleanPreview && (
-                                <span className="no-print absolute top-1 right-1 w-6 h-6 rounded-full bg-white/95 border border-neutral-300 text-neutral-700 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-sm pointer-events-none">
-                                  <Pencil className="w-3 h-3" />
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
