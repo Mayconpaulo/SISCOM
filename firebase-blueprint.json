@@ -1646,6 +1646,10 @@
           "type": "boolean",
           "description": "Indica se o militar recebe o alerta diário padronizado às 06:30"
         },
+        "canSelfEdit": {
+          "type": "boolean",
+          "description": "Indica se o militar vinculado pode alterar o próprio pronto diário (padrão true; quando false, apenas gestores podem alterar)"
+        },
         "linkedUid": {
           "type": "string",
           "minLength": 0,
@@ -1810,6 +1814,60 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "EfetivoConfig": {
+      "title": "EfetivoConfig",
+      "description": "Configuração compartilhada de permissões do Pronto da Seção, definindo contas SISCOM autorizadas a editar a situação de todos os militares e gerenciar a tabela.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["settings"],
+          "description": "Identificador único do documento de configuração do efetivo"
+        },
+        "sectionScope": {
+          "type": "string",
+          "enum": ["siscom"],
+          "description": "Escopo institucional compartilhado do efetivo"
+        },
+        "editorUids": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-zA-Z0-9_\\-]+$"
+          },
+          "description": "Lista de UIDs de contas SISCOM autorizadas por administradores a alterar o pronto de todos os militares e gerenciar participantes"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do administrador que atualizou as permissões"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de exibição do administrador que atualizou as permissões"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo da última atualização no servidor"
+        }
+      },
+      "required": [
+        "id",
+        "sectionScope",
+        "editorUids",
+        "updatedByUid",
+        "updatedByName",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1884,6 +1942,10 @@
     "/custom_card_templates/{templateId}": {
       "schema": { "$ref": "#/entities/CustomCardTemplate" },
       "description": "Modelos personalizados criados no Cartão Livre e exibidos na lista de modelos de Cartões"
+    },
+    "/efetivo_config/{configId}": {
+      "schema": { "$ref": "#/entities/EfetivoConfig" },
+      "description": "Configuração compartilhada de contas autorizadas a gerenciar o Pronto da Seção"
     },
     "/efetivo_members/{memberId}": {
       "schema": { "$ref": "#/entities/EfetivoMember" },

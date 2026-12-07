@@ -14,12 +14,15 @@ import {
 } from './efetivoNotifications';
 import {
   addEfetivoMember,
+  buildDefaultEfetivoConfig,
   buildDefaultMembersList,
   claimOwnEfetivoMember,
   deleteEfetivoRecord,
   removeEfetivoMemberFromTable,
   restoreEfetivoMemberToTable,
+  saveEfetivoEditorUids,
   saveEfetivoStatusRecord,
+  subscribeEfetivoConfig,
   subscribeEfetivoMembers,
   subscribeEfetivoRecords,
   upsertEfetivoMemberDetails,
@@ -28,6 +31,7 @@ import {
   EFETIVO_DAILY_NOTIFY_HOUR,
   EFETIVO_DAILY_NOTIFY_MINUTE,
   EFETIVO_POPUP_CUTOFF_HOUR,
+  EfetivoConfig,
   EfetivoMember,
   EfetivoMemberId,
   EfetivoRecord,
@@ -48,11 +52,15 @@ const POPUP_DISMISSED_STORAGE_PREFIX = 'siscom_efetivo_popup_dismissed_v1_';
 export interface EfetivoContextValue {
   /** Active members currently on the section's Efetivo table (enriched with resolved rank). */
   members: EfetivoMember[];
-  /** Removed members available for one-click restore by the owner/admin. */
+  /** Removed members available for one-click restore by managers. */
   removedMembers: EfetivoMember[];
   records: EfetivoRecord[];
+  efetivoConfig: EfetivoConfig;
   loading: boolean;
   todayKey: string;
+  /** True for SISCOM Admins (bootstrapped owner or role === 'admin') — can delegate who edits all. */
+  isEfetivoAdmin: boolean;
+  /** True for SISCOM Admins + delegated editors — can edit all members, roster, and records. */
   isOwnerEditor: boolean;
   isBootstrappedOwner: boolean;
   myMember: EfetivoMember | null;
@@ -68,6 +76,9 @@ export interface EfetivoContextValue {
   setCheckinModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   tableModalOpen: boolean;
   setTableModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  tableManagePanelOpen: boolean;
+  setTableManagePanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  openTableManager: () => void;
   notificationPermission: BrowserNotificationPermission;
   efetivoPushStatus: BackgroundPushStatus;
   enableDailyNotification: () => Promise<BrowserNotificationPermission>;
@@ -89,6 +100,8 @@ export interface EfetivoContextValue {
     linkedUid?: string;
     linkedUsername?: string;
     linkedDisplayName?: string;
+    notifyDaily0630?: boolean;
+    canSelfEdit?: boolean;
   }) => Promise<EfetivoMemberId>;
   updateMemberDetails: (params: {
     memberId: EfetivoMemberId;
@@ -96,15 +109,23 @@ export interface EfetivoContextValue {
     name: string;
     order?: number;
     notifyDaily0630?: boolean;
+    canSelfEdit?: boolean;
     linkedUid: string;
     linkedUsername: string;
     linkedDisplayName: string;
   }) => Promise<void>;
+  reorderMemberInRoster: (memberId: EfetivoMemberId, direction: -1 | 1) => Promise<void>;
   removeMemberFromRoster: (member: EfetivoMember) => Promise<void>;
   restoreMemberToRoster: (member: EfetivoMember) => Promise<void>;
+  toggleGlobalEditorPermission: (
+    targetUid: string,
+    targetLabel: string,
+    allow: boolean
+  ) => Promise<void>;
 }
 
 const DEFAULT_MEMBERS: EfetivoMember[] = buildDefaultMembersList();
+const DEFAULT_CONFIG: EfetivoConfig = buildDefaultEfetivoConfig();
 
 const EfetivoContext = createContext<EfetivoContextValue | null>(null);
 
@@ -128,6 +149,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const { firebaseUser, account, managedUsers } = useAuth();
   const [rawAllMembers, setRawAllMembers] = useState<EfetivoMember[]>(DEFAULT_MEMBERS);
   const [records, setRecords] = useState<EfetivoRecord[]>([]);
+  const [efetivoConfig, setEfetivoConfig] = useState<EfetivoConfig>(DEFAULT_CONFIG);
   const [membersReady, setMembersReady] = useState(false);
   const [recordsReady, setRecordsReady] = useState(false);
 
@@ -135,6 +157,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [checkinModalOpen, setCheckinModalOpen] = useState(false);
   const [tableModalOpen, setTableModalOpen] = useState(false);
+  const [tableManagePanelOpen, setTableManagePanelOpen] = useState(false);
 
   const [notificationPermission, setNotificationPermission] =
     useState<BrowserNotificationPermission>(() => getBrowserNotificationPermission());
@@ -186,16 +209,18 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [firebaseUser]
   );
 
-  // Subscribe to shared Efetivo roster and records once signed in with an active account
+  // Subscribe to shared Efetivo roster, records, and permissions config once signed in
   useEffect(() => {
     if (!firebaseUser || !account?.active) {
       setRawAllMembers(DEFAULT_MEMBERS);
       setRecords([]);
+      setEfetivoConfig(DEFAULT_CONFIG);
       setMembersReady(false);
       setRecordsReady(false);
       setPopoverOpen(false);
       setCheckinModalOpen(false);
       setTableModalOpen(false);
+      setTableManagePanelOpen(false);
       autoPopupTriggeredForKeyRef.current = null;
       ownerHydratedMembersRef.current.clear();
       return;
@@ -221,33 +246,46 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     );
 
+    const unsubConfig = subscribeEfetivoConfig(
+      (cfg) => {
+        setEfetivoConfig(cfg);
+      },
+      () => {
+        setEfetivoConfig(DEFAULT_CONFIG);
+      }
+    );
+
     return () => {
       unsubMembers();
       unsubRecords();
+      unsubConfig();
     };
   }, [firebaseUser, account?.active]);
 
   const loading = Boolean(firebaseUser && account?.active && (!membersReady || !recordsReady));
 
-  const pauloMember = useMemo(
-    () => rawAllMembers.find((m) => m.id === 'paulo_silva') ?? null,
-    [rawAllMembers]
-  );
-
-  // ONLY the owner (bootstrapped Google email mayconpaulo6000@gmail.com, or an admin account
-  // explicitly linked by the owner to paulo_silva) can edit other members or add/remove from roster.
-  const isOwnerEditor = useMemo(() => {
+  // SISCOM Admins (bootstrapped Google owner OR any active account with role === 'admin')
+  // always have full control over everything, including delegating who else can edit all.
+  const isEfetivoAdmin = useMemo(() => {
     if (isBootstrappedOwner) return true;
-    if (
-      account?.active &&
-      account.role === 'admin' &&
-      pauloMember?.linkedUid &&
-      pauloMember.linkedUid === account.uid
-    ) {
+    return Boolean(account?.active && account.role === 'admin');
+  }, [isBootstrappedOwner, account?.active, account?.role]);
+
+  // Managers who can edit ALL military members' statuses, periods, and table participation:
+  // SISCOM Admins + any user explicitly authorized in /efetivo_config/settings.editorUids.
+  const isOwnerEditor = useMemo(() => {
+    if (isEfetivoAdmin) return true;
+    if (account?.active && efetivoConfig.editorUids.includes(account.uid)) {
       return true;
     }
     return false;
-  }, [isBootstrappedOwner, account?.active, account?.role, account?.uid, pauloMember?.linkedUid]);
+  }, [isEfetivoAdmin, account?.active, account?.uid, efetivoConfig.editorUids]);
+
+  const openTableManager = useCallback(() => {
+    setPopoverOpen(false);
+    setTableManagePanelOpen(true);
+    setTableModalOpen(true);
+  }, []);
 
   // Enrich active/removed members with rank parsed from linked/matched SISCOM accounts
   const { members, removedMembers } = useMemo(() => {
@@ -385,6 +423,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         order: item.member.order,
         active: true,
         notifyDaily0630: item.member.notifyDaily0630 !== false,
+        canSelfEdit: item.member.canSelfEdit !== false,
         linkedUid: item.linkedUid,
         linkedUsername: item.linkedUsername,
         linkedDisplayName: item.linkedDisplayName,
@@ -451,7 +490,9 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (account.mustChangePassword || account.securityQuestionSetup === false) return;
 
     // Only show automatically to active members listed in the Efetivo table
+    // who are allowed to update their own status (or are managers)
     if (!myMember) return;
+    if (!isOwnerEditor && myMember.canSelfEdit === false) return;
 
     const triggerKey = `${account.uid}_${myMember.id}_${todayKey}`;
     if (autoPopupTriggeredForKeyRef.current === triggerKey) return;
@@ -486,6 +527,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     membersReady,
     recordsReady,
     myMember,
+    isOwnerEditor,
     todayKey,
     myTodayRecord,
   ]);
@@ -497,7 +539,8 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return 'inactive';
     }
 
-    const enabled = Boolean(myMember && myMember.notifyDaily0630 !== false);
+    const canSelfUpdate = Boolean(myMember && (isOwnerEditor || myMember.canSelfEdit !== false));
+    const enabled = Boolean(canSelfUpdate && myMember?.notifyDaily0630 !== false);
     const alreadyUpdatedDates = myMember
       ? collectCoveredDatesForMember(myMember.id, todayKey, records, 45)
       : [];
@@ -533,7 +576,14 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Foreground 06:30 safety check while the app is open (Mon–Fri only, excluding Brazilian holidays)
   useEffect(() => {
-    if (!account?.active || !myMember || myMember.notifyDaily0630 === false) return;
+    if (
+      !account?.active ||
+      !myMember ||
+      myMember.notifyDaily0630 === false ||
+      (!isOwnerEditor && myMember.canSelfEdit === false)
+    ) {
+      return;
+    }
 
     const checkForeground0630 = () => {
       setNotificationPermission(getBrowserNotificationPermission());
@@ -569,7 +619,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [account?.active, account?.uid, myMember, myTodayRecord]);
+  }, [account?.active, account?.uid, myMember, isOwnerEditor, myTodayRecord]);
 
   const enableDailyNotification = useCallback(async () => {
     const perm = await requestBrowserNotificationPermission();
@@ -603,6 +653,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (myMemberId === memberId) {
         const slot = members.find((m) => m.id === memberId);
         if (!slot || slot.active === false) return false;
+        if (slot.canSelfEdit === false) return false;
         if (slot.linkedUid === account.uid) return true;
         if (!slot.linkedUid && memberId !== 'paulo_silva') return true;
       }
@@ -634,12 +685,17 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const parsedOwn = parseRankAndWarName(account.displayName || '');
 
       if (!isOwnerEditor) {
+        if (targetMember.canSelfEdit === false) {
+          throw new Error(
+            'A edição do seu pronto está restrita aos gestores autorizados da seção.'
+          );
+        }
         if (targetMember.linkedUid && targetMember.linkedUid !== account.uid) {
           throw new Error('Você só pode alterar o seu próprio pronto.');
         }
         if (params.memberId === 'paulo_silva') {
           throw new Error(
-            'Somente o administrador principal pode alterar o pronto de outros militares.'
+            'Somente gestores autorizados podem alterar o pronto de outros militares.'
           );
         }
         if (!targetMember.linkedUid || (!targetMember.rank && parsedOwn.rank)) {
@@ -697,9 +753,11 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       linkedUid?: string;
       linkedUsername?: string;
       linkedDisplayName?: string;
+      notifyDaily0630?: boolean;
+      canSelfEdit?: boolean;
     }) => {
       if (!account?.uid || !isOwnerEditor) {
-        throw new Error('Somente o administrador pode adicionar militares à tabela.');
+        throw new Error('Somente gestores autorizados podem adicionar militares à tabela.');
       }
       const maxOrder = rawAllMembers.reduce((max, m) => Math.max(max, m.order || 0), 0);
       return addEfetivoMember({
@@ -708,6 +766,8 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         linkedUid: params.linkedUid,
         linkedUsername: params.linkedUsername,
         linkedDisplayName: params.linkedDisplayName,
+        notifyDaily0630: params.notifyDaily0630,
+        canSelfEdit: params.canSelfEdit,
         order: maxOrder + 1,
         existingIds: rawAllMembers.map((m) => m.id),
         actorUid: account.uid,
@@ -724,12 +784,13 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       name: string;
       order?: number;
       notifyDaily0630?: boolean;
+      canSelfEdit?: boolean;
       linkedUid: string;
       linkedUsername: string;
       linkedDisplayName: string;
     }) => {
       if (!account?.uid || !isOwnerEditor) {
-        throw new Error('Somente o administrador pode editar militares do efetivo.');
+        throw new Error('Somente gestores autorizados podem editar militares do efetivo.');
       }
       const existing = rawAllMembers.find((m) => m.id === params.memberId);
       await upsertEfetivoMemberDetails({
@@ -739,6 +800,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         order: params.order ?? existing?.order ?? 10,
         active: existing?.active !== false,
         notifyDaily0630: params.notifyDaily0630 ?? existing?.notifyDaily0630 ?? true,
+        canSelfEdit: params.canSelfEdit ?? existing?.canSelfEdit ?? true,
         linkedUid: params.linkedUid,
         linkedUsername: params.linkedUsername,
         linkedDisplayName: params.linkedDisplayName,
@@ -749,10 +811,63 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [account, isOwnerEditor, rawAllMembers]
   );
 
+  const reorderMemberInRoster = useCallback(
+    async (memberId: EfetivoMemberId, direction: -1 | 1) => {
+      if (!account?.uid || !isOwnerEditor) {
+        throw new Error('Somente gestores autorizados podem reordenar a tabela.');
+      }
+      const idx = members.findIndex((m) => m.id === memberId);
+      if (idx < 0) return;
+      const targetIdx = idx + direction;
+      if (targetIdx < 0 || targetIdx >= members.length) return;
+
+      const current = members[idx];
+      const neighbor = members[targetIdx];
+      // Assign distinct sequential orders based on current display order
+      const currentNewOrder = targetIdx + 1;
+      const neighborNewOrder = idx + 1;
+      const actorName = account.displayName || account.username;
+
+      await Promise.all([
+        upsertEfetivoMemberDetails({
+          memberId: current.id,
+          rank: current.rank,
+          name: current.name,
+          order: currentNewOrder,
+          active: true,
+          notifyDaily0630: current.notifyDaily0630 !== false,
+          canSelfEdit: current.canSelfEdit !== false,
+          linkedUid: current.linkedUid || '',
+          linkedUsername: current.linkedUsername || '',
+          linkedDisplayName: current.linkedDisplayName || '',
+          actorUid: account.uid,
+          actorName,
+          silentAudit: true,
+        }),
+        upsertEfetivoMemberDetails({
+          memberId: neighbor.id,
+          rank: neighbor.rank,
+          name: neighbor.name,
+          order: neighborNewOrder,
+          active: true,
+          notifyDaily0630: neighbor.notifyDaily0630 !== false,
+          canSelfEdit: neighbor.canSelfEdit !== false,
+          linkedUid: neighbor.linkedUid || '',
+          linkedUsername: neighbor.linkedUsername || '',
+          linkedDisplayName: neighbor.linkedDisplayName || '',
+          actorUid: account.uid,
+          actorName,
+          silentAudit: true,
+        }),
+      ]);
+    },
+    [account, isOwnerEditor, members]
+  );
+
   const removeMemberFromRoster = useCallback(
     async (member: EfetivoMember) => {
       if (!account?.uid || !isOwnerEditor) {
-        throw new Error('Somente o administrador pode retirar militares da tabela.');
+        throw new Error('Somente gestores autorizados podem retirar militares da tabela.');
       }
       await removeEfetivoMemberFromTable({
         member,
@@ -766,7 +881,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const restoreMemberToRoster = useCallback(
     async (member: EfetivoMember) => {
       if (!account?.uid || !isOwnerEditor) {
-        throw new Error('Somente o administrador pode reincluir militares na tabela.');
+        throw new Error('Somente gestores autorizados podem reincluir militares na tabela.');
       }
       await restoreEfetivoMemberToTable({
         member,
@@ -777,13 +892,35 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [account, isOwnerEditor]
   );
 
+  const toggleGlobalEditorPermission = useCallback(
+    async (targetUid: string, targetLabel: string, allow: boolean) => {
+      if (!account?.uid || !isEfetivoAdmin) {
+        throw new Error('Somente administradores podem alterar quem pode editar o efetivo de todos.');
+      }
+      const next = allow
+        ? Array.from(new Set([...efetivoConfig.editorUids, targetUid]))
+        : efetivoConfig.editorUids.filter((id) => id !== targetUid);
+      await saveEfetivoEditorUids({
+        editorUids: next,
+        actorUid: account.uid,
+        actorName: account.displayName || account.username,
+        auditSummary: allow
+          ? `Autorizou ${targetLabel} a alterar o Pronto da Seção de todos`
+          : `Removeu permissão de edição geral de ${targetLabel} no Pronto da Seção`,
+      });
+    },
+    [account, isEfetivoAdmin, efetivoConfig.editorUids]
+  );
+
   const value: EfetivoContextValue = useMemo(
     () => ({
       members,
       removedMembers,
       records,
+      efetivoConfig,
       loading,
       todayKey,
+      isEfetivoAdmin,
       isOwnerEditor,
       isBootstrappedOwner,
       myMember,
@@ -799,6 +936,9 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setCheckinModalOpen,
       tableModalOpen,
       setTableModalOpen,
+      tableManagePanelOpen,
+      setTableManagePanelOpen,
+      openTableManager,
       notificationPermission,
       efetivoPushStatus,
       enableDailyNotification,
@@ -809,15 +949,19 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       removeMemberRecord,
       addMemberToRoster,
       updateMemberDetails,
+      reorderMemberInRoster,
       removeMemberFromRoster,
       restoreMemberToRoster,
+      toggleGlobalEditorPermission,
     }),
     [
       members,
       removedMembers,
       records,
+      efetivoConfig,
       loading,
       todayKey,
+      isEfetivoAdmin,
       isOwnerEditor,
       isBootstrappedOwner,
       myMember,
@@ -830,6 +974,8 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       popoverOpen,
       checkinModalOpen,
       tableModalOpen,
+      tableManagePanelOpen,
+      openTableManager,
       notificationPermission,
       efetivoPushStatus,
       enableDailyNotification,
@@ -840,8 +986,10 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       removeMemberRecord,
       addMemberToRoster,
       updateMemberDetails,
+      reorderMemberInRoster,
       removeMemberFromRoster,
       restoreMemberToRoster,
+      toggleGlobalEditorPermission,
     ]
   );
 

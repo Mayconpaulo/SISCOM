@@ -1344,17 +1344,18 @@ service cloud.firestore {
       ];
     }
 
-    function isEfetivoOwner() {
-      return isBootstrappedAdmin()
+    function isEfetivoManager() {
+      return isAdmin()
         || (
-          isAdmin()
-          && exists(/databases/$(database)/documents/efetivo_members/paulo_silva)
-          && get(/databases/$(database)/documents/efetivo_members/paulo_silva).data.linkedUid == request.auth.uid
+          isActiveSiscomUser()
+          && exists(/databases/$(database)/documents/efetivo_config/settings)
+          && get(/databases/$(database)/documents/efetivo_config/settings).data.editorUids is list
+          && request.auth.uid in get(/databases/$(database)/documents/efetivo_config/settings).data.editorUids
         );
     }
 
     function canEditEfetivoMember(memberId) {
-      return isEfetivoOwner()
+      return isEfetivoManager()
         || (
           isActiveSiscomUser()
           && isValidEfetivoMemberId(memberId)
@@ -1364,7 +1365,47 @@ service cloud.firestore {
             !('active' in get(/databases/$(database)/documents/efetivo_members/$(memberId)).data)
             || get(/databases/$(database)/documents/efetivo_members/$(memberId)).data.active == true
           )
+          && (
+            !('canSelfEdit' in get(/databases/$(database)/documents/efetivo_members/$(memberId)).data)
+            || get(/databases/$(database)/documents/efetivo_members/$(memberId)).data.canSelfEdit == true
+          )
         );
+    }
+
+    function isValidEfetivoConfig(data, configId) {
+      return data.keys().hasAll([
+          'id',
+          'sectionScope',
+          'editorUids',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'sectionScope',
+          'editorUids',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && configId == 'settings'
+        && data.id == 'settings'
+        && data.sectionScope == 'siscom'
+        && data.editorUids is list
+        && data.editorUids.size() <= 40
+        && (
+          data.editorUids.size() == 0
+          || (
+            isValidId(data.editorUids[0])
+            && isValidId(data.editorUids[data.editorUids.size() - 1])
+          )
+        )
+        && isValidId(data.updatedByUid)
+        && data.updatedByName is string
+        && data.updatedByName.size() >= 1
+        && data.updatedByName.size() <= 80
+        && data.updatedAt is timestamp;
     }
 
     function isValidEfetivoMember(data, memberId) {
@@ -1387,6 +1428,7 @@ service cloud.firestore {
           'order',
           'active',
           'notifyDaily0630',
+          'canSelfEdit',
           'linkedUid',
           'linkedUsername',
           'linkedDisplayName',
@@ -1406,6 +1448,7 @@ service cloud.firestore {
         && data.order <= 200
         && (!('active' in data) || data.active is bool)
         && (!('notifyDaily0630' in data) || data.notifyDaily0630 is bool)
+        && (!('canSelfEdit' in data) || data.canSelfEdit is bool)
         && isValidOptionalId(data.linkedUid)
         && data.linkedUsername is string
         && data.linkedUsername.size() <= 60
@@ -2019,24 +2062,49 @@ service cloud.firestore {
         && (isAdmin() || isOwner(existing().uid));
     }
 
+    match /efetivo_config/{configId} {
+      allow get: if (isActiveSiscomUser() || isAdmin()) && configId == 'settings';
+      allow list: if false;
+      allow create: if isAdmin()
+        && configId == 'settings'
+        && isValidEfetivoConfig(incoming(), configId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && configId == 'settings'
+        && isValidEfetivoConfig(incoming(), configId)
+        && incoming().id == existing().id
+        && incoming().sectionScope == existing().sectionScope
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'editorUids',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
     match /efetivo_members/{memberId} {
-      allow get: if isActiveSiscomUser() && isValidEfetivoMemberId(memberId);
-      allow list: if isActiveSiscomUser() && resource.data.sectionScope == 'siscom';
-      allow create: if isActiveSiscomUser()
+      allow get: if (isActiveSiscomUser() || isAdmin()) && isValidEfetivoMemberId(memberId);
+      allow list: if (isActiveSiscomUser() || isAdmin()) && resource.data.sectionScope == 'siscom';
+      allow create: if (isActiveSiscomUser() || isAdmin())
         && isValidEfetivoMemberId(memberId)
         && isValidEfetivoMember(incoming(), memberId)
         && incoming().updatedByUid == request.auth.uid
         && incoming().updatedAt == request.time
         && (
-          isEfetivoOwner()
+          isEfetivoManager()
           || (
             isDefaultNonOwnerEfetivoMemberId(memberId)
             && incoming().linkedUid == request.auth.uid
             && (!('active' in incoming()) || incoming().active == true)
             && (!('notifyDaily0630' in incoming()) || incoming().notifyDaily0630 == true)
+            && (!('canSelfEdit' in incoming()) || incoming().canSelfEdit == true)
           )
         );
-      allow update: if isActiveSiscomUser()
+      allow update: if (isActiveSiscomUser() || isAdmin())
         && isValidEfetivoMemberId(memberId)
         && isValidEfetivoMember(incoming(), memberId)
         && incoming().id == existing().id
@@ -2045,13 +2113,14 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            isEfetivoOwner()
+            isEfetivoManager()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'rank',
               'name',
               'order',
               'active',
               'notifyDaily0630',
+              'canSelfEdit',
               'linkedUid',
               'linkedUsername',
               'linkedDisplayName',
@@ -2063,6 +2132,7 @@ service cloud.firestore {
           || (
             memberId != 'paulo_silva'
             && (!('active' in existing()) || existing().active == true)
+            && (!('canSelfEdit' in existing()) || existing().canSelfEdit == true)
             && existing().linkedUid == ''
             && incoming().linkedUid == request.auth.uid
             && incoming().name == existing().name
@@ -2081,6 +2151,7 @@ service cloud.firestore {
           || (
             memberId != 'paulo_silva'
             && (!('active' in existing()) || existing().active == true)
+            && (!('canSelfEdit' in existing()) || existing().canSelfEdit == true)
             && existing().linkedUid == request.auth.uid
             && (!('rank' in existing()) || existing().rank == '')
             && incoming().linkedUid == existing().linkedUid
@@ -2094,7 +2165,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isEfetivoOwner() && isValidEfetivoMemberId(memberId);
+      allow delete: if isEfetivoManager() && isValidEfetivoMemberId(memberId);
     }
 
     match /efetivo_records/{recordId} {

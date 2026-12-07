@@ -8,6 +8,7 @@ import {
   CalendarRange,
   Edit3,
   Maximize2,
+  UserCog,
   Users,
   X,
 } from 'lucide-react';
@@ -44,6 +45,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     popoverOpen,
     setPopoverOpen,
     setTableModalOpen,
+    openTableManager,
     notificationPermission,
     enableDailyNotification,
     sendTestDailyNotification,
@@ -86,8 +88,9 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     : null;
   const editingRecord = editingMemberId ? todayStatusByMember[editingMemberId] ?? null : null;
 
-  // Only highlight pending check-in if this user is actually in the active Efetivo table
-  const needsOwnCheckin = Boolean(myMember && !myTodayRecord);
+  // Only highlight pending check-in if this user is active in the table AND allowed to self-edit
+  const canSelfUpdateOwn = Boolean(myMember && (isOwnerEditor || myMember.canSelfEdit !== false));
+  const needsOwnCheckin = Boolean(canSelfUpdateOwn && !myTodayRecord);
 
   const handleOpenExpandedTable = () => {
     setPopoverOpen(false);
@@ -181,6 +184,16 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
+                {isOwnerEditor && (
+                  <button
+                    type="button"
+                    onClick={openTableManager}
+                    title="Gerenciar participantes e quem pode alterar"
+                    className="w-7 h-7 rounded-[8px] flex items-center justify-center text-[#E5C17B] bg-white/[0.05] hover:bg-[#C29B56]/22 border border-white/[0.1] hover:border-[#C29B56]/40 transition-colors cursor-pointer"
+                  >
+                    <UserCog className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleOpenExpandedTable}
@@ -241,7 +254,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
             ) : (
               <div className="p-3 space-y-2.5">
                 {/* Banner if logged-in active member hasn't informed their own status today */}
-                {myMember && !myTodayRecord && (
+                {myMember && canSelfUpdateOwn && !myTodayRecord && (
                   <button
                     type="button"
                     onClick={() => setEditingMemberId(myMember.id)}
@@ -364,7 +377,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                 )}
 
                 {/* Standardized 06:30 Daily Notification Row for Active Roster Members */}
-                {myMember && (
+                {myMember && canSelfUpdateOwn && myMember.notifyDaily0630 !== false && (
                   <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] px-2.5 py-2 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0 text-[11px]">
                       {notificationPermission === 'granted' ? (
@@ -413,7 +426,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                   <span className="text-[11px] text-[#8FA197]">
                     {isOwnerEditor
                       ? 'Clique em qualquer militar para alterar'
-                      : myMember
+                      : canSelfUpdateOwn
                       ? 'Clique no seu nome para alterar'
                       : 'Visualização do pronto da seção'}
                   </span>

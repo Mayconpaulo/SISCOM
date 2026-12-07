@@ -1,15 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  BellOff,
   BellRing,
   CalendarRange,
   Check,
   ChevronLeft,
   ChevronRight,
   Edit3,
+  Lock,
   Plus,
   RotateCcw,
   ShieldCheck,
   Trash2,
+  Unlock,
   UserCog,
   Users,
   X,
@@ -40,6 +45,7 @@ import {
 } from './efetivoTypes';
 
 type RangeMode = 'week' | 'fortnight' | 'month';
+type ManageTab = 'roster' | 'permissions';
 
 interface CellEditorTarget {
   member: EfetivoMember;
@@ -59,33 +65,42 @@ export const EfetivoTableModal: React.FC = () => {
     members,
     removedMembers,
     records,
+    efetivoConfig,
     todayKey,
+    isEfetivoAdmin,
     isOwnerEditor,
     myMemberId,
     tableModalOpen,
     setTableModalOpen,
+    tableManagePanelOpen,
+    setTableManagePanelOpen,
     canEditMember,
     saveMemberStatus,
     removeMemberRecord,
     addMemberToRoster,
     updateMemberDetails,
+    reorderMemberInRoster,
     removeMemberFromRoster,
     restoreMemberToRoster,
+    toggleGlobalEditorPermission,
   } = useEfetivo();
 
   const [rangeMode, setRangeMode] = useState<RangeMode>('week');
   const [anchorKey, setAnchorKey] = useState<string>(() => todayKey);
   const [cellEditor, setCellEditor] = useState<CellEditorTarget | null>(null);
 
-  // Owner-only roster management drawer state
-  const [showManagePanel, setShowManagePanel] = useState(false);
+  // Manager drawer state (synced with context so floating widget can open directly on it)
+  const [manageTab, setManageTab] = useState<ManageTab>('roster');
   const [selectedAccountToAdd, setSelectedAccountToAdd] = useState('');
   const [newRank, setNewRank] = useState('');
   const [newName, setNewName] = useState('');
+  const [newNotify0630, setNewNotify0630] = useState(true);
+  const [newCanSelfEdit, setNewCanSelfEdit] = useState(true);
   const [addingMember, setAddingMember] = useState(false);
 
   const [draftsByMember, setDraftsByMember] = useState<Record<string, MemberEditDraft>>({});
   const [savingMemberId, setSavingMemberId] = useState<EfetivoMemberId | null>(null);
+  const [togglingEditorUid, setTogglingEditorUid] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<EfetivoMemberId | null>(null);
   const [manageError, setManageError] = useState<string | null>(null);
   const [manageNotice, setManageNotice] = useState<string | null>(null);
@@ -189,12 +204,16 @@ export const EfetivoTableModal: React.FC = () => {
         linkedUid: pickedUser?.uid || '',
         linkedUsername: pickedUser?.username || '',
         linkedDisplayName: pickedUser?.displayName || '',
+        notifyDaily0630: newNotify0630,
+        canSelfEdit: newCanSelfEdit,
       });
       setSelectedAccountToAdd('');
       setNewRank('');
       setNewName('');
+      setNewNotify0630(true);
+      setNewCanSelfEdit(true);
       setManageNotice(
-        `${formatEfetivoMemberLabel({ rank: newRank.trim(), name: cleanName })} adicionado à tabela com alerta diário às 06:30.`
+        `${formatEfetivoMemberLabel({ rank: newRank.trim(), name: cleanName })} adicionado à tabela.`
       );
     } catch (err) {
       setManageError(err instanceof Error ? err.message : 'Erro ao adicionar militar.');
@@ -254,7 +273,8 @@ export const EfetivoTableModal: React.FC = () => {
         rank: finalRank,
         name: cleanName,
         order: m.order,
-        notifyDaily0630: true,
+        notifyDaily0630: m.notifyDaily0630 !== false,
+        canSelfEdit: m.canSelfEdit !== false,
         linkedUid: linkedUser?.uid || '',
         linkedUsername: linkedUser?.username || '',
         linkedDisplayName: linkedUser?.displayName || '',
@@ -271,6 +291,108 @@ export const EfetivoTableModal: React.FC = () => {
       setManageError(err instanceof Error ? err.message : 'Erro ao atualizar militar.');
     } finally {
       setSavingMemberId(null);
+    }
+  };
+
+  const handleToggleMemberFlag = async (
+    m: EfetivoMember,
+    field: 'notifyDaily0630' | 'canSelfEdit'
+  ) => {
+    setSavingMemberId(m.id);
+    setManageError(null);
+    setManageNotice(null);
+    try {
+      const nextNotify =
+        field === 'notifyDaily0630' ? m.notifyDaily0630 === false : m.notifyDaily0630 !== false;
+      const nextSelfEdit =
+        field === 'canSelfEdit' ? m.canSelfEdit === false : m.canSelfEdit !== false;
+
+      await updateMemberDetails({
+        memberId: m.id,
+        rank: m.rank,
+        name: m.name,
+        order: m.order,
+        notifyDaily0630: nextNotify,
+        canSelfEdit: nextSelfEdit,
+        linkedUid: m.linkedUid || '',
+        linkedUsername: m.linkedUsername || '',
+        linkedDisplayName: m.linkedDisplayName || '',
+      });
+      const label = formatEfetivoMemberLabel(m);
+      setManageNotice(
+        field === 'notifyDaily0630'
+          ? `Alerta 06:30 ${nextNotify ? 'ativado' : 'desativado'} para ${label}.`
+          : `${label}: ${
+              nextSelfEdit
+                ? 'pode alterar o próprio pronto'
+                : 'alteração restrita somente a gestores'
+            }.`
+      );
+    } catch (err) {
+      setManageError(err instanceof Error ? err.message : 'Erro ao atualizar configuração.');
+    } finally {
+      setSavingMemberId(null);
+    }
+  };
+
+  const handleReorderMember = async (m: EfetivoMember, direction: -1 | 1) => {
+    setSavingMemberId(m.id);
+    setManageError(null);
+    try {
+      await reorderMemberInRoster(m.id, direction);
+    } catch (err) {
+      setManageError(err instanceof Error ? err.message : 'Erro ao reordenar tabela.');
+    } finally {
+      setSavingMemberId(null);
+    }
+  };
+
+  const handleQuickAddAccount = async (user: {
+    uid: string;
+    username: string;
+    displayName: string;
+  }) => {
+    setTogglingEditorUid(user.uid);
+    setManageError(null);
+    setManageNotice(null);
+    try {
+      const parsed = parseRankAndWarName(user.displayName);
+      await addMemberToRoster({
+        rank: parsed.rank,
+        name: parsed.warName || user.displayName,
+        linkedUid: user.uid,
+        linkedUsername: user.username,
+        linkedDisplayName: user.displayName,
+        notifyDaily0630: true,
+        canSelfEdit: true,
+      });
+      setManageNotice(`${user.displayName} incluído na tabela do Pronto da Seção.`);
+    } catch (err) {
+      setManageError(err instanceof Error ? err.message : 'Erro ao incluir militar na tabela.');
+    } finally {
+      setTogglingEditorUid(null);
+    }
+  };
+
+  const handleToggleGlobalEditor = async (
+    uid: string,
+    label: string,
+    currentlyAllowed: boolean
+  ) => {
+    setTogglingEditorUid(uid);
+    setManageError(null);
+    setManageNotice(null);
+    try {
+      await toggleGlobalEditorPermission(uid, label, !currentlyAllowed);
+      setManageNotice(
+        !currentlyAllowed
+          ? `${label} agora pode alterar o pronto de todos os militares e gerenciar a tabela.`
+          : `${label} não tem mais permissão para alterar o pronto de outros militares.`
+      );
+    } catch (err) {
+      setManageError(err instanceof Error ? err.message : 'Erro ao atualizar permissão.');
+    } finally {
+      setTogglingEditorUid(null);
     }
   };
 
@@ -310,7 +432,7 @@ export const EfetivoTableModal: React.FC = () => {
       open={tableModalOpen}
       onClose={() => {
         setCellEditor(null);
-        setShowManagePanel(false);
+        setTableManagePanelOpen(false);
         setConfirmRemoveId(null);
         setTableModalOpen(false);
       }}
@@ -375,17 +497,17 @@ export const EfetivoTableModal: React.FC = () => {
             </span>
           </div>
 
-          {/* Owner-only Manage Roster Button */}
+          {/* Manager Roster & Permissions Button */}
           {isOwnerEditor && (
             <button
               type="button"
               onClick={() => {
                 setManageError(null);
                 setManageNotice(null);
-                setShowManagePanel((prev) => !prev);
+                setTableManagePanelOpen((prev) => !prev);
               }}
               className={`siscom-btn !min-h-[34px] !px-3 text-xs ${
-                showManagePanel ? 'siscom-btn-primary' : 'siscom-btn-secondary'
+                tableManagePanelOpen ? 'siscom-btn-primary' : 'siscom-btn-secondary'
               }`}
             >
               <UserCog className="w-3.5 h-3.5" />
@@ -394,32 +516,60 @@ export const EfetivoTableModal: React.FC = () => {
           )}
         </div>
 
-        {/* Owner-only Roster Management Drawer (Add / Edit Rank & Account / Remove / Restore) */}
-        {isOwnerEditor && showManagePanel && (
+        {/* Manager Drawer: Participating Roster + Permissions ("Quem pode mudar") */}
+        {isOwnerEditor && tableManagePanelOpen && (
           <div className="rounded-xl border border-[#C9A961]/35 bg-[#111914]/95 p-4 space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#F4E6C4]">
                 <ShieldCheck className="w-4 h-4 text-[#E5C17B] shrink-0" />
-                <span>Gerenciar militares da tabela e alerta padrão às 06:30</span>
+                <span>Gerenciar Pronto da Seção</span>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowManagePanel(false);
-                  setConfirmRemoveId(null);
-                }}
-                className="text-[#98A89F] hover:text-white cursor-pointer"
-                aria-label="Fechar gerenciamento de efetivo"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="flex items-start gap-2 rounded-lg border border-[#83B499]/25 bg-[#122219]/70 px-3 py-2 text-[11px] text-[#BBD2C5]">
-              <BellRing className="w-3.5 h-3.5 text-[#83B499] shrink-0 mt-0.5" />
-              <span>
-                Os militares listados abaixo recebem o pop-up automático ao entrar <strong>antes das 07:00</strong> e a notificação às <strong>06:30</strong> no celular (<strong>segunda a sexta, exceto feriados</strong>, quando permitirem notificações no aparelho).
-              </span>
+              <div className="flex items-center gap-2">
+                {/* Management Sub-Tabs */}
+                <div className="inline-flex items-center rounded-lg border border-white/[0.1] bg-[#0A110D] p-0.5 gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManageTab('roster');
+                      setManageError(null);
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                      manageTab === 'roster'
+                        ? 'bg-[#C9A961]/24 text-[#F6E6BF] border border-[#D8B46E]/45'
+                        : 'text-[#9EB0A6] hover:text-white'
+                    }`}
+                  >
+                    Participantes ({members.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManageTab('permissions');
+                      setManageError(null);
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                      manageTab === 'permissions'
+                        ? 'bg-[#C9A961]/24 text-[#F6E6BF] border border-[#D8B46E]/45'
+                        : 'text-[#9EB0A6] hover:text-white'
+                    }`}
+                  >
+                    Quem pode mudar
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTableManagePanelOpen(false);
+                    setConfirmRemoveId(null);
+                  }}
+                  className="text-[#98A89F] hover:text-white cursor-pointer"
+                  aria-label="Fechar gerenciamento de efetivo"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {manageError && (
@@ -433,235 +583,483 @@ export const EfetivoTableModal: React.FC = () => {
               </div>
             )}
 
-            {/* Add New Military Member Form */}
-            <form
-              onSubmit={handleAddMember}
-              className="rounded-xl border border-white/[0.08] bg-[#0A110D]/90 p-3 space-y-2.5"
-            >
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#DFBC75]">
-                Adicionar militar à tabela
-              </div>
+            {manageTab === 'roster' ? (
+              <div className="space-y-4">
+                <div className="flex items-start gap-2 rounded-lg border border-[#83B499]/25 bg-[#122219]/70 px-3 py-2 text-[11px] text-[#BBD2C5]">
+                  <BellRing className="w-3.5 h-3.5 text-[#83B499] shrink-0 mt-0.5" />
+                  <span>
+                    Militares ativos recebem o pop-up ao entrar <strong>antes das 07:00</strong> e a notificação às <strong>06:30</strong> (<strong>seg a sex, exceto feriados</strong>). Você pode ligar/desligar o alerta, reordenar, editar graduação ou definir quem pode alterar o próprio pronto.
+                  </span>
+                </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <div className="sm:col-span-4 space-y-1">
-                  <label className="text-[10px] font-medium text-[#9EB0A6]">
-                    Conta do aplicativo (preenche automático)
-                  </label>
-                  <select
-                    value={selectedAccountToAdd}
-                    onChange={(e) => handleSelectAccountToAdd(e.target.value)}
-                    className="siscom-input !min-h-[36px] !py-1 text-xs"
-                  >
-                    <option value="">Selecionar conta cadastrada...</option>
-                    {unlinkedAccountsToAdd.map((u) => (
-                      <option key={u.uid} value={u.uid}>
-                        {u.displayName} (@{u.username})
-                      </option>
+                {/* Add New Military Member Form */}
+                <form
+                  onSubmit={handleAddMember}
+                  className="rounded-xl border border-white/[0.08] bg-[#0A110D]/90 p-3 space-y-2.5"
+                >
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#DFBC75]">
+                    Adicionar militar à tabela
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <div className="sm:col-span-4 space-y-1">
+                      <label className="text-[10px] font-medium text-[#9EB0A6]">
+                        Conta do aplicativo (preenche automático)
+                      </label>
+                      <select
+                        value={selectedAccountToAdd}
+                        onChange={(e) => handleSelectAccountToAdd(e.target.value)}
+                        className="siscom-input !min-h-[36px] !py-1 text-xs"
+                      >
+                        <option value="">Selecionar conta cadastrada...</option>
+                        {unlinkedAccountsToAdd.map((u) => (
+                          <option key={u.uid} value={u.uid}>
+                            {u.displayName} (@{u.username})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-2 space-y-1">
+                      <label className="text-[10px] font-medium text-[#9EB0A6]">Graduação</label>
+                      <input
+                        type="text"
+                        list="efetivo-rank-suggestions"
+                        maxLength={40}
+                        value={newRank}
+                        onChange={(e) => setNewRank(e.target.value)}
+                        placeholder="Ex.: 3º Sgt"
+                        className="siscom-input !min-h-[36px] !py-1 text-xs"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-4 space-y-1">
+                      <label className="text-[10px] font-medium text-[#9EB0A6]">
+                        Nome de guerra *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={80}
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        placeholder="Ex.: Silva"
+                        className="siscom-input !min-h-[36px] !py-1 text-xs"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 flex items-end">
+                      <button
+                        type="submit"
+                        disabled={addingMember}
+                        className="w-full siscom-btn siscom-btn-primary !min-h-[36px] !px-3 text-xs"
+                      >
+                        {addingMember ? (
+                          <SiscomSpinner className="w-3.5 h-3.5" />
+                        ) : (
+                          <Plus className="w-3.5 h-3.5" />
+                        )}
+                        <span>Adicionar</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4 pt-0.5 text-[11px] text-[#B7C8BF]">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={newNotify0630}
+                        onChange={(e) => setNewNotify0630(e.target.checked)}
+                        className="accent-[#C9A961] rounded"
+                      />
+                      <span>Receber alerta 06:30 (seg–sex)</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={newCanSelfEdit}
+                        onChange={(e) => setNewCanSelfEdit(e.target.checked)}
+                        className="accent-[#C9A961] rounded"
+                      />
+                      <span>Pode alterar o próprio pronto</span>
+                    </label>
+                  </div>
+
+                  <datalist id="efetivo-rank-suggestions">
+                    {EFETIVO_RANK_SUGGESTIONS.map((r) => (
+                      <option key={r} value={r} />
                     ))}
-                  </select>
-                </div>
+                  </datalist>
+                </form>
 
-                <div className="sm:col-span-2 space-y-1">
-                  <label className="text-[10px] font-medium text-[#9EB0A6]">Graduação</label>
-                  <input
-                    type="text"
-                    list="efetivo-rank-suggestions"
-                    maxLength={40}
-                    value={newRank}
-                    onChange={(e) => setNewRank(e.target.value)}
-                    placeholder="Ex.: 3º Sgt"
-                    className="siscom-input !min-h-[36px] !py-1 text-xs"
-                  />
-                </div>
+                {/* Current Active Roster Cards */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9EB0A6]">
+                    Militares participantes ({members.length})
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {members.map((m, idx) => {
+                      const draft = getDraft(m);
+                      const isDirty =
+                        draft.rank.trim() !== (m.rank || '').trim() ||
+                        draft.name.trim() !== m.name.trim() ||
+                        draft.linkedUid !== (m.linkedUid || '');
+                      const isBusy = savingMemberId === m.id;
+                      const confirmingRemove = confirmRemoveId === m.id;
+                      const notifyOn = m.notifyDaily0630 !== false;
+                      const selfEditOn = m.canSelfEdit !== false;
 
-                <div className="sm:col-span-4 space-y-1">
-                  <label className="text-[10px] font-medium text-[#9EB0A6]">Nome de guerra *</label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={80}
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    placeholder="Ex.: Silva"
-                    className="siscom-input !min-h-[36px] !py-1 text-xs"
-                  />
-                </div>
+                      return (
+                        <div
+                          key={m.id}
+                          className="rounded-xl border border-white/[0.08] bg-[#0A110D]/85 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[10px] font-mono text-[#7D9186] w-4 shrink-0">
+                                {idx + 1}.
+                              </span>
+                              <span className="text-xs font-semibold text-[#F4E6C4] truncate">
+                                {formatEfetivoMemberLabel(m)}
+                              </span>
+                            </div>
 
-                <div className="sm:col-span-2 flex items-end">
-                  <button
-                    type="submit"
-                    disabled={addingMember}
-                    className="w-full siscom-btn siscom-btn-primary !min-h-[36px] !px-3 text-xs"
-                  >
-                    {addingMember ? (
-                      <SiscomSpinner className="w-3.5 h-3.5" />
-                    ) : (
-                      <Plus className="w-3.5 h-3.5" />
-                    )}
-                    <span>Adicionar</span>
-                  </button>
-                </div>
-              </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isBusy || idx === 0}
+                                onClick={() => void handleReorderMember(m, -1)}
+                                title="Mover para cima"
+                                className="w-6 h-6 rounded-md flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowUp className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy || idx === members.length - 1}
+                                onClick={() => void handleReorderMember(m, 1)}
+                                title="Mover para baixo"
+                                className="w-6 h-6 rounded-md flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowDown className="w-3 h-3" />
+                              </button>
 
-              <datalist id="efetivo-rank-suggestions">
-                {EFETIVO_RANK_SUGGESTIONS.map((r) => (
-                  <option key={r} value={r} />
-                ))}
-              </datalist>
-            </form>
+                              {confirmingRemove ? (
+                                <div className="inline-flex items-center gap-1 ml-1">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleRemoveMember(m)}
+                                    className="px-2 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-[10px] font-semibold text-rose-100 hover:bg-rose-500/35 cursor-pointer"
+                                  >
+                                    Confirmar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmRemoveId(null)}
+                                    className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[10px] text-[#9EB0A6] hover:text-white cursor-pointer"
+                                  >
+                                    Não
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => setConfirmRemoveId(m.id)}
+                                  title={`Retirar ${formatEfetivoMemberLabel(m)} da tabela`}
+                                  className="w-6 h-6 rounded-md flex items-center justify-center text-[#98A89F] hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
 
-            {/* Current Active Roster Cards */}
-            <div className="space-y-2">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9EB0A6]">
-                Militares na tabela ({members.length})
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {members.map((m) => {
-                  const draft = getDraft(m);
-                  const isDirty =
-                    draft.rank.trim() !== (m.rank || '').trim() ||
-                    draft.name.trim() !== m.name.trim() ||
-                    draft.linkedUid !== (m.linkedUid || '');
-                  const isBusy = savingMemberId === m.id;
-                  const confirmingRemove = confirmRemoveId === m.id;
+                          <div className="grid grid-cols-12 gap-1.5">
+                            <input
+                              type="text"
+                              list="efetivo-rank-suggestions"
+                              maxLength={40}
+                              value={draft.rank}
+                              onChange={(e) => updateDraft(m, { rank: e.target.value })}
+                              placeholder="Grad."
+                              aria-label={`Graduação de ${m.name}`}
+                              className="col-span-4 siscom-input !min-h-[32px] !py-1 !px-2 text-xs"
+                            />
+                            <input
+                              type="text"
+                              maxLength={80}
+                              value={draft.name}
+                              onChange={(e) => updateDraft(m, { name: e.target.value })}
+                              placeholder="Nome de guerra"
+                              aria-label={`Nome de ${m.name}`}
+                              className="col-span-8 siscom-input !min-h-[32px] !py-1 !px-2 text-xs"
+                            />
+                          </div>
 
-                  return (
-                    <div
-                      key={m.id}
-                      className="rounded-xl border border-white/[0.08] bg-[#0A110D]/85 p-3 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-xs font-semibold text-[#F4E6C4] truncate">
-                          {formatEfetivoMemberLabel(m)}
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span
-                            title="Notificação às 06:30 (segunda a sexta, exceto feriados)"
-                            className="inline-flex items-center gap-1 text-[10px] font-mono text-[#83B499] px-1.5 py-0.5 rounded bg-[#2D5A43]/25 border border-[#83B499]/25"
-                          >
-                            <BellRing className="w-2.5 h-2.5" />
-                            06:30
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {activeUsersForLink.length > 0 && (
+                              <select
+                                disabled={isBusy}
+                                value={draft.linkedUid}
+                                onChange={(e) => {
+                                  const nextUid = e.target.value;
+                                  const u = activeUsersForLink.find((x) => x.uid === nextUid);
+                                  const autoRank =
+                                    !draft.rank.trim() && u
+                                      ? parseRankAndWarName(u.displayName).rank
+                                      : draft.rank;
+                                  updateDraft(m, { linkedUid: nextUid, rank: autoRank });
+                                }}
+                                aria-label={`Conta vinculada de ${m.name}`}
+                                className="flex-1 siscom-input !min-h-[32px] !py-1 text-xs"
+                              >
+                                <option value="">Sem vínculo fixo (automático)</option>
+                                {activeUsersForLink.map((u) => (
+                                  <option key={u.uid} value={u.uid}>
+                                    {u.displayName} (@{u.username})
+                                  </option>
+                                ))}
+                              </select>
+                            )}
 
-                          {confirmingRemove ? (
-                            <div className="inline-flex items-center gap-1">
+                            {isDirty && (
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => void handleRemoveMember(m)}
-                                className="px-2 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-[10px] font-semibold text-rose-100 hover:bg-rose-500/35 cursor-pointer"
+                                onClick={() => void handleSaveMemberRow(m)}
+                                className="siscom-btn siscom-btn-primary !min-h-[32px] !px-2.5 text-xs shrink-0"
                               >
-                                Confirmar
+                                {isBusy ? (
+                                  <SiscomSpinner className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5" />
+                                )}
+                                <span>Salvar</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmRemoveId(null)}
-                                className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[10px] text-[#9EB0A6] hover:text-white cursor-pointer"
-                              >
-                                Não
-                              </button>
-                            </div>
-                          ) : (
+                            )}
+                          </div>
+
+                          {/* Instant Per-Member Controls (06:30 Alert & Self-Edit Permission) */}
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.06]">
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => setConfirmRemoveId(m.id)}
-                              title={`Retirar ${formatEfetivoMemberLabel(m)} da tabela`}
-                              className="w-7 h-7 rounded-lg flex items-center justify-center text-[#98A89F] hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer"
+                              onClick={() => void handleToggleMemberFlag(m, 'notifyDaily0630')}
+                              title="Ligar ou desligar o alerta às 06:30 (seg–sex, exceto feriados)"
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+                                notifyOn
+                                  ? 'bg-[#2D5A43]/28 border-[#83B499]/35 text-[#A7D7BC]'
+                                  : 'bg-white/[0.03] border-white/[0.1] text-[#84968C]'
+                              }`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              {notifyOn ? (
+                                <BellRing className="w-3 h-3" />
+                              ) : (
+                                <BellOff className="w-3 h-3" />
+                              )}
+                              <span>{notifyOn ? 'Alerta 06:30: ON' : 'Alerta 06:30: OFF'}</span>
                             </button>
-                          )}
+
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleToggleMemberFlag(m, 'canSelfEdit')}
+                              title="Controla se este militar pode atualizar o próprio pronto ou se apenas gestores alteram"
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+                                selfEditOn
+                                  ? 'bg-[#C9A961]/18 border-[#D8B46E]/40 text-[#F4E3B8]'
+                                  : 'bg-rose-500/14 border-rose-400/35 text-rose-200'
+                              }`}
+                            >
+                              {selfEditOn ? (
+                                <Unlock className="w-3 h-3" />
+                              ) : (
+                                <Lock className="w-3 h-3" />
+                              )}
+                              <span>
+                                {selfEditOn ? 'Edita o próprio: SIM' : 'Somente gestores'}
+                              </span>
+                            </button>
+                          </div>
                         </div>
-                      </div>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                      <div className="grid grid-cols-12 gap-1.5">
-                        <input
-                          type="text"
-                          list="efetivo-rank-suggestions"
-                          maxLength={40}
-                          value={draft.rank}
-                          onChange={(e) => updateDraft(m, { rank: e.target.value })}
-                          placeholder="Grad."
-                          aria-label={`Graduação de ${m.name}`}
-                          className="col-span-4 siscom-input !min-h-[32px] !py-1 !px-2 text-xs"
-                        />
-                        <input
-                          type="text"
-                          maxLength={80}
-                          value={draft.name}
-                          onChange={(e) => updateDraft(m, { name: e.target.value })}
-                          placeholder="Nome de guerra"
-                          aria-label={`Nome de ${m.name}`}
-                          className="col-span-8 siscom-input !min-h-[32px] !py-1 !px-2 text-xs"
-                        />
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <select
-                          disabled={isBusy}
-                          value={draft.linkedUid}
-                          onChange={(e) => {
-                            const nextUid = e.target.value;
-                            const u = activeUsersForLink.find((x) => x.uid === nextUid);
-                            const autoRank =
-                              !draft.rank.trim() && u
-                                ? parseRankAndWarName(u.displayName).rank
-                                : draft.rank;
-                            updateDraft(m, { linkedUid: nextUid, rank: autoRank });
-                          }}
-                          aria-label={`Conta vinculada de ${m.name}`}
-                          className="flex-1 siscom-input !min-h-[32px] !py-1 text-xs"
+                {/* Removed Members (1-click Restore) */}
+                {removedMembers.length > 0 && (
+                  <div className="pt-2 border-t border-white/[0.08] space-y-2">
+                    <div className="text-[11px] font-medium text-[#8FA197]">
+                      Fora da tabela (clique para voltar a participar)
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {removedMembers.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          disabled={savingMemberId === m.id}
+                          onClick={() => void handleRestoreMember(m)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.09] text-xs text-[#C8D4CD] transition-colors cursor-pointer"
                         >
-                          <option value="">Sem vínculo fixo (automático)</option>
-                          {activeUsersForLink.map((u) => (
-                            <option key={u.uid} value={u.uid}>
-                              {u.displayName} (@{u.username})
-                            </option>
-                          ))}
-                        </select>
+                          <RotateCcw className="w-3 h-3 text-[#E5C17B]" />
+                          <span>{formatEfetivoMemberLabel(m)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Tab 2: Quem pode mudar (Global Editors + Per-member Self-Edit) */
+              <div className="space-y-4">
+                <div className="rounded-xl border border-white/[0.08] bg-[#0A110D]/90 p-3.5 space-y-3">
+                  <div>
+                    <div className="text-xs font-semibold text-[#F4E6C4]">
+                      Quem pode mudar o pronto de TODOS os militares
+                    </div>
+                    <p className="text-[11px] text-[#98A89F] mt-0.5">
+                      Administradores já têm acesso total. Ative abaixo outros militares ou usuários que também poderão editar o pronto de toda a seção e gerenciar participantes.
+                    </p>
+                  </div>
 
-                        {isDirty && (
+                  {!isEfetivoAdmin ? (
+                    <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs text-[#A8B8AF]">
+                      Apenas administradores do sistema podem conceder ou remover permissão geral de edição para outras contas.
+                    </div>
+                  ) : activeUsersForLink.length === 0 ? (
+                    <div className="text-xs text-[#8FA197]">
+                      Nenhuma conta cadastrada encontrada.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#0D1511]/80 overflow-hidden max-h-[260px] overflow-y-auto">
+                      {activeUsersForLink.map((u) => {
+                        const isSysAdmin = u.role === 'admin';
+                        const isDelegated = efetivoConfig.editorUids.includes(u.uid);
+                        const participates = linkedUidsSet.has(u.uid);
+                        const busy = togglingEditorUid === u.uid;
+
+                        return (
+                          <div
+                            key={u.uid}
+                            className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-semibold text-[#EDF3EF] truncate">
+                                  {u.displayName}
+                                </span>
+                                <span className="text-[10px] font-mono text-[#84968C]">
+                                  @{u.username}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-[#8FA197] mt-0.5">
+                                {participates
+                                  ? 'Participa da tabela de efetivo'
+                                  : 'Não participa da tabela de efetivo'}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {!participates && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleQuickAddAccount(u)}
+                                  className="px-2 py-1 rounded-md border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.09] text-[10px] font-medium text-[#D6E1DB] transition-colors cursor-pointer"
+                                >
+                                  + Participar
+                                </button>
+                              )}
+
+                              {isSysAdmin ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#D8B46E]/45 bg-[#C9A961]/18 text-[10px] font-semibold text-[#F6E6BF]">
+                                  <ShieldCheck className="w-3 h-3" />
+                                  <span>Administrador (total)</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void handleToggleGlobalEditor(
+                                      u.uid,
+                                      u.displayName,
+                                      isDelegated
+                                    )
+                                  }
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                    isDelegated
+                                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-100 hover:bg-emerald-500/28'
+                                      : 'bg-white/[0.04] border-white/[0.12] text-[#A9B9B0] hover:bg-white/[0.09] hover:text-white'
+                                  }`}
+                                >
+                                  {busy ? (
+                                    <SiscomSpinner className="w-3 h-3" />
+                                  ) : isDelegated ? (
+                                    <Check className="w-3 h-3" />
+                                  ) : (
+                                    <Lock className="w-3 h-3" />
+                                  )}
+                                  <span>
+                                    {isDelegated ? 'Pode mudar de todos' : 'Somente o próprio'}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Quick Per-Participant Self-Edit Summary */}
+                <div className="rounded-xl border border-white/[0.08] bg-[#0A110D]/90 p-3.5 space-y-2.5">
+                  <div>
+                    <div className="text-xs font-semibold text-[#F4E6C4]">
+                      Edição individual de cada participante
+                    </div>
+                    <p className="text-[11px] text-[#98A89F] mt-0.5">
+                      Escolha se cada militar da tabela pode atualizar a própria condição ou se somente gestores podem alterá-la.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {members.map((m) => {
+                      const selfEditOn = m.canSelfEdit !== false;
+                      const busy = savingMemberId === m.id;
+                      return (
+                        <div
+                          key={m.id}
+                          className="rounded-lg border border-white/[0.07] bg-[#0D1511]/85 px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <span className="text-xs font-medium text-[#EDF3EF] truncate">
+                            {formatEfetivoMemberLabel(m)}
+                          </span>
                           <button
                             type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleSaveMemberRow(m)}
-                            className="siscom-btn siscom-btn-primary !min-h-[32px] !px-2.5 text-xs shrink-0"
+                            disabled={busy}
+                            onClick={() => void handleToggleMemberFlag(m, 'canSelfEdit')}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                              selfEditOn
+                                ? 'bg-[#C9A961]/18 border-[#D8B46E]/45 text-[#F6E6BF]'
+                                : 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                            }`}
                           >
-                            {isBusy ? (
-                              <SiscomSpinner className="w-3.5 h-3.5" />
+                            {selfEditOn ? (
+                              <Unlock className="w-3 h-3" />
                             ) : (
-                              <Check className="w-3.5 h-3.5" />
+                              <Lock className="w-3 h-3" />
                             )}
-                            <span>Salvar</span>
+                            <span>{selfEditOn ? 'Edita o próprio' : 'Só gestores'}</span>
                           </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Removed Members (1-click Restore) */}
-            {removedMembers.length > 0 && (
-              <div className="pt-1 border-t border-white/[0.08] space-y-2">
-                <div className="text-[11px] font-medium text-[#8FA197]">
-                  Retirados da tabela (clique para reincluir)
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {removedMembers.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      disabled={savingMemberId === m.id}
-                      onClick={() => void handleRestoreMember(m)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.09] text-xs text-[#C8D4CD] transition-colors cursor-pointer"
-                    >
-                      <RotateCcw className="w-3 h-3 text-[#E5C17B]" />
-                      <span>{formatEfetivoMemberLabel(m)}</span>
-                    </button>
-                  ))}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}

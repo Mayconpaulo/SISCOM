@@ -16,6 +16,7 @@ import { logActivity } from '../../core/audit/activityLogger';
 import {
   EFETIVO_DEFAULT_ROSTER,
   EFETIVO_STATUS_META,
+  EfetivoConfig,
   EfetivoMember,
   EfetivoMemberId,
   EfetivoRecord,
@@ -28,6 +29,8 @@ import {
 
 const MEMBERS_COLLECTION = 'efetivo_members';
 const RECORDS_COLLECTION = 'efetivo_records';
+const CONFIG_COLLECTION = 'efetivo_config';
+const CONFIG_DOC_ID = 'settings';
 
 export function buildDefaultMembersList(): EfetivoMember[] {
   return EFETIVO_DEFAULT_ROSTER.map((seed) => ({
@@ -37,11 +40,111 @@ export function buildDefaultMembersList(): EfetivoMember[] {
     order: seed.order,
     active: true,
     notifyDaily0630: true,
+    canSelfEdit: true,
     linkedUid: '',
     linkedUsername: '',
     linkedDisplayName: '',
     sectionScope: 'siscom',
   }));
+}
+
+export function buildDefaultEfetivoConfig(): EfetivoConfig {
+  return {
+    id: 'settings',
+    sectionScope: 'siscom',
+    editorUids: [],
+  };
+}
+
+export function subscribeEfetivoConfig(
+  onData: (config: EfetivoConfig) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const path = `${CONFIG_COLLECTION}/${CONFIG_DOC_ID}`;
+  const ref = doc(db, CONFIG_COLLECTION, CONFIG_DOC_ID);
+
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(buildDefaultEfetivoConfig());
+        return;
+      }
+      const raw = snap.data() as Partial<EfetivoConfig>;
+      const editorUids = Array.isArray(raw.editorUids)
+        ? raw.editorUids
+            .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+            .slice(0, 40)
+        : [];
+      onData({
+        id: 'settings',
+        sectionScope: 'siscom',
+        editorUids,
+        updatedByUid: raw.updatedByUid,
+        updatedByName: raw.updatedByName,
+        updatedAt: raw.updatedAt,
+      });
+    },
+    (err) => {
+      if (onError) {
+        onError(err instanceof Error ? err : new Error(String(err)));
+      }
+      try {
+        handleFirestoreError(err, OperationType.GET, path);
+      } catch {
+        // Structured error logged
+      }
+    }
+  );
+}
+
+export async function saveEfetivoEditorUids(params: {
+  editorUids: string[];
+  actorUid: string;
+  actorName: string;
+  auditSummary?: string;
+}): Promise<void> {
+  const path = `${CONFIG_COLLECTION}/${CONFIG_DOC_ID}`;
+  const ref = doc(db, CONFIG_COLLECTION, CONFIG_DOC_ID);
+  const cleanUids = Array.from(
+    new Set(
+      params.editorUids
+        .map((u) => u.trim())
+        .filter((u) => /^[a-zA-Z0-9_-]{1,128}$/.test(u))
+    )
+  ).slice(0, 40);
+  const cleanActorName = clampName(params.actorName, 'Administrador');
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        editorUids: cleanUids,
+        updatedByUid: params.actorUid,
+        updatedByName: cleanActorName,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: CONFIG_DOC_ID,
+        sectionScope: 'siscom',
+        editorUids: cleanUids,
+        updatedByUid: params.actorUid,
+        updatedByName: cleanActorName,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    void logActivity({
+      module: 'efetivo',
+      action: 'update_permissions',
+      summary:
+        params.auditSummary ||
+        `Atualizou lista de gestores autorizados no Pronto da Seção (${cleanUids.length})`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
 }
 
 function buildDefaultMembersMap(): Map<EfetivoMemberId, EfetivoMember> {
@@ -85,6 +188,7 @@ export function subscribeEfetivoMembers(
           active: typeof raw.active === 'boolean' ? raw.active : true,
           notifyDaily0630:
             typeof raw.notifyDaily0630 === 'boolean' ? raw.notifyDaily0630 : true,
+          canSelfEdit: typeof raw.canSelfEdit === 'boolean' ? raw.canSelfEdit : true,
           linkedUid: typeof raw.linkedUid === 'string' ? raw.linkedUid : '',
           linkedUsername: typeof raw.linkedUsername === 'string' ? raw.linkedUsername : '',
           linkedDisplayName:
@@ -225,6 +329,7 @@ export async function claimOwnEfetivoMember(params: {
         order: seed.order,
         active: true,
         notifyDaily0630: true,
+        canSelfEdit: true,
         linkedUid: params.uid,
         linkedUsername: params.username.trim().slice(0, 60),
         linkedDisplayName: actorName,
@@ -255,6 +360,8 @@ export async function addEfetivoMember(params: {
   linkedUid?: string;
   linkedUsername?: string;
   linkedDisplayName?: string;
+  notifyDaily0630?: boolean;
+  canSelfEdit?: boolean;
   order: number;
   existingIds: string[];
   actorUid: string;
@@ -283,7 +390,8 @@ export async function addEfetivoMember(params: {
       name: cleanName,
       order: Math.max(1, Math.min(200, Math.round(params.order))),
       active: true,
-      notifyDaily0630: true,
+      notifyDaily0630: params.notifyDaily0630 !== false,
+      canSelfEdit: params.canSelfEdit !== false,
       linkedUid: (params.linkedUid || '').trim(),
       linkedUsername: (params.linkedUsername || '').trim().slice(0, 60),
       linkedDisplayName: (params.linkedDisplayName || '').trim().slice(0, 80),
@@ -317,6 +425,7 @@ export async function upsertEfetivoMemberDetails(params: {
   order: number;
   active?: boolean;
   notifyDaily0630?: boolean;
+  canSelfEdit?: boolean;
   linkedUid: string;
   linkedUsername: string;
   linkedDisplayName: string;
@@ -340,6 +449,7 @@ export async function upsertEfetivoMemberDetails(params: {
   const cleanActorName = clampName(params.actorName, 'Administrador');
   const nextActive = params.active !== false;
   const nextNotify = params.notifyDaily0630 !== false;
+  const nextSelfEdit = params.canSelfEdit !== false;
 
   try {
     const existingSnap = await getDoc(ref);
@@ -350,6 +460,7 @@ export async function upsertEfetivoMemberDetails(params: {
         order: Math.max(1, Math.min(200, Math.round(params.order))),
         active: nextActive,
         notifyDaily0630: nextNotify,
+        canSelfEdit: nextSelfEdit,
         linkedUid: params.linkedUid.trim(),
         linkedUsername: params.linkedUsername.trim().slice(0, 60),
         linkedDisplayName: params.linkedDisplayName.trim().slice(0, 80),
@@ -365,6 +476,7 @@ export async function upsertEfetivoMemberDetails(params: {
         order: Math.max(1, Math.min(200, Math.round(params.order))),
         active: nextActive,
         notifyDaily0630: nextNotify,
+        canSelfEdit: nextSelfEdit,
         linkedUid: params.linkedUid.trim(),
         linkedUsername: params.linkedUsername.trim().slice(0, 60),
         linkedDisplayName: params.linkedDisplayName.trim().slice(0, 80),
@@ -389,7 +501,7 @@ export async function upsertEfetivoMemberDetails(params: {
 }
 
 /**
- * Owner-only operation to remove a military member from the active Efetivo table.
+ * Manager operation to remove a military member from the active Efetivo table.
  * Soft-removes (`active: false`, clears `linkedUid`) so historical records stay intact
  * and the removed user stops receiving popups and 06:30 notifications.
  */
@@ -406,6 +518,7 @@ export async function removeEfetivoMemberFromTable(params: {
     order: params.member.order,
     active: false,
     notifyDaily0630: false,
+    canSelfEdit: params.member.canSelfEdit !== false,
     linkedUid: '',
     linkedUsername: '',
     linkedDisplayName: '',
@@ -429,6 +542,7 @@ export async function restoreEfetivoMemberToTable(params: {
     order: params.member.order,
     active: true,
     notifyDaily0630: true,
+    canSelfEdit: true,
     linkedUid: params.member.linkedUid || '',
     linkedUsername: params.member.linkedUsername || '',
     linkedDisplayName: params.member.linkedDisplayName || '',

@@ -97,10 +97,21 @@ export interface EfetivoMember {
   order: number;
   active: boolean;
   notifyDaily0630: boolean;
+  canSelfEdit: boolean;
   linkedUid: string;
   linkedUsername: string;
   linkedDisplayName: string;
   sectionScope: 'siscom';
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: Timestamp;
+}
+
+export interface EfetivoConfig {
+  id: 'settings';
+  sectionScope: 'siscom';
+  /** UIDs of non-admin SISCOM users authorized to edit everyone's Pronto da Seção. */
+  editorUids: string[];
   updatedByUid?: string;
   updatedByName?: string;
   updatedAt?: Timestamp;
