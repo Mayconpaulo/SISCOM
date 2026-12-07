@@ -150,7 +150,11 @@ export async function syncEfetivoDailyPush(params: {
       }),
     });
     if (resp.ok && subscriptionJson) {
-      return 'active';
+      // Sem remetente no servidor desde 07/12/2026 (varredura automática
+      // de lembretes removida): os alertas são só locais (service worker
+      // + verificação em primeiro plano). A inscrição continua
+      // sincronizada para um eventual remetente futuro.
+      return 'sw-only';
     }
   } catch {
     // Fallback to SW-only status
@@ -204,28 +208,15 @@ export async function dispatchLocalEfetivoNotification(
 }
 
 export async function sendTestEfetivoNotification(params: {
+  // idToken mantido na assinatura por compatibilidade com os chamadores.
+  // O teste é local apenas desde 07/12/2026: o endpoint de teste push do
+  // servidor (POST /api/push/test) foi removido junto com a varredura
+  // automática de lembretes. O botão "Testar" continua mostrando um aviso
+  // de teste neste aparelho, sem passar pelo servidor.
   idToken?: string | null;
   memberLabel: string;
   todayKey: string;
 }): Promise<boolean> {
-  if (params.idToken) {
-    try {
-      const resp = await fetch('/api/push/test', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${params.idToken}`,
-        },
-        body: JSON.stringify({ kind: 'efetivo' }),
-      });
-      if (resp.ok) {
-        return true;
-      }
-    } catch {
-      // Fallback to local Service Worker notification
-    }
-  }
-
   return dispatchLocalEfetivoNotification(params.memberLabel, params.todayKey, true);
 }
 

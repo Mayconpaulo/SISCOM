@@ -264,7 +264,11 @@ export async function syncBackgroundPushAndDemandas(params: {
         }),
       });
       if (resp.ok) {
-        return 'active';
+        // Sem remetente no servidor desde 07/12/2026 (varredura
+        // automática de lembretes removida): os alertas são só locais
+        // (service worker + verificação em primeiro plano). A inscrição
+        // continua sincronizada para um eventual remetente futuro.
+        return 'sw-only';
       }
     } catch {
       // Fallback to SW-only status below
@@ -310,25 +314,14 @@ export async function dispatchSystemNotification(
 }
 
 export async function sendTestDemandaNotification(
-  idToken?: string | null,
+  // _idToken: mantido na assinatura por compatibilidade com os chamadores.
+  // O teste é local apenas desde 07/12/2026: o endpoint de teste push do
+  // servidor (POST /api/push/test) foi removido junto com a varredura
+  // automática de lembretes. O botão "Testar" continua mostrando um aviso
+  // de teste neste aparelho, sem passar pelo servidor.
+  _idToken?: string | null,
   sampleDemanda?: Pick<DemandaItem, 'title' | 'dueDate' | 'dueTime'> | null
 ): Promise<boolean> {
-  if (idToken) {
-    try {
-      const resp = await fetch('/api/push/test', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-        },
-      });
-      if (resp.ok) {
-        return true;
-      }
-    } catch {
-      // Fallback to local Service Worker notification
-    }
-  }
-
   const demoItem = sampleDemanda ?? {
     title: 'Reunião de pauta',
     dueDate: formatDateKeyLocal(new Date()),

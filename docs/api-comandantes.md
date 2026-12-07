@@ -6,8 +6,13 @@ Exército Brasileiro — especialmente datas de aniversário — no Firestore do
 SISCOM (coleção `om_commanders`).
 
 > **Nada é gravado sem aprovação humana.** O fluxo é sempre:
-> preview (comparação, sem gravar) → aprovação do Maycon → apply (grava só
-> os itens aprovados).
+> comparação no lado do Muse (sem gravar) → aprovação do Maycon →
+> apply (grava só os itens aprovados).
+>
+> Não existe mais endpoint de preview no servidor (removido em
+> 07/12/2026 para caber no limite de 12 funções do plano Hobby do
+> Vercel): a comparação é feita no lado do Muse, a partir da lista
+> (GET), com a mesma função pura `compareCommanders` do servidor.
 
 ## Autenticação
 
@@ -105,59 +110,53 @@ Resposta `200`:
 }
 ```
 
-### POST /api/commanders/preview — comparar (não grava)
+### Comparação — no lado do Muse (não grava)
 
-Compara candidatos pesquisados com os registros atuais e classifica cada
-um. **Não grava nada.**
+A comparação usa a função pura `compareCommanders` (em
+`server/commanderApi.ts`), com os candidatos pesquisados e a lista
+atual obtida por `GET /api/commanders`. **Não grava nada** e não há
+endpoint de preview no servidor.
 
-```bash
-curl -X POST https://siscomps.vercel.app/api/commanders/preview \
-  -H "X-Siscom-Api-Key: SUA_CHAVE_AQUI" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "commanders": [
-      {
-        "fullName": "Pedro Aires Pereira Junior",
-        "rank": "Gen Bda",
-        "branch": "Inf",
-        "birthDay": 29,
-        "birthMonth": 12,
-        "birthYear": 1974,
-        "omName": "Brigada de Infantaria Paraquedista",
-        "source": "Câmara Municipal de Caçapava",
-        "sourceUrl": "https://www.camaracacapava.sp.gov.br/noticia/534/...",
-        "confidence": "alta"
-      }
-    ]
-  }'
-```
+Classificação de cada candidato: `new`, `update`, `unchanged` ou
+`duplicate` (ver "Regra de deduplicação" abaixo), com `existingId`,
+`reason` e `changedFields` quando aplicável, além de `summary` com os
+totais. Candidatos inválidos (ex.: sem dia/mês de aniversário) são
+rejeitados com o motivo, sem entrar na lista de itens.
 
-Resposta `200`:
+Exemplo de candidato (mesmo objeto enviado depois ao `apply`):
 
 ```json
 {
-  "summary": { "new": 0, "update": 1, "unchanged": 0, "duplicate": 0 },
-  "items": [
-    {
-      "candidate": { "...": "dados enviados" },
-      "action": "update",
-      "existingId": "cmd_m1abc_xyz123",
-      "existing": { "...": "registro atual" },
-      "reason": "OM já cadastrada (Brigada de Infantaria Paraquedista — ...). Dados divergentes.",
-      "changedFields": ["birthDay", "birthMonth", "birthYear", "source", "confidence"]
-    }
-  ],
-  "errors": []
+  "fullName": "Pedro Aires Pereira Junior",
+  "rank": "Gen Bda",
+  "branch": "Inf",
+  "birthDay": 29,
+  "birthMonth": 12,
+  "birthYear": 1974,
+  "omName": "Brigada de Infantaria Paraquedista",
+  "source": "Câmara Municipal de Caçapava",
+  "sourceUrl": "https://www.camaracacapava.sp.gov.br/noticia/534/...",
+  "confidence": "alta"
 }
 ```
 
-Candidatos inválidos (ex.: sem dia/mês de aniversário) não entram em
-`items`; vão para `errors` com o índice e o motivo.
+Exemplo de item classificado:
+
+```json
+{
+  "candidate": { "...": "dados enviados" },
+  "action": "update",
+  "existingId": "cmd_m1abc_xyz123",
+  "existing": { "...": "registro atual" },
+  "reason": "OM já cadastrada (Brigada de Infantaria Paraquedista — ...). Dados divergentes.",
+  "changedFields": ["birthDay", "birthMonth", "birthYear", "source", "confidence"]
+}
+```
 
 ### POST /api/commanders/apply — gravar os aprovados
 
 Grava **somente** os itens enviados — que devem ser os aprovados pelo
-usuário a partir do preview.
+usuário a partir da comparação no lado do Muse.
 
 ```bash
 curl -X POST https://siscomps.vercel.app/api/commanders/apply \
@@ -167,7 +166,7 @@ curl -X POST https://siscomps.vercel.app/api/commanders/apply \
     "actorName": "Maycon",
     "items": [
       {
-        "candidate": { "...": "mesmo objeto do preview" },
+        "candidate": { "...": "mesmo objeto comparado" },
         "action": "update",
         "existingId": "cmd_m1abc_xyz123"
       }
@@ -203,7 +202,7 @@ Resposta `200`:
 | `source` | sim | 1–200 caracteres (ex.: "DOU Seção 2, 24/11/2026") |
 | `sourceUrl` | não | URL `https`, até 500 caracteres |
 | `confidence` | não | `alta`, `media` ou `baixa` (padrão: `media`) |
-| `notes` | não | até 500 caracteres (não é gravado; só contextualiza o preview) |
+| `notes` | não | até 500 caracteres (não é gravado; só contextualiza a comparação) |
 
 Campos gravados pelo servidor em cada registro: `source`, `sourceUrl`,
 `confidence`, `verifiedAt` (data/hora da verificação) e
@@ -213,8 +212,8 @@ id no padrão `cmd_<timestamp-base36>_<aleatório>`.
 
 ### Data de aniversário desconhecida
 
-**Não é gravada.** Um candidato sem dia e mês válidos é rejeitado no
-preview e no apply com erro explicando o motivo. A API nunca completa a
+**Não é gravada.** Um candidato sem dia e mês válidos é rejeitado na
+comparação e no apply com erro explicando o motivo. A API nunca completa a
 data com 0, nunca usa a data de outra pessoa e nunca "adivinha" — a
 informação fica como **não localizada** até existir uma fonte confiável.
 
@@ -229,7 +228,7 @@ servidor:
    mesmo aniversário;
 3. **Mesma OM exata** (troca de comandante ou variação de grafia).
 
-Classificação no preview:
+Classificação na comparação:
 
 | Situação | Ação |
 |---|---|
@@ -240,14 +239,14 @@ Classificação no preview:
 | Mesma OM repetida no mesmo lote | `duplicate` — só o primeiro item do lote é considerado |
 
 O `apply` revalida duplicados antes de criar: se o registro apareceu
-entre o preview e o apply (ou no mesmo lote), o item é ignorado
+entre a comparação e o apply (ou no mesmo lote), o item é ignorado
 (`skipped`) com erro, e nada é criado em duplicidade. Atualizações
 preservam `id`, `sectionScope`, `createdBy*`, `createdAt`,
 `customCardConfigJson`, `agendaEventId` e `agendaCardAttachmentId`.
 
 ## O que NÃO é gravado sem aprovação
 
-- Nenhum comandante novo ou alterado: o `preview` não escreve no banco.
+- Nenhum comandante novo ou alterado: a comparação não escreve no banco.
 - O `apply` só grava os itens que o usuário aprovou e enviou.
 - Itens classificados como `duplicate` ou `unchanged` não são aceitos
   pelo `apply` como criação — o servidor os ignora.
@@ -274,9 +273,9 @@ preservam `id`, `sectionScope`, `createdBy*`, `createdAt`,
 3. **Deploy**: aplicar este patch na branch `main` e fazer o deploy na
    Vercel (o deploy é automático a cada push na `main`).
 4. **Teste com 1 registro**: com as variáveis configuradas, chamar
-   `GET /api/commanders` (deve listar os atuais), depois `preview` com
-   1 comandante já conhecido e conferir a classificação, e só então
-   `apply` com 1 item aprovado. Conferir no SISCOM se o registro
+   `GET /api/commanders` (deve listar os atuais), depois comparar
+   1 comandante já conhecido no lado do Muse e conferir a
+   classificação, e só então `apply` com 1 item aprovado. Conferir no SISCOM se o registro
    apareceu/atualizou corretamente, com fonte e confiança.
 5. **Salvar o conector reutilizável** no Muse (`custom.siscom`), apontando
    para `https://siscomps.vercel.app/api/commanders/*` com a chave — só

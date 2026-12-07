@@ -3,8 +3,12 @@
  *
  * Fluxo previsto (a aprovação humana acontece fora daqui, no conector):
  *   1. O conector pesquisa informações públicas de comandantes de OM.
- *   2. POST /api/commanders/preview -> compareCommanders(): classifica cada
- *      candidato como new / update / unchanged / duplicate, SEM gravar nada.
+ *   2. O conector compara os candidatos com a lista (GET
+ *      /api/commanders) usando compareCommanders(): classifica cada
+ *      candidato como new / update / unchanged / duplicate, SEM gravar
+ *      nada. Não existe mais endpoint de preview no servidor (removido
+ *      em 07/12/2026 para caber no limite de 12 funções do plano Hobby
+ *      do Vercel).
  *   3. O usuário aprova quais itens vão para o SISCOM.
  *   4. POST /api/commanders/apply -> applyCommanders(): grava SOMENTE os
  *      itens aprovados, revalidando duplicados antes de criar.
@@ -423,7 +427,7 @@ function diffCommanderFields(
 }
 
 // ---------------------------------------------------------------------------
-// Comparação (preview — não grava nada)
+// Comparação (não grava nada — roda no lado do Muse)
 // ---------------------------------------------------------------------------
 
 export function compareCommanders(
@@ -617,8 +621,8 @@ export async function applyCommanders(options: {
 
     try {
       if (item.action === 'new') {
-        // Revalidação: nunca criar duplicado, nem mesmo se o preview
-        // estava desatualizado ou outro item deste lote já criou a OM.
+        // Revalidação: nunca criar duplicado, nem mesmo se a comparação
+        // estava desatualizada ou outro item deste lote já criou a OM.
         const dup = findDuplicateCommander(candidate, [
           ...current,
           ...result.results

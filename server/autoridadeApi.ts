@@ -13,9 +13,12 @@
  * Fluxo (a aprovação humana acontece fora daqui, no conector):
  *   1. O conector pesquisa mudanças de autoridades em fontes oficiais
  *      (DOU Seção 2, Boletim do Exército, Noticiário do Exército).
- *   2. POST /api/autoridades/preview -> compareAutoridades(): classifica
- *      cada candidato como new / update / unchanged / duplicate, SEM
- *      gravar nada.
+ *   2. O conector compara os candidatos com a lista (GET
+ *      /api/autoridades) usando compareAutoridades(): classifica cada
+ *      candidato como new / update / unchanged / duplicate, SEM gravar
+ *      nada. Não existe mais endpoint de preview no servidor (removido
+ *      em 07/12/2026 para caber no limite de 12 funções do plano Hobby
+ *      do Vercel).
  *   3. O usuário aprova quais itens vão para o SISCOM.
  *   4. POST /api/autoridades/apply -> applyAutoridades(): grava SOMENTE
  *      os itens aprovados, revalidando duplicados antes de criar.
@@ -37,8 +40,9 @@
  * - source (fonte) é obrigatório no fluxo de aprovação, com confidence
  *   alta/media/baixa (padrão: media). Fonte e confiança NÃO são gravadas
  *   no documento — o modelo AutoridadeEntry não tem esses campos; elas
- *   vivem no preview/apply e na resposta, como trilha de auditoria do
- *   fluxo, e o registro gravado carrega updatedBy 'Muse Connector'.
+ *   vivem no fluxo de aprovação (comparação no lado do Muse + apply) e
+ *   na resposta, como trilha de auditoria do fluxo, e o registro gravado
+ *   carrega updatedBy 'Muse Connector'.
  * - order (posição por antiguidade) é opcional: quando ausente num item
  *   novo, vira maxOrder + 1 (fim da seção, como na tela). A antiguidade
  *   nunca é inventada: espelhos de comandante de OM e o seed sinalizam a
@@ -88,7 +92,7 @@
  *   (categoriaPorPosto), com a função "Comandante da/do <OM>", order
  *   null e antiguidadePendente: true — a posição dele dentro da seção
  *   NÃO é conhecida e nunca é inventada: fica sinalizada para o Maycon
- *   decidir. O espelho é projeção de leitura: o preview o trata como
+ *   decidir. O espelho é projeção de leitura: a comparação o trata como
  *   registro existente e o apply NUNCA o grava — atualização de um
  *   comandante espelhado deve ir pela API de Comandantes
  *   (/api/commanders). Assim nenhum comandante de OM fica de fora da
@@ -606,7 +610,7 @@ export function compareAutoridadesForDisplay(a: AutoridadeRecord, b: AutoridadeR
 }
 
 // ---------------------------------------------------------------------------
-// Comparação (preview — não grava nada)
+// Comparação (não grava nada — roda no lado do Muse)
 // ---------------------------------------------------------------------------
 
 export function compareAutoridades(
@@ -822,8 +826,8 @@ export async function listAutoridades(options?: {
   );
 
   // Firestore ainda não inicializado: a lista de 96 vive só no código
-  // (defaults do Maycon). O preview compara contra ela e o primeiro apply
-  // a grava. Depois que há documentos gravados, só eles valem.
+  // (defaults do Maycon). A comparação usa ela como base e o primeiro
+  // apply a grava. Depois que há documentos gravados, só eles valem.
   const initialized = stored.length > 0 || config?.initialized === true;
   const base =
     stored.length > 0 ? stored : DEFAULT_AUTORIDADES_ENTRIES.map(toRecordFromDefault);
@@ -1072,8 +1076,8 @@ export async function applyAutoridades(options: {
 
     try {
       if (item.action === 'new') {
-        // Revalidação: nunca criar duplicado, nem mesmo se o preview
-        // estava desatualizado ou outro item deste lote já criou o cargo.
+        // Revalidação: nunca criar duplicado, nem mesmo se a comparação
+        // estava desatualizada ou outro item deste lote já criou o cargo.
         // Espelhos não contam: criar o registro próprio de um comandante
         // espelhado é exatamente o objetivo.
         const alreadyCreated = result.results

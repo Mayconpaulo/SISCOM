@@ -609,44 +609,13 @@ async function startServer() {
     }
   });
 
-  app.post('/api/push/test', verifyFirebaseAuthMiddleware, async (req: AuthenticatedRequest, res) => {
-    setNoStoreHeaders(res);
-    try {
-      const { sendTestPushForUser } = await getPushServiceModule();
-      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-      const kind = body.kind === 'efetivo' ? 'efetivo' : 'demanda';
-      const result = await sendTestPushForUser(req.verifiedUid || '', kind);
-      res.status(result.ok ? 200 : 400).json(result);
-    } catch (err) {
-      console.error('[Push Test Error]', err instanceof Error ? err.message : err);
-      res.status(500).json({ error: 'Falha ao disparar notificação push de teste.' });
-    }
-  });
-
-  app.all('/api/push/cron', async (req, res) => {
-    setNoStoreHeaders(res);
-    if (req.method !== 'GET' && req.method !== 'POST') {
-      res.setHeader('Allow', 'GET, POST');
-      res.status(405).json({ error: 'Método não permitido.' });
-      return;
-    }
-    try {
-      const { verifyCronAuthorization, runPushReminderSweep } = await getPushServiceModule();
-      if (!verifyCronAuthorization(req.headers.authorization)) {
-        res.status(401).json({ error: 'Acesso não autorizado ao agendador de notificações.' });
-        return;
-      }
-      const result = await runPushReminderSweep();
-      res.json({ ok: true, ...result });
-    } catch (err) {
-      console.error('[Push Cron Error]', err instanceof Error ? err.message : err);
-      res.status(500).json({ error: 'Erro ao executar varredura de notificações.' });
-    }
-  });
 
   // API de Comandantes (espelho das funções serverless api/commanders/*).
-  // Fluxo: GET lista -> POST preview (sem gravar) -> aprovação humana ->
-  // POST apply (grava só os itens aprovados). Autenticação por API key.
+  // Fluxo: GET lista -> comparação no lado do Muse (sem gravar) ->
+  // aprovação humana -> POST apply (grava só os itens aprovados).
+  // Autenticação por API key. Não há mais endpoint de preview no
+  // servidor (removido em 07/12/2026 para caber no limite de 12 funções
+  // do plano Hobby do Vercel).
   app.get('/api/commanders', verifyCommanderApiKeyMiddleware, async (req, res) => {
     setNoStoreHeaders(res);
     try {
@@ -675,43 +644,6 @@ async function startServer() {
     }
   });
 
-  app.post('/api/commanders/preview', verifyCommanderApiKeyMiddleware, async (req, res) => {
-    setNoStoreHeaders(res);
-    try {
-      const { compareCommanders, isServiceAccountNotConfiguredError, listCommanders, validateCommanderInput } =
-        await getCommanderApiModule();
-      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-      if (!Array.isArray(body.commanders) || body.commanders.length === 0) {
-        res.status(400).json({ error: 'Envie uma lista não vazia em "commanders".' });
-        return;
-      }
-      if (body.commanders.length > 100) {
-        res.status(400).json({ error: 'Envie no máximo 100 comandantes por vez.' });
-        return;
-      }
-      const errors: Array<{ index: number; error: string }> = [];
-      const valid: Parameters<typeof compareCommanders>[1] = [];
-      body.commanders.forEach((raw: unknown, index: number) => {
-        const validation = validateCommanderInput(raw);
-        if (!validation.ok) {
-          errors.push({ index, error: validation.error });
-          return;
-        }
-        valid.push(validation.input);
-      });
-      const existing = await listCommanders();
-      const compared = compareCommanders(existing, valid);
-      res.json({ summary: compared.summary, items: compared.items, errors });
-    } catch (err) {
-      const { isServiceAccountNotConfiguredError } = await getCommanderApiModule();
-      if (isServiceAccountNotConfiguredError(err)) {
-        res.status(503).json({ error: err instanceof Error ? err.message : 'Conta de serviço não configurada.' });
-        return;
-      }
-      console.error('[Commanders Preview Error]', err instanceof Error ? err.message : err);
-      res.status(500).json({ error: 'Não foi possível comparar os comandantes no momento.' });
-    }
-  });
 
   app.post('/api/commanders/apply', verifyCommanderApiKeyMiddleware, async (req, res) => {
     setNoStoreHeaders(res);
@@ -745,9 +677,12 @@ async function startServer() {
   });
 
   // API de Autoridades (espelho das funções serverless api/autoridades/*).
-  // Fluxo: GET lista -> POST preview (sem gravar) -> aprovação humana ->
-  // POST apply (grava só os itens aprovados). Mesma autenticação por API
-  // key da API de Comandantes (verifyCommanderApiKeyMiddleware).
+  // Fluxo: GET lista -> comparação no lado do Muse (sem gravar) ->
+  // aprovação humana -> POST apply (grava só os itens aprovados). Mesma
+  // autenticação por API key da API de Comandantes
+  // (verifyCommanderApiKeyMiddleware). Não há mais endpoint de preview no
+  // servidor (removido em 07/12/2026 para caber no limite de 12 funções
+  // do plano Hobby do Vercel).
   app.get('/api/autoridades', verifyCommanderApiKeyMiddleware, async (req, res) => {
     setNoStoreHeaders(res);
     try {
@@ -779,43 +714,6 @@ async function startServer() {
     }
   });
 
-  app.post('/api/autoridades/preview', verifyCommanderApiKeyMiddleware, async (req, res) => {
-    setNoStoreHeaders(res);
-    try {
-      const { compareAutoridades, isServiceAccountNotConfiguredError, listAutoridades, validateAutoridadeInput } =
-        await getAutoridadeApiModule();
-      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
-      if (!Array.isArray(body.autoridades) || body.autoridades.length === 0) {
-        res.status(400).json({ error: 'Envie uma lista não vazia em "autoridades".' });
-        return;
-      }
-      if (body.autoridades.length > 100) {
-        res.status(400).json({ error: 'Envie no máximo 100 autoridades por vez.' });
-        return;
-      }
-      const errors: Array<{ index: number; error: string }> = [];
-      const valid: Parameters<typeof compareAutoridades>[1] = [];
-      body.autoridades.forEach((raw: unknown, index: number) => {
-        const validation = validateAutoridadeInput(raw);
-        if (!validation.ok) {
-          errors.push({ index, error: validation.error });
-          return;
-        }
-        valid.push(validation.input);
-      });
-      const existing = await listAutoridades();
-      const compared = compareAutoridades(existing.entries, valid);
-      res.json({ summary: compared.summary, items: compared.items, errors });
-    } catch (err) {
-      const { isServiceAccountNotConfiguredError } = await getAutoridadeApiModule();
-      if (isServiceAccountNotConfiguredError(err)) {
-        res.status(503).json({ error: err instanceof Error ? err.message : 'Conta de serviço não configurada.' });
-        return;
-      }
-      console.error('[Autoridades Preview Error]', err instanceof Error ? err.message : err);
-      res.status(500).json({ error: 'Não foi possível comparar as autoridades no momento.' });
-    }
-  });
 
   app.post('/api/autoridades/apply', verifyCommanderApiKeyMiddleware, async (req, res) => {
     setNoStoreHeaders(res);
@@ -942,22 +840,6 @@ async function startServer() {
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`SISCOM server running on http://0.0.0.0:${PORT}`);
-    // Background Web Push reminder sweep every 60 seconds when VAPID keys are configured
-    if ((process.env.VAPID_PUBLIC_KEY || '').trim() && (process.env.VAPID_PRIVATE_KEY || '').trim()) {
-      void getPushServiceModule()
-        .then(({ getPublicPushConfig, runPushReminderSweep }) => {
-          if (getPublicPushConfig().pushConfigured) {
-            setInterval(() => {
-              void runPushReminderSweep().catch((err) => {
-                console.error('[Push Sweep Error]', err instanceof Error ? err.message : err);
-              });
-            }, 60_000);
-          }
-        })
-        .catch(() => {
-          // Non-fatal push init error
-        });
-    }
   });
 }
 

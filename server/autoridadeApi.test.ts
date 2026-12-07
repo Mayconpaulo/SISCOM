@@ -434,7 +434,7 @@ console.log('espelho (mergeOmCommandersIntoAutoridades):');
 }
 
 // ---------------------------------------------------------------------------
-// Compare (preview)
+// Compare (comparação — roda no lado do Muse, sem endpoint de preview)
 // ---------------------------------------------------------------------------
 console.log('compareAutoridades:');
 {
