@@ -25,6 +25,12 @@ export interface OmCommander {
   updatedByName: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
+  // Procedência da informação (preenchida pela API de Comandantes / conector).
+  source?: string;
+  sourceUrl?: string;
+  confidence?: 'alta' | 'media' | 'baixa';
+  verifiedAt?: Timestamp;
+  updatedVia?: string;
 }
 
 export interface OmCommanderInput {
