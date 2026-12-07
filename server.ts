@@ -75,6 +75,16 @@ function getCommanderApiAuthModule() {
   return commanderApiAuthPromise;
 }
 
+let autoridadeApiPromise:
+  | Promise<typeof import('./server/autoridadeApi.ts')>
+  | null = null;
+function getAutoridadeApiModule() {
+  if (!autoridadeApiPromise) {
+    autoridadeApiPromise = import('./server/autoridadeApi.ts');
+  }
+  return autoridadeApiPromise;
+}
+
 let promocaoImportPromise:
   | Promise<typeof import('./server/promocaoImportService.ts')>
   | null = null;
@@ -731,6 +741,110 @@ async function startServer() {
       }
       console.error('[Commanders Apply Error]', err instanceof Error ? err.message : err);
       res.status(500).json({ error: 'Não foi possível gravar os comandantes no momento.' });
+    }
+  });
+
+  // API de Autoridades (espelho das funções serverless api/autoridades/*).
+  // Fluxo: GET lista -> POST preview (sem gravar) -> aprovação humana ->
+  // POST apply (grava só os itens aprovados). Mesma autenticação por API
+  // key da API de Comandantes (verifyCommanderApiKeyMiddleware).
+  app.get('/api/autoridades', verifyCommanderApiKeyMiddleware, async (req, res) => {
+    setNoStoreHeaders(res);
+    try {
+      const { AUTORIDADE_CATEGORY_LABELS, listAutoridades, isServiceAccountNotConfiguredError, normalizeCategory } =
+        await getAutoridadeApiModule();
+      const rawCategory = req.query.category;
+      let category: string | undefined;
+      if (rawCategory !== undefined) {
+        const value = Array.isArray(rawCategory) ? rawCategory[0] : rawCategory;
+        const normalized = typeof value === 'string' ? normalizeCategory(value) : null;
+        if (normalized === null) {
+          res.status(400).json({
+            error: `Parâmetro category inválido: use uma das seções (${AUTORIDADE_CATEGORY_LABELS.join(', ')}) ou o slug correspondente.`,
+          });
+          return;
+        }
+        category = normalized;
+      }
+      const list = await listAutoridades(category !== undefined ? { category } : undefined);
+      res.json({ config: list.config, initialized: list.initialized, autoridades: list.entries, total: list.entries.length });
+    } catch (err) {
+      const { isServiceAccountNotConfiguredError } = await getAutoridadeApiModule();
+      if (isServiceAccountNotConfiguredError(err)) {
+        res.status(503).json({ error: err instanceof Error ? err.message : 'Conta de serviço não configurada.' });
+        return;
+      }
+      console.error('[Autoridades List Error]', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Não foi possível listar as autoridades no momento.' });
+    }
+  });
+
+  app.post('/api/autoridades/preview', verifyCommanderApiKeyMiddleware, async (req, res) => {
+    setNoStoreHeaders(res);
+    try {
+      const { compareAutoridades, isServiceAccountNotConfiguredError, listAutoridades, validateAutoridadeInput } =
+        await getAutoridadeApiModule();
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      if (!Array.isArray(body.autoridades) || body.autoridades.length === 0) {
+        res.status(400).json({ error: 'Envie uma lista não vazia em "autoridades".' });
+        return;
+      }
+      if (body.autoridades.length > 100) {
+        res.status(400).json({ error: 'Envie no máximo 100 autoridades por vez.' });
+        return;
+      }
+      const errors: Array<{ index: number; error: string }> = [];
+      const valid: Parameters<typeof compareAutoridades>[1] = [];
+      body.autoridades.forEach((raw: unknown, index: number) => {
+        const validation = validateAutoridadeInput(raw);
+        if (!validation.ok) {
+          errors.push({ index, error: validation.error });
+          return;
+        }
+        valid.push(validation.input);
+      });
+      const existing = await listAutoridades();
+      const compared = compareAutoridades(existing.entries, valid);
+      res.json({ summary: compared.summary, items: compared.items, errors });
+    } catch (err) {
+      const { isServiceAccountNotConfiguredError } = await getAutoridadeApiModule();
+      if (isServiceAccountNotConfiguredError(err)) {
+        res.status(503).json({ error: err instanceof Error ? err.message : 'Conta de serviço não configurada.' });
+        return;
+      }
+      console.error('[Autoridades Preview Error]', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Não foi possível comparar as autoridades no momento.' });
+    }
+  });
+
+  app.post('/api/autoridades/apply', verifyCommanderApiKeyMiddleware, async (req, res) => {
+    setNoStoreHeaders(res);
+    try {
+      const { applyAutoridades, isServiceAccountNotConfiguredError } =
+        await getAutoridadeApiModule();
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      if (!Array.isArray(body.items) || body.items.length === 0) {
+        res.status(400).json({ error: 'Envie uma lista não vazia em "items".' });
+        return;
+      }
+      if (body.items.length > 100) {
+        res.status(400).json({ error: 'Envie no máximo 100 itens por vez.' });
+        return;
+      }
+      const actorName = typeof body.actorName === 'string' ? body.actorName : undefined;
+      const result = await applyAutoridades({
+        items: body.items as Parameters<typeof applyAutoridades>[0]['items'],
+        actorName,
+      });
+      res.json(result);
+    } catch (err) {
+      const { isServiceAccountNotConfiguredError } = await getAutoridadeApiModule();
+      if (isServiceAccountNotConfiguredError(err)) {
+        res.status(503).json({ error: err instanceof Error ? err.message : 'Conta de serviço não configurada.' });
+        return;
+      }
+      console.error('[Autoridades Apply Error]', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Não foi possível gravar as autoridades no momento.' });
     }
   });
 
