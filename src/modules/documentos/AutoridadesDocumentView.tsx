@@ -1,0 +1,1232 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Download,
+  Edit3,
+  Plus,
+  Printer,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useAuth } from '../../core/auth/AuthContext';
+import { logActivity } from '../../core/audit/activityLogger';
+import { SiscomAlert, SiscomSpinner } from '../../shared/ui';
+import { fadeSlideVariants, UI_TRANSITION } from '../../shared/motion';
+import {
+  AUTORIDADES_LIMITS,
+  AutoridadeConfig,
+  AutoridadeEntry,
+  DEFAULT_AUTORIDADES_CATEGORIES,
+  DEFAULT_AUTORIDADES_CONFIG,
+  DEFAULT_AUTORIDADES_ENTRIES,
+  getCategorySortIndex,
+  normalizeSearchText,
+} from './autoridadesData';
+import {
+  deleteAutoridadeEntry,
+  resetAutoridadesToDefaults,
+  saveAutoridadeEntry,
+  saveAutoridadesConfig,
+  subscribeAutoridadesConfig,
+  subscribeAutoridadesEntries,
+} from './autoridadesService';
+import { generateAutoridadesPdfBlob } from './autoridadesPdfExport';
+
+type SearchScope = 'all' | 'name' | 'role' | 'rank';
+
+interface EntryModalDraft {
+  id?: string;
+  category: string;
+  customCategory: string;
+  rank: string;
+  name: string;
+  role: string;
+  order: number;
+}
+
+export interface AutoridadesDocumentViewProps {
+  onBackToFolder: () => void;
+  externalDownloadSignal?: number;
+}
+
+const CUSTOM_CATEGORY_SENTINEL = '__custom__';
+
+function highlightMatch(text: string, query: string): React.ReactNode {
+  const cleanQuery = query.trim();
+  if (!cleanQuery || !text) return text;
+
+  const normText = normalizeSearchText(text);
+  const normQuery = normalizeSearchText(cleanQuery);
+  if (!normQuery) return text;
+
+  const idx = normText.indexOf(normQuery);
+  if (idx === -1) return text;
+
+  // Map normalized index safely onto original characters when lengths match
+  if (normText.length === text.length) {
+    return (
+      <>
+        {text.slice(0, idx)}
+        <mark className="bg-[#C8A461]/28 text-[#F5DFB0] rounded px-0.5">{text.slice(idx, idx + normQuery.length)}</mark>
+        {text.slice(idx + normQuery.length)}
+      </>
+    );
+  }
+  return text;
+}
+
+export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = ({
+  onBackToFolder,
+  externalDownloadSignal,
+}) => {
+  const { firebaseUser, account } = useAuth();
+  const [cloudConfig, setCloudConfig] = useState<AutoridadeConfig | null>(null);
+  const [cloudEntries, setCloudEntries] = useState<AutoridadeEntry[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchScope, setSearchScope] = useState<SearchScope>('all');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+
+  const [editingDraft, setEditingDraft] = useState<EntryModalDraft | null>(null);
+  const [confirmDeleteInModal, setConfirmDeleteInModal] = useState(false);
+  const [savingEntry, setSavingEntry] = useState(false);
+
+  const [headerModalOpen, setHeaderModalOpen] = useState(false);
+  const [headerTitleDraft, setHeaderTitleDraft] = useState('');
+  const [headerSubtitleDraft, setHeaderSubtitleDraft] = useState('');
+  const [savingHeader, setSavingHeader] = useState(false);
+
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const unsubConfig = subscribeAutoridadesConfig(
+      (cfg) => {
+        setCloudConfig(cfg);
+      },
+      () => {
+        setLoadError('Não foi possível sincronizar o cabeçalho de Autoridades.');
+      }
+    );
+    const unsubEntries = subscribeAutoridadesEntries(
+      (entries) => {
+        setCloudEntries(entries);
+        setLoadError(null);
+      },
+      () => {
+        setLoadError('Não foi possível carregar os registros sincronizados de Autoridades.');
+      }
+    );
+    return () => {
+      unsubConfig();
+      unsubEntries();
+    };
+  }, [firebaseUser]);
+
+  const isCloudInitialized = Boolean(
+    cloudConfig?.initialized || (cloudEntries && cloudEntries.length > 0)
+  );
+
+  const activeConfig = useMemo(
+    () => ({
+      title: cloudConfig?.title || DEFAULT_AUTORIDADES_CONFIG.title,
+      subtitle:
+        typeof cloudConfig?.subtitle === 'string'
+          ? cloudConfig.subtitle
+          : DEFAULT_AUTORIDADES_CONFIG.subtitle,
+    }),
+    [cloudConfig]
+  );
+
+  const allEntries = useMemo<AutoridadeEntry[]>(() => {
+    const source = isCloudInitialized && cloudEntries ? cloudEntries : [...DEFAULT_AUTORIDADES_ENTRIES];
+    return [...source].sort((a, b) => {
+      const catDiff = getCategorySortIndex(a.category) - getCategorySortIndex(b.category);
+      if (catDiff !== 0) return catDiff;
+      if (a.category !== b.category) return a.category.localeCompare(b.category, 'pt-BR');
+      if (a.order !== b.order) return a.order - b.order;
+      return a.name.localeCompare(b.name, 'pt-BR');
+    });
+  }, [cloudEntries, isCloudInitialized]);
+
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>(DEFAULT_AUTORIDADES_CATEGORIES);
+    for (const item of allEntries) {
+      if (item.category.trim()) set.add(item.category.trim());
+    }
+    return Array.from(set).sort((a, b) => {
+      const diff = getCategorySortIndex(a) - getCategorySortIndex(b);
+      if (diff !== 0) return diff;
+      return a.localeCompare(b, 'pt-BR');
+    });
+  }, [allEntries]);
+
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of allEntries) {
+      map.set(item.category, (map.get(item.category) || 0) + 1);
+    }
+    return map;
+  }, [allEntries]);
+
+  const filteredEntries = useMemo(() => {
+    const tokens = normalizeSearchText(searchTerm)
+      .split(/\s+/)
+      .filter(Boolean);
+
+    return allEntries.filter((item) => {
+      if (selectedCategory !== 'all' && item.category !== selectedCategory) {
+        return false;
+      }
+      if (tokens.length === 0) return true;
+
+      const haystack =
+        searchScope === 'name'
+          ? normalizeSearchText(item.name)
+          : searchScope === 'role'
+          ? normalizeSearchText(item.role)
+          : searchScope === 'rank'
+          ? normalizeSearchText(item.rank)
+          : normalizeSearchText(`${item.rank} ${item.name} ${item.role} ${item.category}`);
+
+      return tokens.every((token) => haystack.includes(token));
+    });
+  }, [allEntries, searchTerm, searchScope, selectedCategory]);
+
+  const groupedEntries = useMemo(() => {
+    const groups: Array<{ category: string; entries: AutoridadeEntry[] }> = [];
+    const indexMap = new Map<string, number>();
+
+    for (const item of filteredEntries) {
+      const existingIdx = indexMap.get(item.category);
+      if (existingIdx === undefined) {
+        indexMap.set(item.category, groups.length);
+        groups.push({ category: item.category, entries: [item] });
+      } else {
+        groups[existingIdx].entries.push(item);
+      }
+    }
+    return groups;
+  }, [filteredEntries]);
+
+  const actor = useMemo(
+    () => ({
+      uid: firebaseUser?.uid || '',
+      displayName: account?.displayName || firebaseUser?.displayName || 'Usuário',
+    }),
+    [firebaseUser, account]
+  );
+
+  const hasActiveFilter = searchTerm.trim().length > 0 || selectedCategory !== 'all';
+
+  const filterSummaryText = useMemo(() => {
+    const parts: string[] = [];
+    if (selectedCategory !== 'all') {
+      parts.push(`Grupo: ${selectedCategory}`);
+    }
+    if (searchTerm.trim()) {
+      const scopeLabel =
+        searchScope === 'name'
+          ? 'Nome'
+          : searchScope === 'role'
+          ? 'Função'
+          : searchScope === 'rank'
+          ? 'Posto/Cargo'
+          : 'Busca';
+      parts.push(`${scopeLabel}: "${searchTerm.trim()}"`);
+    }
+    return parts.join(' · ');
+  }, [selectedCategory, searchTerm, searchScope]);
+
+  const handleExportPdf = () => {
+    if (groupedEntries.length === 0) {
+      setNotice({ tone: 'error', text: 'Nenhuma autoridade encontrada para exportar.' });
+      return;
+    }
+    setExportingPdf(true);
+    setNotice(null);
+    try {
+      const blob = generateAutoridadesPdfBlob({
+        title: activeConfig.title,
+        subtitle: activeConfig.subtitle,
+        filterSummary: filterSummaryText || undefined,
+        groups: groupedEntries,
+        totalCount: filteredEntries.length,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const slug =
+        activeConfig.title
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 40) || 'autoridades';
+      a.download = `${slug}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setNotice({
+        tone: 'success',
+        text: `PDF gerado com ${filteredEntries.length} autoridade(s).`,
+      });
+      void logActivity({
+        module: 'documentos',
+        action: 'export_autoridades_pdf',
+        summary: `Exportou PDF de Autoridades (${filteredEntries.length} registros)`,
+      });
+    } catch {
+      setNotice({ tone: 'error', text: 'Erro ao gerar o PDF de Autoridades.' });
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  useEffect(() => {
+    if (externalDownloadSignal && externalDownloadSignal > 0) {
+      handleExportPdf();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalDownloadSignal]);
+
+  const openNewEntryModal = () => {
+    const defaultCat =
+      selectedCategory !== 'all'
+        ? selectedCategory
+        : DEFAULT_AUTORIDADES_CATEGORIES[DEFAULT_AUTORIDADES_CATEGORIES.length - 1];
+    const maxOrder = allEntries.reduce((acc, item) => Math.max(acc, item.order), 0);
+    setConfirmDeleteInModal(false);
+    setEditingDraft({
+      category: defaultCat,
+      customCategory: '',
+      rank: '',
+      name: '',
+      role: '',
+      order: maxOrder + 1,
+    });
+  };
+
+  const openEditEntryModal = (entry: AutoridadeEntry) => {
+    setConfirmDeleteInModal(false);
+    const isKnown = availableCategories.includes(entry.category);
+    setEditingDraft({
+      id: entry.id,
+      category: isKnown ? entry.category : CUSTOM_CATEGORY_SENTINEL,
+      customCategory: isKnown ? '' : entry.category,
+      rank: entry.rank,
+      name: entry.name,
+      role: entry.role,
+      order: entry.order,
+    });
+  };
+
+  const handleSaveEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDraft || !actor.uid) return;
+
+    const resolvedCategory =
+      editingDraft.category === CUSTOM_CATEGORY_SENTINEL
+        ? editingDraft.customCategory.trim()
+        : editingDraft.category.trim();
+
+    if (!resolvedCategory) {
+      setNotice({ tone: 'error', text: 'Informe o grupo/categoria da autoridade.' });
+      return;
+    }
+    if (!editingDraft.name.trim()) {
+      setNotice({ tone: 'error', text: 'Informe o nome da autoridade.' });
+      return;
+    }
+
+    setSavingEntry(true);
+    setNotice(null);
+    try {
+      await saveAutoridadeEntry({
+        actor,
+        entry: {
+          id: editingDraft.id,
+          category: resolvedCategory,
+          rank: editingDraft.rank.trim(),
+          name: editingDraft.name.trim(),
+          role: editingDraft.role.trim(),
+          order: editingDraft.order,
+        },
+        currentConfig: activeConfig,
+        currentVisibleEntries: allEntries,
+        isCloudInitialized,
+      });
+      setNotice({
+        tone: 'success',
+        text: editingDraft.id
+          ? `Registro de ${editingDraft.name.trim()} atualizado.`
+          : `${editingDraft.name.trim()} adicionado à lista de Autoridades.`,
+      });
+      setEditingDraft(null);
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível salvar a autoridade.',
+      });
+    } finally {
+      setSavingEntry(false);
+    }
+  };
+
+  const handleDeleteEntry = async () => {
+    if (!editingDraft?.id || !actor.uid) return;
+    const target = allEntries.find((item) => item.id === editingDraft.id);
+    if (!target) return;
+
+    setSavingEntry(true);
+    setNotice(null);
+    try {
+      await deleteAutoridadeEntry({
+        actor,
+        entry: target,
+        currentConfig: activeConfig,
+        currentVisibleEntries: allEntries,
+        isCloudInitialized,
+      });
+      setNotice({ tone: 'success', text: `${target.name} removido da lista.` });
+      setEditingDraft(null);
+      setConfirmDeleteInModal(false);
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível remover este registro.',
+      });
+    } finally {
+      setSavingEntry(false);
+    }
+  };
+
+  const openHeaderModal = () => {
+    setHeaderTitleDraft(activeConfig.title);
+    setHeaderSubtitleDraft(activeConfig.subtitle);
+    setHeaderModalOpen(true);
+  };
+
+  const handleSaveHeader = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actor.uid) return;
+    if (!headerTitleDraft.trim()) {
+      setNotice({ tone: 'error', text: 'Informe o título do documento.' });
+      return;
+    }
+
+    setSavingHeader(true);
+    setNotice(null);
+    try {
+      await saveAutoridadesConfig({
+        actor,
+        title: headerTitleDraft.trim(),
+        subtitle: headerSubtitleDraft.trim(),
+        initialized: isCloudInitialized,
+      });
+      setNotice({ tone: 'success', text: 'Cabeçalho do documento atualizado.' });
+      setHeaderModalOpen(false);
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao salvar o cabeçalho.',
+      });
+    } finally {
+      setSavingHeader(false);
+    }
+  };
+
+  const handleResetDefaults = async () => {
+    if (!actor.uid) return;
+    setResetting(true);
+    setNotice(null);
+    try {
+      await resetAutoridadesToDefaults({
+        actor,
+        existingCloudEntries: cloudEntries || [],
+      });
+      setConfirmReset(false);
+      setSearchTerm('');
+      setSelectedCategory('all');
+      setNotice({
+        tone: 'success',
+        text: `Lista original restaurada (${DEFAULT_AUTORIDADES_ENTRIES.length} autoridades).`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível restaurar a lista original.',
+      });
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  let screenRowCounter = 0;
+  let printRowCounter = 0;
+
+  return (
+    <>
+      <style>{`
+        @media print {
+          @page {
+            size: A4 portrait;
+            margin: 12mm 10mm;
+          }
+          body {
+            background: #ffffff !important;
+            color: #111111 !important;
+          }
+          .autoridades-print-sheet {
+            display: block !important;
+            width: 100% !important;
+            background: #ffffff !important;
+            color: #111111 !important;
+          }
+          .autoridades-print-sheet table {
+            width: 100% !important;
+            border-collapse: collapse !important;
+            font-family: Arial, Helvetica, sans-serif !important;
+            font-size: 8.2pt !important;
+          }
+          .autoridades-print-sheet thead {
+            display: table-header-group !important;
+          }
+          .autoridades-print-sheet tr {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          .autoridades-print-sheet th,
+          .autoridades-print-sheet td {
+            border: 0.6pt solid #9ca8a1 !important;
+            padding: 3.5pt 5pt !important;
+            text-align: left !important;
+            vertical-align: top !important;
+          }
+          .autoridades-print-cat {
+            background: #2d5a43 !important;
+            color: #ffffff !important;
+            font-weight: 700 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .autoridades-print-th {
+            background: #ebf1ed !important;
+            color: #183024 !important;
+            font-weight: 700 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+        }
+      `}</style>
+
+      {/* ==================== INTERACTIVE SCREEN VIEW ==================== */}
+      <div className="no-print flex-1 min-h-0 w-full lg:overflow-y-auto lg:overscroll-contain">
+        <motion.main
+          key="doc-autoridades"
+          variants={fadeSlideVariants}
+          initial="initial"
+          animate="animate"
+          transition={UI_TRANSITION}
+          className="max-w-6xl w-full mx-auto p-4 sm:p-6 space-y-5"
+        >
+          {/* Top Document Bar */}
+          <div className="metal-surface rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={onBackToFolder}
+                  title="Voltar para Documentos"
+                  className="siscom-btn siscom-btn-secondary min-h-[40px] px-3 text-xs shrink-0 whitespace-nowrap"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 text-[#83B499]" />
+                  <span>Pasta</span>
+                </button>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="font-display text-base sm:text-lg font-semibold text-[#E8EEEA] leading-snug">
+                      {activeConfig.title}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={openHeaderModal}
+                      title="Editar título e subtítulo"
+                      aria-label="Editar título do documento"
+                      className="min-h-[32px] min-w-[32px] px-1.5 rounded-lg inline-flex items-center justify-center text-[#83B499] hover:text-[#E5C17B] hover:bg-white/[0.05] transition-colors cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {activeConfig.subtitle && (
+                    <p className="text-xs text-[#98A89F] mt-0.5 leading-relaxed">
+                      {activeConfig.subtitle}
+                    </p>
+                  )}
+                  <p className="text-xs text-[#83B499] font-mono tabular-nums mt-1.5">
+                    {hasActiveFilter
+                      ? `${filteredEntries.length} de ${allEntries.length} autoridades`
+                      : `${allEntries.length} autoridades`}
+                    {' · '}
+                    {groupedEntries.length} {groupedEntries.length === 1 ? 'grupo' : 'grupos'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Action Controls */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={openNewEntryModal}
+                  className="siscom-btn siscom-btn-primary min-h-[40px] px-3.5 text-xs whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Adicionar autoridade</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="siscom-btn siscom-btn-secondary min-h-[40px] px-3.5 text-xs whitespace-nowrap"
+                >
+                  <Printer className="w-3.5 h-3.5 text-[#83B499]" />
+                  <span>Imprimir</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={exportingPdf}
+                  onClick={handleExportPdf}
+                  className="siscom-btn siscom-btn-gold min-h-[40px] px-3.5 text-xs whitespace-nowrap"
+                >
+                  {exportingPdf ? (
+                    <SiscomSpinner tone="gold" className="w-3.5 h-3.5" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5 text-[#E5C17B]" />
+                  )}
+                  <span>{exportingPdf ? 'Gerando...' : 'PDF'}</span>
+                </button>
+
+                {!confirmReset ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(true)}
+                    title="Restaurar lista original do documento"
+                    className="siscom-btn siscom-btn-secondary min-h-[40px] px-3 text-xs whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[#83B499]" />
+                    <span className="hidden sm:inline">Restaurar</span>
+                  </button>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5 bg-red-950/55 border border-red-400/35 rounded-lg px-2.5 py-1">
+                    <span className="text-[11px] text-red-100 whitespace-nowrap">
+                      Restaurar 96 originais?
+                    </span>
+                    <button
+                      type="button"
+                      disabled={resetting}
+                      onClick={() => void handleResetDefaults()}
+                      className="min-h-[30px] px-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer disabled:opacity-60"
+                    >
+                      {resetting ? 'Restaurando...' : 'Confirmar'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={resetting}
+                      onClick={() => setConfirmReset(false)}
+                      className="min-h-[30px] px-2 rounded-md text-red-200 hover:bg-white/10 text-[11px] cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Search & Category Filter Row */}
+            <div className="pt-3.5 border-t border-white/[0.07] grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+              <div className="lg:col-span-6 relative">
+                <Search className="w-4 h-4 text-[#83B499] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Pesquisar por nome, função, posto/graduação ou órgão..."
+                  aria-label="Pesquisar autoridades"
+                  className="siscom-input w-full min-h-[42px] pl-10 pr-9 text-sm"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      searchInputRef.current?.focus();
+                    }}
+                    aria-label="Limpar busca"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/10 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="lg:col-span-3 flex items-center gap-1 p-1 rounded-lg bg-black/30 border border-white/[0.08]">
+                {(
+                  [
+                    ['all', 'Todos'],
+                    ['name', 'Nome'],
+                    ['role', 'Função'],
+                    ['rank', 'Posto'],
+                  ] as const
+                ).map(([scopeKey, label]) => (
+                  <button
+                    key={scopeKey}
+                    type="button"
+                    onClick={() => setSearchScope(scopeKey)}
+                    className={`flex-1 min-h-[34px] px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      searchScope === scopeKey
+                        ? 'bg-[#2D5A43] text-[#F4F8F5]'
+                        : 'text-[#98A89F] hover:text-[#E8EEEA]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="lg:col-span-3">
+                <select
+                  aria-label="Filtrar por categoria"
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  className="siscom-input w-full min-h-[42px] px-3 text-xs"
+                >
+                  <option value="all">Todas as categorias ({allEntries.length})</option>
+                  {availableCategories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat} ({categoryCounts.get(cat) || 0})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <AnimatePresence>
+            {loadError && (
+              <SiscomAlert tone="error" onDismiss={() => setLoadError(null)}>
+                {loadError}
+              </SiscomAlert>
+            )}
+            {notice && (
+              <SiscomAlert tone={notice.tone} onDismiss={() => setNotice(null)}>
+                {notice.text}
+              </SiscomAlert>
+            )}
+          </AnimatePresence>
+
+          {/* Directory Table / Empty State */}
+          {groupedEntries.length === 0 ? (
+            <div className="metal-surface rounded-xl p-10 text-center space-y-3">
+              <p className="font-display text-base font-medium text-[#E8EEEA]">
+                Nenhuma autoridade encontrada
+              </p>
+              <p className="text-xs text-[#98A89F] max-w-md mx-auto">
+                Ajuste os termos de pesquisa ou limpe os filtros para visualizar a lista completa, ou adicione uma nova autoridade.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                {hasActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setSelectedCategory('all');
+                      setSearchScope('all');
+                    }}
+                    className="siscom-btn siscom-btn-secondary min-h-[40px] px-4 text-xs"
+                  >
+                    Limpar filtros
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={openNewEntryModal}
+                  className="siscom-btn siscom-btn-primary min-h-[40px] px-4 text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Adicionar autoridade</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {groupedEntries.map((group) => (
+                <section
+                  key={group.category}
+                  className="metal-surface rounded-xl overflow-hidden"
+                >
+                  {/* Group Heading */}
+                  <div className="px-4 sm:px-5 py-3 bg-[#1A3327]/75 border-b border-white/[0.08] flex items-center justify-between gap-3">
+                    <h3 className="font-display text-sm sm:text-[15px] font-semibold text-[#E8EEEA]">
+                      {group.category}
+                    </h3>
+                    <span className="font-mono tabular-nums text-xs text-[#83B499] shrink-0">
+                      {group.entries.length}{' '}
+                      {group.entries.length === 1 ? 'registro' : 'registros'}
+                    </span>
+                  </div>
+
+                  {/* Desktop High-Density Table */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-white/[0.07] text-[11px] font-medium text-[#8FA89B] bg-black/15">
+                          <th className="py-2.5 pl-5 pr-2 w-12 font-mono tabular-nums">Nº</th>
+                          <th className="py-2.5 px-3 w-[23%]">Posto / Graduação / Cargo</th>
+                          <th className="py-2.5 px-3 w-[30%]">Nome</th>
+                          <th className="py-2.5 px-3">Função</th>
+                          <th className="py-2.5 pl-2 pr-5 w-16 text-right">Ação</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.06] text-[13px]">
+                        {group.entries.map((entry) => {
+                          screenRowCounter += 1;
+                          return (
+                            <tr
+                              key={entry.id}
+                              onClick={() => openEditEntryModal(entry)}
+                              className="group hover:bg-[#2D5A43]/18 transition-colors cursor-pointer"
+                            >
+                              <td className="py-3 pl-5 pr-2 font-mono tabular-nums text-xs text-[#7F978B] align-top">
+                                {screenRowCounter}
+                              </td>
+                              <td className="py-3 px-3 text-[#C8D5CE] align-top leading-snug">
+                                {highlightMatch(entry.rank || '—', searchScope === 'name' || searchScope === 'role' ? '' : searchTerm)}
+                              </td>
+                              <td className="py-3 px-3 font-medium text-[#EEF3F0] align-top leading-snug">
+                                {highlightMatch(entry.name, searchScope === 'role' || searchScope === 'rank' ? '' : searchTerm)}
+                              </td>
+                              <td className="py-3 px-3 text-[#B6C5BD] align-top leading-snug">
+                                {highlightMatch(entry.role || '—', searchScope === 'name' || searchScope === 'rank' ? '' : searchTerm)}
+                              </td>
+                              <td className="py-2.5 pl-2 pr-5 text-right align-top">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditEntryModal(entry);
+                                  }}
+                                  aria-label={`Editar ${entry.name}`}
+                                  title="Editar registro"
+                                  className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-[#83B499] hover:text-[#E5C17B] hover:bg-white/[0.07] transition-colors cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Mobile Compact Stacked List */}
+                  <div className="md:hidden divide-y divide-white/[0.07]">
+                    {group.entries.map((entry) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => openEditEntryModal(entry)}
+                        className="w-full text-left px-4 py-3.5 space-y-1 hover:bg-[#2D5A43]/18 active:bg-[#2D5A43]/28 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-xs text-[#83B499] leading-snug">
+                            {highlightMatch(entry.rank || 'Sem posto/cargo', searchScope === 'name' || searchScope === 'role' ? '' : searchTerm)}
+                          </span>
+                          <Edit3 className="w-3.5 h-3.5 text-[#7F978B] shrink-0 mt-0.5" />
+                        </div>
+                        <p className="text-sm font-semibold text-[#EEF3F0] leading-snug">
+                          {highlightMatch(entry.name, searchScope === 'role' || searchScope === 'rank' ? '' : searchTerm)}
+                        </p>
+                        {entry.role && (
+                          <p className="text-xs text-[#B6C5BD] leading-relaxed">
+                            {highlightMatch(entry.role, searchScope === 'name' || searchScope === 'rank' ? '' : searchTerm)}
+                          </p>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </motion.main>
+      </div>
+
+      {/* ==================== CLEAN A4 PRINT SHEET ==================== */}
+      <div className="hidden print:block autoridades-print-sheet">
+        <div className="mb-3 pb-2 border-b-2 border-[#2D5A43] text-center">
+          <h1 className="text-base font-bold tracking-tight text-black">
+            {activeConfig.title}
+          </h1>
+          {activeConfig.subtitle && (
+            <p className="text-[10pt] text-[#33443b] mt-0.5">{activeConfig.subtitle}</p>
+          )}
+          <p className="text-[8pt] text-[#4c5b53] mt-1">
+            Total exibido: {filteredEntries.length} autoridade(s)
+            {filterSummaryText ? ` · ${filterSummaryText}` : ''}
+            {` · Emitido em ${new Date().toLocaleDateString('pt-BR')}`}
+          </p>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th className="autoridades-print-th" style={{ width: '6%' }}>
+                Nº
+              </th>
+              <th className="autoridades-print-th" style={{ width: '24%' }}>
+                Posto / Graduação / Cargo
+              </th>
+              <th className="autoridades-print-th" style={{ width: '32%' }}>
+                Nome
+              </th>
+              <th className="autoridades-print-th" style={{ width: '38%' }}>
+                Função
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {groupedEntries.map((group) => (
+              <React.Fragment key={group.category}>
+                <tr>
+                  <td colSpan={4} className="autoridades-print-cat">
+                    {group.category.toUpperCase()} ({group.entries.length})
+                  </td>
+                </tr>
+                {group.entries.map((entry) => {
+                  printRowCounter += 1;
+                  return (
+                    <tr key={entry.id}>
+                      <td style={{ textAlign: 'center' }}>{printRowCounter}</td>
+                      <td>{entry.rank || '—'}</td>
+                      <td style={{ fontWeight: 700 }}>{entry.name}</td>
+                      <td>{entry.role || '—'}</td>
+                    </tr>
+                  );
+                })}
+              </React.Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* ==================== ADD / EDIT AUTHORITY MODAL ==================== */}
+      <AnimatePresence>
+        {editingDraft && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => !savingEntry && setEditingDraft(null)}
+            className="no-print fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="metal-surface w-full max-w-lg rounded-xl border border-white/15 shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+                <h3 className="font-display text-base font-semibold text-[#E8EEEA]">
+                  {editingDraft.id ? 'Editar autoridade' : 'Adicionar autoridade'}
+                </h3>
+                <button
+                  type="button"
+                  disabled={savingEntry}
+                  onClick={() => setEditingDraft(null)}
+                  aria-label="Fechar janela"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveEntry} className="p-5 space-y-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="aut-category" className="siscom-field-label">
+                    Grupo / Categoria
+                  </label>
+                  <select
+                    id="aut-category"
+                    value={editingDraft.category}
+                    onChange={(e) =>
+                      setEditingDraft((prev) =>
+                        prev ? { ...prev, category: e.target.value } : null
+                      )
+                    }
+                    className="siscom-input w-full min-h-[42px] px-3 text-sm"
+                  >
+                    {availableCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                    <option value={CUSTOM_CATEGORY_SENTINEL}>
+                      + Outra categoria personalizada...
+                    </option>
+                  </select>
+                </div>
+
+                {editingDraft.category === CUSTOM_CATEGORY_SENTINEL && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="aut-custom-category" className="siscom-field-label">
+                      Nome da nova categoria
+                    </label>
+                    <input
+                      id="aut-custom-category"
+                      type="text"
+                      required
+                      maxLength={AUTORIDADES_LIMITS.CATEGORY_MAX}
+                      value={editingDraft.customCategory}
+                      onChange={(e) =>
+                        setEditingDraft((prev) =>
+                          prev ? { ...prev, customCategory: e.target.value } : null
+                        )
+                      }
+                      placeholder="Ex.: Autoridades Municipais"
+                      className="siscom-input w-full min-h-[42px] px-3 text-sm"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label htmlFor="aut-rank" className="siscom-field-label">
+                    Posto / Graduação / Cargo
+                  </label>
+                  <input
+                    id="aut-rank"
+                    type="text"
+                    maxLength={AUTORIDADES_LIMITS.RANK_MAX}
+                    value={editingDraft.rank}
+                    onChange={(e) =>
+                      setEditingDraft((prev) =>
+                        prev ? { ...prev, rank: e.target.value } : null
+                      )
+                    }
+                    placeholder="Ex.: General de Brigada, Coronel PM, Juiz Federal, Delegado..."
+                    className="siscom-input w-full min-h-[42px] px-3 text-sm"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="aut-name" className="siscom-field-label">
+                    Nome completo
+                  </label>
+                  <input
+                    id="aut-name"
+                    type="text"
+                    required
+                    autoFocus
+                    maxLength={AUTORIDADES_LIMITS.NAME_MAX}
+                    value={editingDraft.name}
+                    onChange={(e) =>
+                      setEditingDraft((prev) =>
+                        prev ? { ...prev, name: e.target.value } : null
+                      )
+                    }
+                    placeholder="Ex.: PEDRO CELSO COELHO MONTENEGRO"
+                    className="siscom-input w-full min-h-[42px] px-3 text-sm"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="aut-role" className="siscom-field-label">
+                    Função / Comando / Órgão
+                  </label>
+                  <textarea
+                    id="aut-role"
+                    rows={3}
+                    maxLength={AUTORIDADES_LIMITS.ROLE_MAX}
+                    value={editingDraft.role}
+                    onChange={(e) =>
+                      setEditingDraft((prev) =>
+                        prev ? { ...prev, role: e.target.value } : null
+                      )
+                    }
+                    placeholder="Ex.: Comandante Militar do Leste"
+                    className="siscom-input w-full px-3 py-2.5 text-sm resize-y"
+                  />
+                </div>
+
+                <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
+                  <div>
+                    {editingDraft.id && !confirmDeleteInModal && (
+                      <button
+                        type="button"
+                        disabled={savingEntry}
+                        onClick={() => setConfirmDeleteInModal(true)}
+                        className="siscom-btn siscom-btn-danger min-h-[40px] px-3 text-xs"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Excluir</span>
+                      </button>
+                    )}
+                    {editingDraft.id && confirmDeleteInModal && (
+                      <div className="inline-flex items-center gap-1.5 bg-red-950/60 border border-red-400/35 rounded-lg px-2.5 py-1">
+                        <span className="text-[11px] text-red-100">Excluir?</span>
+                        <button
+                          type="button"
+                          disabled={savingEntry}
+                          onClick={() => void handleDeleteEntry()}
+                          className="min-h-[30px] px-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer"
+                        >
+                          Sim
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingEntry}
+                          onClick={() => setConfirmDeleteInModal(false)}
+                          className="min-h-[30px] px-2 rounded-md text-red-200 hover:bg-white/10 text-[11px] cursor-pointer"
+                        >
+                          Não
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 ml-auto">
+                    <button
+                      type="button"
+                      disabled={savingEntry}
+                      onClick={() => setEditingDraft(null)}
+                      className="siscom-btn siscom-btn-secondary min-h-[40px] px-4 text-xs"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingEntry}
+                      className="siscom-btn siscom-btn-primary min-h-[40px] px-4 text-xs"
+                    >
+                      {savingEntry ? (
+                        <>
+                          <SiscomSpinner tone="light" className="w-3.5 h-3.5" />
+                          <span>Salvando...</span>
+                        </>
+                      ) : (
+                        <span>Salvar</span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ==================== EDIT HEADER MODAL ==================== */}
+      <AnimatePresence>
+        {headerModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => !savingHeader && setHeaderModalOpen(false)}
+            className="no-print fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="metal-surface w-full max-w-md rounded-xl border border-white/15 shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+                <h3 className="font-display text-base font-semibold text-[#E8EEEA]">
+                  Editar cabeçalho do documento
+                </h3>
+                <button
+                  type="button"
+                  disabled={savingHeader}
+                  onClick={() => setHeaderModalOpen(false)}
+                  aria-label="Fechar janela"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveHeader} className="p-5 space-y-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="aut-header-title" className="siscom-field-label">
+                    Título
+                  </label>
+                  <input
+                    id="aut-header-title"
+                    type="text"
+                    required
+                    autoFocus
+                    maxLength={AUTORIDADES_LIMITS.TITLE_MAX}
+                    value={headerTitleDraft}
+                    onChange={(e) => setHeaderTitleDraft(e.target.value)}
+                    className="siscom-input w-full min-h-[42px] px-3 text-sm"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="aut-header-subtitle" className="siscom-field-label">
+                    Subtítulo (opcional)
+                  </label>
+                  <input
+                    id="aut-header-subtitle"
+                    type="text"
+                    maxLength={AUTORIDADES_LIMITS.SUBTITLE_MAX}
+                    value={headerSubtitleDraft}
+                    onChange={(e) => setHeaderSubtitleDraft(e.target.value)}
+                    className="siscom-input w-full min-h-[42px] px-3 text-sm"
+                  />
+                </div>
+
+                <div className="pt-2 border-t border-white/[0.08] flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={savingHeader}
+                    onClick={() => setHeaderModalOpen(false)}
+                    className="siscom-btn siscom-btn-secondary min-h-[40px] px-4 text-xs"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingHeader}
+                    className="siscom-btn siscom-btn-primary min-h-[40px] px-4 text-xs"
+                  >
+                    {savingHeader ? 'Salvando...' : 'Salvar'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+};

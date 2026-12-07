@@ -8,6 +8,7 @@ import {
   ARQUIVO_DRIVE_FOLDER_URL,
   ArquivoInstitucional,
 } from './arquivo/ArquivoInstitucional';
+import { CarometroPage } from './carometro/CarometroPage';
 import { CartoesGenerator } from './cartoes/CartoesGenerator';
 import { CrachaGenerator } from './crachas/CrachaGenerator';
 import { DocumentosVault } from './documentos/DocumentosVault';
@@ -365,6 +366,60 @@ function RoteirosSymbol({ className = 'w-14 h-14' }: { className?: string }) {
   );
 }
 
+function CarometroSymbol({ className = 'w-14 h-14' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      {/* Top commander portrait frame */}
+      <rect
+        x="24"
+        y="9"
+        width="16"
+        height="18"
+        rx="2.5"
+        fill="currentColor"
+        fillOpacity="0.14"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+      <circle cx="32" cy="15.8" r="2.8" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M27.5 23.5C28.7 21.5 30.2 20.8 32 20.8C33.8 20.8 35.3 21.5 36.5 23.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+
+      {/* Hierarchy connector lines */}
+      <path d="M32 27V33M18 33H46M18 33V38M46 33V38" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" opacity="0.72" />
+
+      {/* Bottom-left commander frame */}
+      <rect
+        x="10"
+        y="38"
+        width="16"
+        height="17"
+        rx="2.5"
+        fill="currentColor"
+        fillOpacity="0.1"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+      <circle cx="18" cy="44.2" r="2.5" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M14 51.5C15 49.8 16.4 49.1 18 49.1C19.6 49.1 21 49.8 22 51.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+
+      {/* Bottom-right commander frame */}
+      <rect
+        x="38"
+        y="38"
+        width="16"
+        height="17"
+        rx="2.5"
+        fill="currentColor"
+        fillOpacity="0.1"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+      <circle cx="46" cy="44.2" r="2.5" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M42 51.5C43 49.8 44.4 49.1 46 49.1C47.6 49.1 49 49.8 50 51.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export interface FeatureModuleDefinition {
   id: ModuleKey;
   title: string;
@@ -468,6 +523,24 @@ export const FEATURE_MODULES: readonly FeatureModuleDefinition[] = [
     keywords: ['agenda', 'calendario', 'evento', 'horario', 'google', 'reuniao', 'triagem'],
     renderIcon: (className) => <AgendaSymbol className={className} />,
     Component: AgendaComsoc,
+  },
+  {
+    id: 'carometro',
+    title: 'Carômetro',
+    description: 'Edite cadeia de comando e fotos',
+    keywords: [
+      'carometro',
+      'subordinacao',
+      'comandante',
+      'comandantes',
+      'cadeia',
+      'comando',
+      'hierarquia',
+      'fotos',
+      'organograma',
+    ],
+    renderIcon: (className) => <CarometroSymbol className={className} />,
+    Component: CarometroPage,
   },
   {
     id: 'arquivo',

@@ -212,6 +212,7 @@ service cloud.firestore {
           'permRelatorio',
           'permAgenda',
           'permArquivo',
+          'permCarometro',
           'permInstagram',
           'adminUids',
           'createdBy',
@@ -240,6 +241,7 @@ service cloud.firestore {
         && (!('permRelatorio' in data) || data.permRelatorio is bool)
         && (!('permAgenda' in data) || data.permAgenda is bool)
         && (!('permArquivo' in data) || data.permArquivo is bool)
+        && (!('permCarometro' in data) || data.permCarometro is bool)
         && (!('permInstagram' in data) || data.permInstagram is bool)
         && data.adminUids is list
         && data.adminUids.size() >= 1
@@ -1059,6 +1061,7 @@ service cloud.firestore {
           'arquivo',
           'demandas',
           'efetivo',
+          'carometro',
           'sistema'
         ]
         && data.action is string
@@ -1652,6 +1655,215 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function canAccessCarometro() {
+      return isBootstrappedAdmin()
+        || (
+          isSignedIn()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+          && (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+            || !('permCarometro' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.permCarometro == true
+          )
+        );
+    }
+
+    function isValidCarometroImageSource(val, maxLen) {
+      return val is string
+        && val.size() <= maxLen
+        && (
+          val == ''
+          || (val.size() <= 160 && val.matches('^/assets/[a-zA-Z0-9_./\\-]+$'))
+          || (val.size() >= 24 && val[0:23] == 'data:image/jpeg;base64,')
+          || (val.size() >= 23 && val[0:22] == 'data:image/png;base64,')
+          || (val.size() >= 24 && val[0:23] == 'data:image/webp;base64,')
+        );
+    }
+
+    function isValidCarometroConfig(data, configId) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'leftEmblemUrl',
+          'rightEmblemUrl',
+          'sectionScope',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'title',
+          'leftEmblemUrl',
+          'rightEmblemUrl',
+          'sectionScope',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && data.id == 'main'
+        && configId == 'main'
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && isValidCarometroImageSource(data.leftEmblemUrl, 180000)
+        && isValidCarometroImageSource(data.rightEmblemUrl, 180000)
+        && data.sectionScope == 'siscom'
+        && isValidId(data.updatedByUid)
+        && data.updatedByName is string
+        && data.updatedByName.size() >= 1
+        && data.updatedByName.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCarometroEntry(data, entryId) {
+      return data.keys().hasAll([
+          'id',
+          'row',
+          'order',
+          'name',
+          'role',
+          'photoUrl',
+          'sectionScope',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'row',
+          'order',
+          'name',
+          'role',
+          'photoUrl',
+          'photoPositionY',
+          'sectionScope',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == entryId
+        && data.row is int
+        && data.row >= 1
+        && data.row <= 20
+        && data.order is int
+        && data.order >= 1
+        && data.order <= 50
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 160
+        && data.role is string
+        && data.role.size() <= 200
+        && isValidCarometroImageSource(data.photoUrl, 220000)
+        && (!('photoPositionY' in data) || (data.photoPositionY is int && data.photoPositionY >= 0 && data.photoPositionY <= 100))
+        && data.sectionScope == 'siscom'
+        && isValidId(data.updatedByUid)
+        && data.updatedByName is string
+        && data.updatedByName.size() >= 1
+        && data.updatedByName.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    function canAccessDocumentos() {
+      return isBootstrappedAdmin()
+        || (
+          isSignedIn()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+          && (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.permDocumentos == true
+          )
+        );
+    }
+
+    function isValidAutoridadeConfig(data, configId) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'subtitle',
+          'initialized',
+          'sectionScope',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'title',
+          'subtitle',
+          'initialized',
+          'sectionScope',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && data.id == 'main'
+        && configId == 'main'
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 140
+        && data.subtitle is string
+        && data.subtitle.size() <= 180
+        && data.initialized is bool
+        && data.sectionScope == 'siscom'
+        && isValidId(data.updatedByUid)
+        && data.updatedByName is string
+        && data.updatedByName.size() >= 1
+        && data.updatedByName.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAutoridadeEntry(data, entryId) {
+      return data.keys().hasAll([
+          'id',
+          'category',
+          'rank',
+          'name',
+          'role',
+          'order',
+          'sectionScope',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'category',
+          'rank',
+          'name',
+          'role',
+          'order',
+          'sectionScope',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == entryId
+        && data.category is string
+        && data.category.size() >= 1
+        && data.category.size() <= 120
+        && data.rank is string
+        && data.rank.size() <= 100
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 160
+        && data.role is string
+        && data.role.size() <= 320
+        && data.order is int
+        && data.order >= 1
+        && data.order <= 5000
+        && data.sectionScope == 'siscom'
+        && isValidId(data.updatedByUid)
+        && data.updatedByName is string
+        && data.updatedByName.size() >= 1
+        && data.updatedByName.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
     match /admins/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if false;
@@ -1711,6 +1923,7 @@ service cloud.firestore {
               'permRelatorio',
               'permAgenda',
               'permArquivo',
+              'permCarometro',
               'updatedAt'
             ])
             || incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1733,6 +1946,7 @@ service cloud.firestore {
               'permRelatorio',
               'permAgenda',
               'permArquivo',
+              'permCarometro',
               'updatedAt'
             ])
           ))
@@ -2368,6 +2582,123 @@ service cloud.firestore {
           'updatedAt'
         ]);
       allow delete: if isValidId(recordId) && canEditEfetivoMember(existing().memberId);
+    }
+
+    match /carometro_config/{configId} {
+      allow get: if isSignedIn() && configId == 'main' && canAccessCarometro();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && configId == 'main'
+        && isValidCarometroConfig(incoming(), configId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && canAccessCarometro();
+      allow update: if isSignedIn()
+        && configId == 'main'
+        && isValidCarometroConfig(incoming(), configId)
+        && incoming().id == existing().id
+        && incoming().sectionScope == existing().sectionScope
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'leftEmblemUrl',
+          'rightEmblemUrl',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && canAccessCarometro();
+      allow delete: if isAdmin() && configId == 'main';
+    }
+
+    match /carometro_entries/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && canAccessCarometro();
+      allow list: if isSignedIn() && resource.data.sectionScope == 'siscom' && canAccessCarometro();
+      allow create: if isSignedIn()
+        && isValidId(entryId)
+        && isValidCarometroEntry(incoming(), entryId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && canAccessCarometro();
+      allow update: if isSignedIn()
+        && isValidId(entryId)
+        && isValidCarometroEntry(incoming(), entryId)
+        && incoming().id == existing().id
+        && incoming().sectionScope == existing().sectionScope
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'row',
+          'order',
+          'name',
+          'role',
+          'photoUrl',
+          'photoPositionY',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && canAccessCarometro();
+      allow delete: if isSignedIn() && isValidId(entryId) && canAccessCarometro();
+    }
+
+    match /autoridades_config/{configId} {
+      allow get: if isSignedIn() && configId == 'main' && canAccessDocumentos();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && configId == 'main'
+        && isValidAutoridadeConfig(incoming(), configId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && canAccessDocumentos();
+      allow update: if isSignedIn()
+        && configId == 'main'
+        && isValidAutoridadeConfig(incoming(), configId)
+        && incoming().id == existing().id
+        && incoming().sectionScope == existing().sectionScope
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'subtitle',
+          'initialized',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && canAccessDocumentos();
+      allow delete: if isAdmin() && configId == 'main';
+    }
+
+    match /autoridades_entries/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && canAccessDocumentos();
+      allow list: if isSignedIn() && resource.data.sectionScope == 'siscom' && canAccessDocumentos();
+      allow create: if isSignedIn()
+        && isValidId(entryId)
+        && isValidAutoridadeEntry(incoming(), entryId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && canAccessDocumentos();
+      allow update: if isSignedIn()
+        && isValidId(entryId)
+        && isValidAutoridadeEntry(incoming(), entryId)
+        && incoming().id == existing().id
+        && incoming().sectionScope == existing().sectionScope
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'category',
+          'rank',
+          'name',
+          'role',
+          'order',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && canAccessDocumentos();
+      allow delete: if isSignedIn() && isValidId(entryId) && canAccessDocumentos();
     }
 
     match /test/connection {

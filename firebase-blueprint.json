@@ -117,6 +117,10 @@
           "type": "boolean",
           "description": "Acesso ao módulo Arquivo Institucional (Google Drive)"
         },
+        "permCarometro": {
+          "type": "boolean",
+          "description": "Acesso ao módulo Carômetro (Subordinação)"
+        },
         "adminUids": {
           "type": "array",
           "description": "Lista limitada (máx. 10) de UIDs de administradores gerenciadores"
@@ -1346,6 +1350,7 @@
             "arquivo",
             "demandas",
             "efetivo",
+            "carometro",
             "sistema"
           ],
           "description": "Módulo do SISCOM onde a ação ocorreu"
@@ -1945,6 +1950,294 @@
         "updatedByName",
         "updatedAt"
       ]
+    },
+    "CarometroConfig": {
+      "title": "CarometroConfig",
+      "description": "Configuração editável do cabeçalho do Carômetro (título e brasões laterais).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["main"],
+          "description": "Identificador fixo da configuração do Carômetro"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Título principal exibido no topo do Carômetro (ex: SUBORDINAÇÃO)"
+        },
+        "leftEmblemUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 180000,
+          "description": "Caminho local (/assets/...) ou imagem comprimida em Data URL do brasão esquerdo"
+        },
+        "rightEmblemUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 180000,
+          "description": "Caminho local (/assets/...) ou imagem comprimida em Data URL do brasão direito"
+        },
+        "sectionScope": {
+          "type": "string",
+          "enum": ["siscom"],
+          "description": "Escopo institucional compartilhado do SISCOM"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da conta que atualizou o cabeçalho"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de exibição da conta que atualizou o cabeçalho"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo de atualização no servidor"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "leftEmblemUrl",
+        "rightEmblemUrl",
+        "sectionScope",
+        "updatedByUid",
+        "updatedByName",
+        "updatedAt"
+      ]
+    },
+    "CarometroEntry": {
+      "title": "CarometroEntry",
+      "description": "Cartão individual de comandante no Carômetro com foto, nome formatável, função e posição hierárquica.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador único da entrada do Carômetro"
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Nível hierárquico (linha) em que o comandante aparece no Carômetro"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Ordem horizontal dentro da linha hierárquica"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Posto e nome completo do comandante (suporta **negrito** para destacar posto e nome de guerra)"
+        },
+        "role": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Cargo ou função de comando exibida abaixo do nome"
+        },
+        "photoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 220000,
+          "description": "Caminho local (/assets/carometro/...) ou foto comprimida em Data URL"
+        },
+        "photoPositionY": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Ajuste vertical opcional do enquadramento da foto (0 a 100)"
+        },
+        "sectionScope": {
+          "type": "string",
+          "enum": ["siscom"],
+          "description": "Escopo institucional compartilhado do SISCOM"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da conta que atualizou o comandante"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de exibição da conta que atualizou o comandante"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo de atualização no servidor"
+        }
+      },
+      "required": [
+        "id",
+        "row",
+        "order",
+        "name",
+        "role",
+        "photoUrl",
+        "sectionScope",
+        "updatedByUid",
+        "updatedByName",
+        "updatedAt"
+      ]
+    },
+    "AutoridadeConfig": {
+      "title": "AutoridadeConfig",
+      "description": "Configuração compartilhada do documento de Autoridades (título, subtítulo e controle de inicialização da lista).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["main"],
+          "description": "Identificador fixo da configuração do documento de Autoridades"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Título principal do documento de Autoridades"
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 180,
+          "description": "Subtítulo ou identificação complementar do documento"
+        },
+        "initialized": {
+          "type": "boolean",
+          "description": "Indica se a lista base de autoridades já foi sincronizada na nuvem"
+        },
+        "sectionScope": {
+          "type": "string",
+          "enum": ["siscom"],
+          "description": "Escopo institucional compartilhado do SISCOM"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da conta que atualizou a configuração"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de exibição da conta que atualizou a configuração"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo de atualização no servidor"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "subtitle",
+        "initialized",
+        "sectionScope",
+        "updatedByUid",
+        "updatedByName",
+        "updatedAt"
+      ]
+    },
+    "AutoridadeEntry": {
+      "title": "AutoridadeEntry",
+      "description": "Registro individual de autoridade militar ou civil com posto/cargo, nome completo, função e categoria.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador único da autoridade"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Grupo ou categoria hierárquica/institucional da autoridade"
+        },
+        "rank": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "Posto, graduação ou cargo institucional"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Nome completo da autoridade"
+        },
+        "role": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 320,
+          "description": "Função, comando ou cargo ocupado pela autoridade"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000,
+          "description": "Ordem de precedência e exibição na lista"
+        },
+        "sectionScope": {
+          "type": "string",
+          "enum": ["siscom"],
+          "description": "Escopo institucional compartilhado do SISCOM"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da conta que atualizou o registro"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome de exibição da conta que atualizou o registro"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo de atualização no servidor"
+        }
+      },
+      "required": [
+        "id",
+        "category",
+        "rank",
+        "name",
+        "role",
+        "order",
+        "sectionScope",
+        "updatedByUid",
+        "updatedByName",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2031,6 +2324,22 @@
     "/efetivo_records/{recordId}": {
       "schema": { "$ref": "#/entities/EfetivoRecord" },
       "description": "Registros diários e períodos (Baixado/Férias) de condição do efetivo visíveis para toda a seção"
+    },
+    "/carometro_config/{configId}": {
+      "schema": { "$ref": "#/entities/CarometroConfig" },
+      "description": "Configuração compartilhada do título e brasões do Carômetro"
+    },
+    "/carometro_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/CarometroEntry" },
+      "description": "Comandantes exibidos no Carômetro com foto, nome e função editáveis"
+    },
+    "/autoridades_config/{configId}": {
+      "schema": { "$ref": "#/entities/AutoridadeConfig" },
+      "description": "Configuração compartilhada do documento de Autoridades dentro de Documentos"
+    },
+    "/autoridades_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/AutoridadeEntry" },
+      "description": "Registros pesquisáveis e editáveis de autoridades militares e civis dentro de Documentos"
     }
   }
 }

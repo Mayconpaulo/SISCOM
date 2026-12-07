@@ -50,7 +50,8 @@ export type ModuleKey =
   | 'cartoes'
   | 'relatorio'
   | 'agenda'
-  | 'arquivo';
+  | 'arquivo'
+  | 'carometro';
 
 export interface ModulePermissions {
   permPrismas: boolean;
@@ -63,6 +64,7 @@ export interface ModulePermissions {
   permRelatorio?: boolean;
   permAgenda?: boolean;
   permArquivo?: boolean;
+  permCarometro?: boolean;
 }
 
 export interface UserAccount extends ModulePermissions {
@@ -100,6 +102,7 @@ export const MODULE_PERM_FIELD: Record<ModuleKey, keyof ModulePermissions> = {
   relatorio: 'permRelatorio',
   agenda: 'permAgenda',
   arquivo: 'permArquivo',
+  carometro: 'permCarometro',
 };
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
@@ -113,6 +116,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   relatorio: 'Relatório',
   agenda: 'Agenda',
   arquivo: 'Arquivo',
+  carometro: 'Carômetro',
 };
 
 export const ALL_MODULE_KEYS: ModuleKey[] = [
@@ -126,6 +130,7 @@ export const ALL_MODULE_KEYS: ModuleKey[] = [
   'relatorio',
   'agenda',
   'arquivo',
+  'carometro',
 ];
 
 export const SYNTHETIC_DOMAIN = 'siscom.app';
@@ -337,6 +342,7 @@ export async function ensureBootstrappedAdminProfile(user: User): Promise<void> 
         permRelatorio: true,
         permAgenda: true,
         permArquivo: true,
+        permCarometro: true,
         adminUids: [user.uid],
         createdBy: user.uid,
         createdAt: serverTimestamp(),
@@ -348,7 +354,8 @@ export async function ensureBootstrappedAdminProfile(user: User): Promise<void> 
       userSnap.data()?.permRoteiros === undefined ||
       userSnap.data()?.permRelatorio === undefined ||
       userSnap.data()?.permAgenda === undefined ||
-      userSnap.data()?.permArquivo === undefined
+      userSnap.data()?.permArquivo === undefined ||
+      userSnap.data()?.permCarometro === undefined
     ) {
       await updateDoc(userRef, {
         emailVerified: true,
@@ -359,6 +366,7 @@ export async function ensureBootstrappedAdminProfile(user: User): Promise<void> 
         ...(userSnap.data()?.permRelatorio === undefined ? { permRelatorio: true } : {}),
         ...(userSnap.data()?.permAgenda === undefined ? { permAgenda: true } : {}),
         ...(userSnap.data()?.permArquivo === undefined ? { permArquivo: true } : {}),
+        ...(userSnap.data()?.permCarometro === undefined ? { permCarometro: true } : {}),
         updatedAt: serverTimestamp(),
       });
     }
@@ -451,6 +459,7 @@ export async function createManagedUserAccount(params: {
     permRelatorio: Boolean(params.permissions.permRelatorio),
     permAgenda: Boolean(params.permissions.permAgenda),
     permArquivo: Boolean(params.permissions.permArquivo),
+    permCarometro: Boolean(params.permissions.permCarometro ?? true),
     adminUids: boundedAdminUids,
     createdBy: params.adminUser.uid,
     createdAt: serverTimestamp(),
@@ -797,6 +806,7 @@ export async function updateOwnAdminProfile(params: {
         permRelatorio: true,
         permAgenda: true,
         permArquivo: true,
+        permCarometro: true,
       },
     });
 
@@ -907,6 +917,7 @@ export async function updateOwnAdminProfile(params: {
       permRelatorio: true,
       permAgenda: true,
       permArquivo: true,
+      permCarometro: true,
       adminUids: nextAdminUids,
       createdBy: oldUid,
       createdAt: serverTimestamp(),

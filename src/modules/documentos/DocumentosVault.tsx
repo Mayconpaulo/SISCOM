@@ -16,6 +16,7 @@ import {
   Trash2,
   Type,
   Upload,
+  Users,
 } from 'lucide-react';
 import {
   computeLandscapeSheetMetrics,
@@ -37,6 +38,8 @@ import {
   type ProntoArmamentoDocument,
 } from './prontoArmamentoExport';
 import { ProntoArmamentoEditor } from './ProntoArmamentoEditor';
+import { AutoridadesDocumentView } from './AutoridadesDocumentView';
+import { AUTORIDADES_DOC_ID, DEFAULT_AUTORIDADES_ENTRIES } from './autoridadesData';
 import { AnimatePresence, motion } from 'motion/react';
 import { extractCrachaDocumentData } from './documentoFileParser';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
@@ -556,6 +559,16 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
     },
   });
 
+  // ==================== AUTORIDADES DOCUMENT VIEW ====================
+  if (selectedDocId === AUTORIDADES_DOC_ID) {
+    return (
+      <AutoridadesDocumentView
+        onBackToFolder={closeDocumentToFolder}
+        externalDownloadSignal={externalDownloadSignal}
+      />
+    );
+  }
+
   // ==================== FOLDER VIEW ====================
   if (!activeDoc) {
     return (
@@ -654,6 +667,34 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
         </AnimatePresence>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {/* Built-in Cloud-Synced Document: Autoridades */}
+          <div className="metal-surface rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-[#4A8A68]/50 transition-colors duration-200">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="w-9 h-9 rounded-lg siscom-liquid-subcard flex items-center justify-center shrink-0 text-[#E5C17B]">
+                  <Users className="w-4 h-4" />
+                </div>
+                <span className="font-mono text-[11px] text-[#83B499]">
+                  {DEFAULT_AUTORIDADES_ENTRIES.length}+ registros · Pesquisável
+                </span>
+              </div>
+
+              <h3 className="font-display text-sm sm:text-base font-semibold text-[#E8EEEA] leading-snug">
+                Autoridades
+              </h3>
+            </div>
+
+            <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => openDocument(AUTORIDADES_DOC_ID)}
+                className="siscom-btn siscom-btn-primary flex-1 min-h-[40px] px-3 text-xs"
+              >
+                <span>Abrir</span>
+              </button>
+            </div>
+          </div>
+
           {documents.map((doc) => {
             const isPronto = isProntoArmamentoDoc(doc);
             return (

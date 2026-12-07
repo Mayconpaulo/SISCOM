@@ -1,0 +1,1259 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bold,
+  Camera,
+  Check,
+  Eye,
+  FileDown,
+  ImagePlus,
+  Pencil,
+  Plus,
+  Printer,
+  RotateCcw,
+  Trash2,
+  UserRound,
+  X,
+} from 'lucide-react';
+import { toPng } from 'html-to-image';
+import { jsPDF } from 'jspdf';
+import { useAuth } from '../../core/auth/AuthContext';
+import { SiscomSpinner } from '../../shared/ui';
+import {
+  CAROMETRO_LIMITS,
+  CarometroConfig,
+  CarometroEntry,
+  DEFAULT_CAROMETRO_CONFIG,
+  DEFAULT_CAROMETRO_ENTRIES,
+  groupEntriesByRow,
+  parseBoldSegments,
+  stripBoldMarkers,
+} from './carometroTypes';
+import {
+  compressImageFileToDataUrl,
+  deleteCarometroEntry,
+  resetCarometroToDefaults,
+  saveCarometroConfig,
+  saveCarometroEntry,
+  subscribeCarometroConfig,
+  subscribeCarometroEntries,
+} from './carometroService';
+
+interface EntryDraft {
+  id?: string;
+  row: number;
+  order: number;
+  name: string;
+  role: string;
+  photoUrl: string;
+  photoPositionY: number;
+}
+
+function FormattedCommanderName({ text }: { text: string }) {
+  const segments = useMemo(() => parseBoldSegments(text), [text]);
+  return (
+    <>
+      {segments.map((seg, idx) =>
+        seg.bold ? (
+          <strong key={idx} className="font-bold">
+            {seg.text}
+          </strong>
+        ) : (
+          <React.Fragment key={idx}>{seg.text}</React.Fragment>
+        )
+      )}
+    </>
+  );
+}
+
+function PortraitImage({
+  src,
+  alt,
+  positionY = 18,
+}: {
+  src: string;
+  alt: string;
+  positionY?: number;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-b from-neutral-100 to-neutral-200 text-neutral-400 select-none">
+        <UserRound className="w-10 h-10 opacity-60" strokeWidth={1.5} />
+        <span className="mt-1 text-[10px] font-sans text-neutral-500">Sem foto</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      style={{ objectPosition: `50% ${positionY}%` }}
+      className="w-full h-full object-cover bg-white"
+    />
+  );
+}
+
+function EmblemImage({
+  src,
+  alt,
+}: {
+  src: string;
+  alt: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div className="w-full h-full rounded border border-dashed border-neutral-300 bg-neutral-100/80 flex items-center justify-center text-neutral-400">
+        <ImagePlus className="w-5 h-5" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="w-full h-full object-contain"
+    />
+  );
+}
+
+export function CarometroPage() {
+  const { account } = useAuth();
+  const [cloudConfig, setCloudConfig] = useState<CarometroConfig | null>(null);
+  const [cloudEntries, setCloudEntries] = useState<CarometroEntry[]>([]);
+  const [loadedConfig, setLoadedConfig] = useState(false);
+  const [loadedEntries, setLoadedEntries] = useState(false);
+
+  const [cleanPreview, setCleanPreview] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [savingTitle, setSavingTitle] = useState(false);
+
+  const [editingEntry, setEditingEntry] = useState<EntryDraft | null>(null);
+  const [savingEntry, setSavingEntry] = useState(false);
+  const [confirmDeleteEntry, setConfirmDeleteEntry] = useState(false);
+  const [uploadingPhotoForId, setUploadingPhotoForId] = useState<string | null>(null);
+  const [uploadingModalPhoto, setUploadingModalPhoto] = useState(false);
+
+  const [editingEmblemSide, setEditingEmblemSide] = useState<'left' | 'right' | null>(null);
+  const [uploadingEmblem, setUploadingEmblem] = useState(false);
+
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const quickPhotoTargetRef = useRef<CarometroEntry | null>(null);
+  const modalPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const emblemInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const unsubConfig = subscribeCarometroConfig(
+      (cfg) => {
+        setCloudConfig(cfg);
+        setLoadedConfig(true);
+      },
+      () => {
+        setLoadedConfig(true);
+      }
+    );
+    const unsubEntries = subscribeCarometroEntries(
+      (list) => {
+        setCloudEntries(list);
+        setLoadedEntries(true);
+      },
+      () => {
+        setLoadedEntries(true);
+      }
+    );
+    return () => {
+      unsubConfig();
+      unsubEntries();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
+  useEffect(() => {
+    if (editingTitle) {
+      window.setTimeout(() => {
+        titleInputRef.current?.focus();
+        titleInputRef.current?.select();
+      }, 20);
+    }
+  }, [editingTitle]);
+
+  const effectiveConfig: CarometroConfig = cloudConfig ?? DEFAULT_CAROMETRO_CONFIG;
+  const hasCloudEntries = cloudEntries.length > 0;
+  const effectiveEntries: readonly CarometroEntry[] = hasCloudEntries
+    ? cloudEntries
+    : DEFAULT_CAROMETRO_ENTRIES;
+
+  const groupedRows = useMemo(() => groupEntriesByRow(effectiveEntries), [effectiveEntries]);
+
+  const actor = useMemo(
+    () => ({
+      uid: account?.uid || '',
+      displayName: account?.displayName || account?.username || 'Usuário',
+    }),
+    [account?.uid, account?.displayName, account?.username]
+  );
+
+  const showOk = (text: string) => setFeedback({ type: 'ok', text });
+  const showError = (err: unknown, fallback: string) => {
+    const msg = err instanceof Error && err.message ? err.message : fallback;
+    setFeedback({ type: 'error', text: msg });
+  };
+
+  const handleStartEditTitle = () => {
+    if (cleanPreview) return;
+    setTitleDraft(effectiveConfig.title);
+    setEditingTitle(true);
+  };
+
+  const handleSaveTitle = async () => {
+    const cleaned = titleDraft.trim();
+    if (!cleaned) {
+      setEditingTitle(false);
+      return;
+    }
+    if (cleaned === effectiveConfig.title) {
+      setEditingTitle(false);
+      return;
+    }
+    if (!actor.uid) return;
+    setSavingTitle(true);
+    try {
+      await saveCarometroConfig(actor, {
+        title: cleaned,
+        leftEmblemUrl: effectiveConfig.leftEmblemUrl,
+        rightEmblemUrl: effectiveConfig.rightEmblemUrl,
+      });
+      setEditingTitle(false);
+      showOk('Título atualizado.');
+    } catch (err) {
+      showError(err, 'Não foi possível salvar o título.');
+    } finally {
+      setSavingTitle(false);
+    }
+  };
+
+  const handleEmblemFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const side = editingEmblemSide;
+    if (!file || !side || !actor.uid) return;
+
+    setUploadingEmblem(true);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, {
+        maxWidth: 320,
+        maxHeight: 380,
+        maxChars: CAROMETRO_LIMITS.EMBLEM_URL_MAX - 2000,
+        preserveTransparency: true,
+      });
+      await saveCarometroConfig(actor, {
+        title: effectiveConfig.title,
+        leftEmblemUrl: side === 'left' ? dataUrl : effectiveConfig.leftEmblemUrl,
+        rightEmblemUrl: side === 'right' ? dataUrl : effectiveConfig.rightEmblemUrl,
+      });
+      setEditingEmblemSide(null);
+      showOk(`Brasão ${side === 'left' ? 'esquerdo' : 'direito'} atualizado.`);
+    } catch (err) {
+      showError(err, 'Não foi possível enviar o brasão.');
+    } finally {
+      setUploadingEmblem(false);
+    }
+  };
+
+  const handleRestoreSingleEmblem = async (side: 'left' | 'right') => {
+    if (!actor.uid) return;
+    setUploadingEmblem(true);
+    try {
+      await saveCarometroConfig(actor, {
+        title: effectiveConfig.title,
+        leftEmblemUrl:
+          side === 'left'
+            ? DEFAULT_CAROMETRO_CONFIG.leftEmblemUrl
+            : effectiveConfig.leftEmblemUrl,
+        rightEmblemUrl:
+          side === 'right'
+            ? DEFAULT_CAROMETRO_CONFIG.rightEmblemUrl
+            : effectiveConfig.rightEmblemUrl,
+      });
+      setEditingEmblemSide(null);
+      showOk(`Brasão ${side === 'left' ? 'esquerdo' : 'direito'} restaurado.`);
+    } catch (err) {
+      showError(err, 'Não foi possível restaurar o brasão.');
+    } finally {
+      setUploadingEmblem(false);
+    }
+  };
+
+  const handleTriggerQuickPhoto = (entry: CarometroEntry, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (cleanPreview) return;
+    quickPhotoTargetRef.current = entry;
+    quickPhotoInputRef.current?.click();
+  };
+
+  const handleQuickPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const target = quickPhotoTargetRef.current;
+    quickPhotoTargetRef.current = null;
+    if (!file || !target || !actor.uid) return;
+
+    setUploadingPhotoForId(target.id);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, {
+        maxWidth: 460,
+        maxHeight: 580,
+        maxChars: CAROMETRO_LIMITS.PHOTO_URL_MAX - 2000,
+      });
+      await saveCarometroEntry({
+        actor,
+        entry: {
+          id: target.id,
+          row: target.row,
+          order: target.order,
+          name: target.name,
+          role: target.role,
+          photoUrl: dataUrl,
+          photoPositionY: target.photoPositionY ?? 18,
+        },
+        currentVisibleEntries: effectiveEntries,
+        hasCloudEntries,
+      });
+      showOk(`Foto de ${stripBoldMarkers(target.name)} atualizada.`);
+    } catch (err) {
+      showError(err, 'Não foi possível atualizar a foto.');
+    } finally {
+      setUploadingPhotoForId(null);
+    }
+  };
+
+  const handleOpenEditEntry = (entry: CarometroEntry) => {
+    if (cleanPreview) return;
+    setConfirmDeleteEntry(false);
+    setEditingEntry({
+      id: entry.id,
+      row: entry.row,
+      order: entry.order,
+      name: entry.name,
+      role: entry.role,
+      photoUrl: entry.photoUrl,
+      photoPositionY: entry.photoPositionY ?? 18,
+    });
+  };
+
+  const handleOpenAddEntry = () => {
+    const maxRow = effectiveEntries.reduce((acc, item) => Math.max(acc, item.row), 0);
+    setConfirmDeleteEntry(false);
+    setEditingEntry({
+      row: Math.min(CAROMETRO_LIMITS.MAX_ROW, maxRow + 1),
+      order: 1,
+      name: '',
+      role: '',
+      photoUrl: '',
+      photoPositionY: 18,
+    });
+  };
+
+  const handleModalPhotoFile = async (file: File) => {
+    setUploadingModalPhoto(true);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, {
+        maxWidth: 460,
+        maxHeight: 580,
+        maxChars: CAROMETRO_LIMITS.PHOTO_URL_MAX - 2000,
+      });
+      setEditingEntry((prev) => (prev ? { ...prev, photoUrl: dataUrl } : prev));
+    } catch (err) {
+      showError(err, 'Não foi possível processar a imagem selecionada.');
+    } finally {
+      setUploadingModalPhoto(false);
+    }
+  };
+
+  const handleWrapSelectionBold = () => {
+    const input = nameInputRef.current;
+    if (!input || !editingEntry) return;
+    const start = input.selectionStart ?? 0;
+    const end = input.selectionEnd ?? 0;
+    const value = editingEntry.name;
+
+    if (end <= start) {
+      setEditingEntry({
+        ...editingEntry,
+        name: `${value.slice(0, start)}**texto**${value.slice(end)}`,
+      });
+      return;
+    }
+
+    const selected = value.slice(start, end);
+    const wrapped =
+      selected.startsWith('**') && selected.endsWith('**') && selected.length > 4
+        ? selected.slice(2, -2)
+        : `**${selected}**`;
+    const nextValue = `${value.slice(0, start)}${wrapped}${value.slice(end)}`;
+    setEditingEntry({ ...editingEntry, name: nextValue.slice(0, CAROMETRO_LIMITS.NAME_MAX) });
+    window.setTimeout(() => {
+      input.focus();
+      input.setSelectionRange(start, start + wrapped.length);
+    }, 10);
+  };
+
+  const handleSaveEntryModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEntry || !actor.uid) return;
+    if (!editingEntry.name.trim()) {
+      showError(new Error('Informe o nome do comandante.'), 'Informe o nome do comandante.');
+      return;
+    }
+
+    setSavingEntry(true);
+    try {
+      await saveCarometroEntry({
+        actor,
+        entry: {
+          id: editingEntry.id,
+          row: editingEntry.row,
+          order: editingEntry.order,
+          name: editingEntry.name,
+          role: editingEntry.role,
+          photoUrl: editingEntry.photoUrl,
+          photoPositionY: editingEntry.photoPositionY,
+        },
+        currentVisibleEntries: effectiveEntries,
+        hasCloudEntries,
+      });
+      setEditingEntry(null);
+      showOk(editingEntry.id ? 'Comandante atualizado.' : 'Comandante adicionado ao Carômetro.');
+    } catch (err) {
+      showError(err, 'Não foi possível salvar os dados do comandante.');
+    } finally {
+      setSavingEntry(false);
+    }
+  };
+
+  const handleDeleteEntryModal = async () => {
+    if (!editingEntry?.id || !actor.uid) return;
+    const target = effectiveEntries.find((item) => item.id === editingEntry.id);
+    if (!target) return;
+
+    setSavingEntry(true);
+    try {
+      await deleteCarometroEntry({
+        actor,
+        entry: target,
+        currentVisibleEntries: effectiveEntries,
+        hasCloudEntries,
+      });
+      setEditingEntry(null);
+      setConfirmDeleteEntry(false);
+      showOk('Comandante removido do Carômetro.');
+    } catch (err) {
+      showError(err, 'Não foi possível remover este comandante.');
+    } finally {
+      setSavingEntry(false);
+    }
+  };
+
+  const handleResetAllDefaults = async () => {
+    if (!actor.uid) return;
+    setResetting(true);
+    try {
+      await resetCarometroToDefaults({
+        actor,
+        existingCloudEntries: cloudEntries,
+      });
+      setConfirmReset(false);
+      showOk('Carômetro restaurado para o padrão original.');
+    } catch (err) {
+      showError(err, 'Não foi possível restaurar o Carômetro.');
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    const node = sheetRef.current;
+    if (!node) return;
+    const prevClean = cleanPreview;
+    setExportingPdf(true);
+    setCleanPreview(true);
+    setEditingTitle(false);
+
+    try {
+      await new Promise((r) => window.setTimeout(r, 120));
+      const dataUrl = await toPng(node, {
+        cacheBust: true,
+        pixelRatio: 2.2,
+        backgroundColor: '#F7F7F7',
+        filter: (domNode) => {
+          if (domNode instanceof HTMLElement && domNode.classList.contains('no-print')) {
+            return false;
+          }
+          return true;
+        },
+      });
+
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const imgProps = pdf.getImageProperties(dataUrl);
+      const ratio = Math.min(pageWidth / imgProps.width, pageHeight / imgProps.height);
+      const renderW = imgProps.width * ratio;
+      const renderH = imgProps.height * ratio;
+      const x = (pageWidth - renderW) / 2;
+      const y = (pageHeight - renderH) / 2;
+
+      pdf.addImage(dataUrl, 'PNG', x, y, renderW, renderH, undefined, 'FAST');
+      const slug = effectiveConfig.title
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+      pdf.save(`carometro_${slug || 'subordinacao'}.pdf`);
+      showOk('PDF do Carômetro gerado.');
+    } catch (err) {
+      showError(err, 'Não foi possível gerar o PDF. Use a opção Imprimir.');
+    } finally {
+      setCleanPreview(prevClean);
+      setExportingPdf(false);
+    }
+  };
+
+  const handlePrint = () => {
+    setEditingTitle(false);
+    window.setTimeout(() => window.print(), 60);
+  };
+
+  const isLoading = !loadedConfig || !loadedEntries;
+
+  return (
+    <div className="workspace-scroll-pane flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+      {/* Hidden quick file inputs */}
+      <input
+        ref={quickPhotoInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleQuickPhotoChange}
+        className="hidden"
+      />
+      <input
+        ref={emblemInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleEmblemFileChange}
+        className="hidden"
+      />
+
+      <div className="max-w-[940px] mx-auto flex flex-col gap-4">
+        {/* Top Utility Toolbar */}
+        <div className="no-print siscom-card px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleOpenAddEntry}
+              className="siscom-btn siscom-btn-primary !min-h-[38px] !px-3.5 text-xs sm:text-sm"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Adicionar comandante</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTitle(false);
+                setCleanPreview((v) => !v);
+              }}
+              className={`siscom-btn !min-h-[38px] !px-3.5 text-xs sm:text-sm ${
+                cleanPreview ? 'siscom-btn-gold' : 'siscom-btn-secondary'
+              }`}
+            >
+              {cleanPreview ? (
+                <>
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>Voltar a editar</span>
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                  <span>Visualização limpa</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              disabled={exportingPdf}
+              className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-3.5 text-xs sm:text-sm"
+            >
+              {exportingPdf ? (
+                <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+              ) : (
+                <FileDown className="w-4 h-4 text-[#DFBC75] shrink-0" />
+              )}
+              <span>Exportar PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-3.5 text-xs sm:text-sm"
+            >
+              <Printer className="w-4 h-4 text-[#DFBC75] shrink-0" />
+              <span>Imprimir</span>
+            </button>
+
+            {confirmReset ? (
+              <div className="inline-flex items-center gap-1.5 pl-1">
+                <button
+                  type="button"
+                  onClick={handleResetAllDefaults}
+                  disabled={resetting}
+                  className="siscom-btn siscom-btn-danger !min-h-[38px] !px-3 text-xs"
+                >
+                  {resetting ? <SiscomSpinner className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+                  <span>Confirmar padrão</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  disabled={resetting}
+                  className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-2.5 text-xs"
+                  aria-label="Cancelar restauração"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-3 text-xs sm:text-sm"
+                title="Restaurar comandantes, título e brasões originais"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Restaurar padrão</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Contextual edit instruction / feedback line */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#98A9A0]">
+          <span>
+            {cleanPreview
+              ? 'Modo de visualização limpa ativo. Clique em "Voltar a editar" para alterar título, brasões, fotos, nomes ou funções.'
+              : 'Clique no título, nos brasões ou em qualquer foto, nome ou função para editar diretamente.'}
+          </span>
+          {feedback && (
+            <span
+              className={`font-medium ${
+                feedback.type === 'error' ? 'text-red-300' : 'text-[#A8DEC0]'
+              }`}
+            >
+              {feedback.text}
+            </span>
+          )}
+        </div>
+
+        {/* Institutional Carômetro A4 Sheet */}
+        <div className="print-wrapper flex justify-center pb-10">
+          {isLoading ? (
+            <div className="siscom-card w-full max-w-[820px] min-h-[520px] flex flex-col items-center justify-center gap-3 text-sm text-[#B8C4BD]">
+              <SiscomSpinner className="w-6 h-6" tone="gold" />
+              <span>Carregando Carômetro...</span>
+            </div>
+          ) : (
+            <div
+              ref={sheetRef}
+              className="print-a4-portrait relative w-full max-w-[820px] bg-[#F7F7F7] text-[#111111] shadow-[0_24px_64px_-20px_rgba(0,0,0,0.85)] rounded-sm sm:rounded-md px-4 sm:px-10 py-6 sm:py-8 print:rounded-none print:px-[14mm] print:py-[9mm] flex flex-col justify-between"
+              style={{ minHeight: 'min(1158px, auto)' }}
+            >
+              {/* Header: Left Crest · Editable Title · Right Crest */}
+              <div className="grid grid-cols-[62px_1fr_62px] sm:grid-cols-[84px_1fr_84px] items-center gap-2 sm:gap-4 mb-5 sm:mb-7">
+                {/* Left Crest */}
+                <button
+                  type="button"
+                  onClick={() => !cleanPreview && setEditingEmblemSide('left')}
+                  disabled={cleanPreview}
+                  className={`group relative w-[56px] h-[68px] sm:w-[74px] sm:h-[88px] mx-auto flex items-center justify-center rounded transition-transform ${
+                    cleanPreview
+                      ? 'cursor-default'
+                      : 'cursor-pointer hover:ring-2 hover:ring-[#2F6349]/50 hover:scale-[1.03]'
+                  }`}
+                  title={cleanPreview ? undefined : 'Alterar brasão esquerdo'}
+                >
+                  <EmblemImage src={effectiveConfig.leftEmblemUrl} alt="Brasão esquerdo" />
+                  {!cleanPreview && (
+                    <span className="no-print absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#0D1411]/90 text-[#F6EAD0] border border-[#C9A961]/50 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shadow">
+                      <Camera className="w-3 h-3" />
+                    </span>
+                  )}
+                </button>
+
+                {/* Center Title */}
+                <div className="flex flex-col items-center justify-center min-w-0">
+                  {editingTitle ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleSaveTitle();
+                      }}
+                      className="no-print w-full max-w-[440px] flex items-center gap-1.5"
+                    >
+                      <input
+                        ref={titleInputRef}
+                        type="text"
+                        value={titleDraft}
+                        maxLength={CAROMETRO_LIMITS.TITLE_MAX}
+                        onChange={(e) => setTitleDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') setEditingTitle(false);
+                        }}
+                        disabled={savingTitle}
+                        className="w-full px-3 py-1.5 text-center text-lg sm:text-2xl font-bold tracking-[0.02em] text-[#0A0A0A] bg-white border-2 border-[#2F6349] rounded-md focus:outline-none"
+                        placeholder="Título do Carômetro"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingTitle}
+                        className="shrink-0 w-9 h-9 rounded-md bg-[#2F6349] text-white flex items-center justify-center hover:bg-[#26503B] transition-colors"
+                        title="Salvar título"
+                      >
+                        {savingTitle ? (
+                          <SiscomSpinner className="w-4 h-4" />
+                        ) : (
+                          <Check className="w-4 h-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingTitle(false)}
+                        disabled={savingTitle}
+                        className="shrink-0 w-9 h-9 rounded-md bg-neutral-200 text-neutral-700 flex items-center justify-center hover:bg-neutral-300 transition-colors"
+                        title="Cancelar"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleStartEditTitle}
+                      disabled={cleanPreview}
+                      className={`group relative inline-flex items-center justify-center gap-2 px-3 py-1 rounded-md transition-colors max-w-full ${
+                        cleanPreview
+                          ? 'cursor-default'
+                          : 'cursor-pointer hover:bg-black/[0.04]'
+                      }`}
+                      title={cleanPreview ? undefined : 'Clique para editar o título'}
+                    >
+                      <h2
+                        className="text-[20px] sm:text-[28px] print:text-[24pt] font-bold tracking-[0.02em] text-[#0A0A0A] text-center leading-tight break-words"
+                        style={{ fontFamily: '"Plus Jakarta Sans", Arial, sans-serif' }}
+                      >
+                        {effectiveConfig.title}
+                      </h2>
+                      {!cleanPreview && (
+                        <Pencil className="no-print w-4 h-4 text-neutral-500 opacity-50 group-hover:opacity-100 shrink-0 transition-opacity" />
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {/* Right Crest */}
+                <button
+                  type="button"
+                  onClick={() => !cleanPreview && setEditingEmblemSide('right')}
+                  disabled={cleanPreview}
+                  className={`group relative w-[56px] h-[68px] sm:w-[74px] sm:h-[90px] mx-auto flex items-center justify-center rounded transition-transform ${
+                    cleanPreview
+                      ? 'cursor-default'
+                      : 'cursor-pointer hover:ring-2 hover:ring-[#2F6349]/50 hover:scale-[1.03]'
+                  }`}
+                  title={cleanPreview ? undefined : 'Alterar brasão direito'}
+                >
+                  <EmblemImage src={effectiveConfig.rightEmblemUrl} alt="Brasão direito" />
+                  {!cleanPreview && (
+                    <span className="no-print absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#0D1411]/90 text-[#F6EAD0] border border-[#C9A961]/50 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shadow">
+                      <Camera className="w-3 h-3" />
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {/* Chain of Command Rows */}
+              {groupedRows.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center py-20 text-neutral-500 gap-3">
+                  <p className="text-sm">Nenhum comandante cadastrado no Carômetro.</p>
+                  <button
+                    type="button"
+                    onClick={handleOpenAddEntry}
+                    className="no-print px-4 py-2 rounded-lg bg-[#2F6349] text-white text-xs font-medium hover:bg-[#26503B]"
+                  >
+                    Adicionar primeiro comandante
+                  </button>
+                </div>
+              ) : (
+                <div className="flex-1 flex flex-col justify-between gap-5 sm:gap-6 print:gap-[4.5mm]">
+                  {groupedRows.map(({ row, items }) => {
+                    const isSingle = items.length === 1;
+                    const gridClass = isSingle
+                      ? 'flex justify-center'
+                      : items.length === 2
+                      ? 'grid grid-cols-2 gap-3 sm:gap-10 max-w-[680px] mx-auto w-full'
+                      : 'grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-6 w-full';
+
+                    return (
+                      <div key={row} className={gridClass}>
+                        {items.map((entry) => {
+                          const isUploadingThis = uploadingPhotoForId === entry.id;
+                          return (
+                            <div
+                              key={entry.id}
+                              onClick={() => handleOpenEditEntry(entry)}
+                              role={cleanPreview ? undefined : 'button'}
+                              tabIndex={cleanPreview ? undefined : 0}
+                              onKeyDown={(e) => {
+                                if (!cleanPreview && (e.key === 'Enter' || e.key === ' ')) {
+                                  e.preventDefault();
+                                  handleOpenEditEntry(entry);
+                                }
+                              }}
+                              className={`group relative flex flex-col items-center text-center rounded-lg px-2 py-1.5 transition-colors ${
+                                cleanPreview
+                                  ? ''
+                                  : 'cursor-pointer hover:bg-black/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F6349]'
+                              }`}
+                            >
+                              {/* Portrait Box */}
+                              <div className="relative w-[104px] h-[132px] sm:w-[126px] sm:h-[158px] print:w-[31mm] print:h-[39mm] bg-white border border-neutral-300/80 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.08)] print:shadow-none shrink-0">
+                                <PortraitImage
+                                  src={entry.photoUrl}
+                                  alt={stripBoldMarkers(entry.name)}
+                                  positionY={entry.photoPositionY ?? 18}
+                                />
+
+                                {isUploadingThis && (
+                                  <div className="no-print absolute inset-0 bg-black/55 flex items-center justify-center">
+                                    <SiscomSpinner className="w-5 h-5" tone="gold" />
+                                  </div>
+                                )}
+
+                                {!cleanPreview && !isUploadingThis && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleTriggerQuickPhoto(entry, e)}
+                                    className="no-print absolute bottom-1.5 right-1.5 w-8 h-8 rounded-full bg-[#0D1411]/88 hover:bg-[#2F6349] text-[#F6EAD0] border border-[#C9A961]/55 flex items-center justify-center shadow-md opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                                    title="Enviar nova foto"
+                                    aria-label={`Trocar foto de ${stripBoldMarkers(entry.name)}`}
+                                  >
+                                    <Camera className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              {/* Commander Name (Institutional Serif with bold highlights) */}
+                              <div
+                                className="mt-1.5 sm:mt-2 text-[12.5px] sm:text-[15.5px] print:text-[11.5pt] leading-[1.24] text-[#0E0E0E] max-w-[360px]"
+                                style={{ fontFamily: 'Georgia, "Times New Roman", Times, serif' }}
+                              >
+                                <FormattedCommanderName text={entry.name} />
+                              </div>
+
+                              {/* Commander Function / Role */}
+                              {entry.role && (
+                                <div
+                                  className="mt-0.5 text-[10.5px] sm:text-[12.5px] print:text-[9.2pt] leading-[1.28] text-[#222222] max-w-[440px]"
+                                  style={{ fontFamily: '"Plus Jakarta Sans", Arial, sans-serif' }}
+                                >
+                                  {entry.role}
+                                </div>
+                              )}
+
+                              {/* Subtle edit badge on hover (desktop) */}
+                              {!cleanPreview && (
+                                <span className="no-print absolute top-1 right-1 w-6 h-6 rounded-full bg-white/95 border border-neutral-300 text-neutral-700 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-sm pointer-events-none">
+                                  <Pencil className="w-3 h-3" />
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Modal: Edit Emblem (Left or Right) */}
+      {editingEmblemSide && (
+        <div
+          className="no-print fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !uploadingEmblem && setEditingEmblemSide(null)}
+        >
+          <div
+            className="metal-elevated w-full max-w-sm rounded-2xl p-5 text-[#EDF2EE]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <h3 className="font-display text-base font-semibold text-[#F6EAD0]">
+                {editingEmblemSide === 'left' ? 'Brasão esquerdo' : 'Brasão direito'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingEmblemSide(null)}
+                disabled={uploadingEmblem}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-[#98A9A0] hover:text-white hover:bg-white/10 transition-colors"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="w-28 h-32 mx-auto mb-5 rounded-xl bg-white p-2 flex items-center justify-center border border-white/15">
+              <EmblemImage
+                src={
+                  editingEmblemSide === 'left'
+                    ? effectiveConfig.leftEmblemUrl
+                    : effectiveConfig.rightEmblemUrl
+                }
+                alt="Prévia do brasão"
+              />
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => emblemInputRef.current?.click()}
+                disabled={uploadingEmblem}
+                className="siscom-btn siscom-btn-primary w-full text-sm"
+              >
+                {uploadingEmblem ? (
+                  <SiscomSpinner className="w-4 h-4" />
+                ) : (
+                  <ImagePlus className="w-4 h-4" />
+                )}
+                <span>Enviar nova imagem</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleRestoreSingleEmblem(editingEmblemSide)}
+                disabled={uploadingEmblem}
+                className="siscom-btn siscom-btn-secondary w-full text-sm"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Restaurar brasão original</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Edit / Add Commander */}
+      {editingEntry && (
+        <div
+          className="no-print fixed inset-0 z-50 bg-black/72 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          onClick={() => !savingEntry && setEditingEntry(null)}
+        >
+          <div
+            className="metal-elevated w-full max-w-lg rounded-2xl p-5 sm:p-6 text-[#EDF2EE] my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <h3 className="font-display text-base sm:text-lg font-semibold text-[#F6EAD0]">
+                {editingEntry.id ? 'Editar comandante' : 'Adicionar comandante'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingEntry(null)}
+                disabled={savingEntry}
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-[#98A9A0] hover:text-white hover:bg-white/10 transition-colors"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEntryModal} className="flex flex-col gap-4">
+              {/* Photo Upload + Framing */}
+              <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 rounded-xl bg-black/30 border border-white/10">
+                <div className="relative w-[96px] h-[122px] rounded-md overflow-hidden bg-white border border-white/20 shrink-0">
+                  <PortraitImage
+                    src={editingEntry.photoUrl}
+                    alt={stripBoldMarkers(editingEntry.name || 'Foto do comandante')}
+                    positionY={editingEntry.photoPositionY}
+                  />
+                  {uploadingModalPhoto && (
+                    <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
+                      <SiscomSpinner className="w-5 h-5" tone="gold" />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1 w-full flex flex-col gap-2.5">
+                  <input
+                    ref={modalPhotoInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) void handleModalPhotoFile(file);
+                    }}
+                    className="hidden"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => modalPhotoInputRef.current?.click()}
+                      disabled={uploadingModalPhoto || savingEntry}
+                      className="siscom-btn siscom-btn-gold !min-h-[38px] !px-3.5 text-xs flex-1"
+                    >
+                      <Camera className="w-4 h-4 shrink-0" />
+                      <span>{editingEntry.photoUrl ? 'Trocar foto' : 'Enviar foto'}</span>
+                    </button>
+                    {editingEntry.photoUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingEntry((prev) => (prev ? { ...prev, photoUrl: '' } : prev))
+                        }
+                        disabled={uploadingModalPhoto || savingEntry}
+                        className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-3 text-xs"
+                      >
+                        <span>Remover</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-[#98A9A0] mb-1">
+                      <span>Enquadramento vertical do rosto</span>
+                      <span className="font-mono">{editingEntry.photoPositionY}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={2}
+                      value={editingEntry.photoPositionY}
+                      onChange={(e) =>
+                        setEditingEntry((prev) =>
+                          prev ? { ...prev, photoPositionY: Number(e.target.value) } : prev
+                        )
+                      }
+                      className="w-full accent-[#C9A660]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Name field with Bold helper */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="siscom-label !mb-0" htmlFor="carometro-name-input">
+                    Posto e nome completo
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleWrapSelectionBold}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-[#E7C580] bg-[#C9A961]/15 hover:bg-[#C9A961]/25 border border-[#C9A961]/30 transition-colors"
+                    title="Selecione uma parte do nome e clique para destacar em negrito"
+                  >
+                    <Bold className="w-3 h-3" />
+                    <span>Negritar seleção</span>
+                  </button>
+                </div>
+                <input
+                  id="carometro-name-input"
+                  ref={nameInputRef}
+                  type="text"
+                  required
+                  maxLength={CAROMETRO_LIMITS.NAME_MAX}
+                  value={editingEntry.name}
+                  onChange={(e) =>
+                    setEditingEntry((prev) => (prev ? { ...prev, name: e.target.value } : prev))
+                  }
+                  placeholder="Ex.: **Ten Cel** Alex **Ferreira Gomes** Júnior"
+                  className="siscom-input"
+                />
+                {editingEntry.name.trim() && (
+                  <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-white/95 text-[#111111] text-xs text-center">
+                    <span style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}>
+                      <FormattedCommanderName text={editingEntry.name} />
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Function / Role field */}
+              <div>
+                <label className="siscom-label mb-1.5" htmlFor="carometro-role-input">
+                  Função / Cargo
+                </label>
+                <input
+                  id="carometro-role-input"
+                  type="text"
+                  maxLength={CAROMETRO_LIMITS.ROLE_MAX}
+                  value={editingEntry.role}
+                  onChange={(e) =>
+                    setEditingEntry((prev) => (prev ? { ...prev, role: e.target.value } : prev))
+                  }
+                  placeholder="Ex.: Comandante do 1º Batalhão de Infantaria Mecanizado (Escola)"
+                  className="siscom-input"
+                />
+              </div>
+
+              {/* Hierarchy Row & Column Order */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="siscom-label mb-1.5" htmlFor="carometro-row-input">
+                    Nível (linha)
+                  </label>
+                  <input
+                    id="carometro-row-input"
+                    type="number"
+                    min={CAROMETRO_LIMITS.MIN_ROW}
+                    max={CAROMETRO_LIMITS.MAX_ROW}
+                    value={editingEntry.row}
+                    onChange={(e) =>
+                      setEditingEntry((prev) =>
+                        prev ? { ...prev, row: Math.max(1, Number(e.target.value) || 1) } : prev
+                      )
+                    }
+                    className="siscom-input font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="siscom-label mb-1.5" htmlFor="carometro-order-input">
+                    Ordem na linha
+                  </label>
+                  <input
+                    id="carometro-order-input"
+                    type="number"
+                    min={CAROMETRO_LIMITS.MIN_ORDER}
+                    max={CAROMETRO_LIMITS.MAX_ORDER}
+                    value={editingEntry.order}
+                    onChange={(e) =>
+                      setEditingEntry((prev) =>
+                        prev ? { ...prev, order: Math.max(1, Number(e.target.value) || 1) } : prev
+                      )
+                    }
+                    className="siscom-input font-mono"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-[#98A9A0] -mt-2">
+                Comandantes com o mesmo número de nível aparecem lado a lado na mesma linha.
+              </p>
+
+              {/* Modal Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                <div>
+                  {editingEntry.id &&
+                    (confirmDeleteEntry ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleDeleteEntryModal}
+                          disabled={savingEntry}
+                          className="siscom-btn siscom-btn-danger !min-h-[38px] !px-3 text-xs"
+                        >
+                          Confirmar exclusão
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteEntry(false)}
+                          disabled={savingEntry}
+                          className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-2.5 text-xs"
+                        >
+                          Não
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteEntry(true)}
+                        disabled={savingEntry}
+                        className="siscom-btn siscom-btn-danger !min-h-[38px] !px-3 text-xs"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Excluir</span>
+                      </button>
+                    ))}
+                </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setEditingEntry(null)}
+                    disabled={savingEntry}
+                    className="siscom-btn siscom-btn-secondary !min-h-[40px] !px-4 text-sm"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingEntry || uploadingModalPhoto}
+                    className="siscom-btn siscom-btn-primary !min-h-[40px] !px-5 text-sm"
+                  >
+                    {savingEntry ? (
+                      <SiscomSpinner className="w-4 h-4" />
+                    ) : (
+                      <Check className="w-4 h-4" />
+                    )}
+                    <span>Salvar</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

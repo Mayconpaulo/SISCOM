@@ -63,6 +63,7 @@ const HISTORY_MODULES: ActivityModule[] = [
   'documentos',
   'agenda',
   'arquivo',
+  'carometro',
   'demandas',
 ];
 
@@ -97,6 +98,7 @@ const DEFAULT_NEW_USER_PERMS: ModulePermissions = {
   permRelatorio: true,
   permAgenda: true,
   permArquivo: true,
+  permCarometro: true,
 };
 
 export function AdminPanel() {
