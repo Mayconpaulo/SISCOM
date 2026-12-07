@@ -374,7 +374,7 @@ export const EFETIVO_STATUS_META: Record<EfetivoBuiltInStatus, EfetivoStatusMeta
     detailLabel: 'Observação (opcional)',
     detailPlaceholder: 'Opcional',
     needsPeriod: false,
-    resetsFolga: true,
+    resetsFolga: false,
     ...EFETIVO_STATUS_COLOR_PRESETS.emerald,
   },
   servico: {
@@ -386,7 +386,7 @@ export const EFETIVO_STATUS_META: Record<EfetivoBuiltInStatus, EfetivoStatusMeta
     detailLabel: 'Qual serviço?',
     detailPlaceholder: 'Ex.: Guarda ao Quartel, Oficial de Dia, Cmt Gd...',
     needsPeriod: false,
-    resetsFolga: false,
+    resetsFolga: true,
     ...EFETIVO_STATUS_COLOR_PRESETS.gold,
   },
   saindo_servico: {
@@ -462,7 +462,7 @@ export const EFETIVO_LEGACY_STATUS_META: Record<EfetivoLegacyStatus, EfetivoStat
     detailLabel: 'Observação (opcional)',
     detailPlaceholder: 'Ex.: Meio expediente, expediente completo...',
     needsPeriod: false,
-    resetsFolga: true,
+    resetsFolga: false,
     ...EFETIVO_STATUS_COLOR_PRESETS.indigo,
   },
   adm: {
@@ -474,7 +474,7 @@ export const EFETIVO_LEGACY_STATUS_META: Record<EfetivoLegacyStatus, EfetivoStat
     detailLabel: 'Observação (opcional)',
     detailPlaceholder: 'Ex.: Serviço administrativo...',
     needsPeriod: false,
-    resetsFolga: true,
+    resetsFolga: false,
     ...EFETIVO_STATUS_COLOR_PRESETS.blue,
   },
 };
@@ -1043,10 +1043,11 @@ export function formatRecordPeriodLabel(record: EfetivoRecord): string {
 }
 
 /**
- * Statuses that reset the military folga (meio expediente rest) counter back to 0 on that day:
- * - Pronto / Expediente (EXPD.) resets the counter to 0 (next workday becomes 1).
- * - Serviço (X), Dispensado (DISP.), Missão, Baixado, and Férias pause the counter without resetting it.
- * - Any custom tag with `resetsFolga: true` also resets the counter.
+ * Statuses that reset the military folga (days since last duty) counter back to 0 on that day:
+ * - ONLY Serviço (X) resets the folga counter to 0 (the very next day restarts at 1).
+ * - Pronto / Expediente (EXPD.), Missão, Dispensado (DISP.), Saindo de Serviço (SSV),
+ *   Baixado, Férias, and weekends/holidays NEVER stop or pause the folga counter.
+ * - Any custom tag explicitly flagged with `resetsFolga: true` also resets the counter.
  */
 export function doesStatusResetFolga(
   status: EfetivoStatus,
@@ -1056,7 +1057,7 @@ export function doesStatusResetFolga(
     const customMatch = customStatuses.find((c) => c.value === status);
     if (customMatch) return Boolean(customMatch.resetsFolga);
   }
-  return status === 'pronto' || status === 'expediente';
+  return status === 'servico';
 }
 
 export function doesRecordResetFolga(
@@ -1080,9 +1081,9 @@ export function formatRecordStatusLabels(
 }
 
 export interface EfetivoFolgaDayCell {
-  /** Current folga count on this date (0 on EXPD. reset tags; increments on non-holiday weekdays). */
+  /** Current folga count on this date (0 ONLY on Serviço / reset tags; increments continuously every day without stopping). */
   folgaCount: number;
-  /** True when this date is a weekend, holiday, or sheet-wide off-day with no explicit status (rendered as "X"). */
+  /** True when this date is a weekend, holiday, or sheet-wide off-day with no explicit status (rendered as "X" on sheet). */
   isOffDayX: boolean;
   /** Exact token written to the Google Sheet cell for this day (EXPD., DISP., X, SSV, MISSÃO, BAIXADO, FÉRIAS, combined with +, or folga number). */
   sheetCode: string;
@@ -1092,7 +1093,7 @@ export interface EfetivoFolgaDayCell {
  * Maps a SISCOM status to its Google Sheets cell token:
  * - pronto / expediente -> "EXPD."
  * - dispensado          -> "DISP."
- * - servico             -> "X"
+ * - servico             -> "SV"
  * - saindo_servico      -> "SSV"
  * - missao              -> "MISSÃO"
  * - baixado             -> "BAIXADO"
@@ -1104,7 +1105,7 @@ export function statusToSheetCode(
 ): string {
   if (status === 'pronto' || status === 'expediente') return 'EXPD.';
   if (status === 'dispensado' || status === 'adm') return 'DISP.';
-  if (status === 'servico') return 'X';
+  if (status === 'servico') return 'SV';
   if (status === 'saindo_servico') return 'SSV';
   if (status === 'missao') return 'MISSÃO';
   if (status === 'baixado') return 'BAIXADO';
@@ -1153,16 +1154,16 @@ export function computeMemberFolgaMap(
   const firstTarget = sortedTargets[0];
   const lastTarget = sortedTargets[sortedTargets.length - 1];
 
-  // Determine the earliest anchor date needed to compute accurate running folga
-  const memberDutyDates = records
+  // Determine the earliest anchor date needed to compute accurate running folga since last Serviço / Saindo de Serviço
+  const memberDutyAnchorDates = records
     .filter(
       (r) =>
         !r.isAutoDerived &&
         r.memberId === member.id &&
-        doesRecordResetFolga(r, customStatuses) &&
+        (doesRecordResetFolga(r, customStatuses) || recordHasStatus(r, 'saindo_servico')) &&
         r.startDate <= lastTarget
     )
-    .map((r) => r.startDate)
+    .map((r) => (r.endDate <= lastTarget ? r.endDate : r.startDate))
     .sort();
 
   const offsetDate =
@@ -1172,20 +1173,23 @@ export function computeMemberFolgaMap(
 
   // Start walking from the earliest relevant anchor, clamped to 120 days before firstTarget for performance
   const minClamp = addDaysToKey(firstTarget, -120);
+  const firstOfMonthAnchor = `${firstTarget.slice(0, 7)}-01`;
   let walkStart = firstTarget;
 
-  if (offsetDate && offsetDate <= lastTarget) {
-    walkStart = offsetDate < walkStart ? offsetDate : walkStart;
-  }
-
-  // If there's a duty reset before walkStart (and no newer offsetDate after it), include it
-  const lastDutyBeforeStart = [...memberDutyDates]
+  // Real Serviço or Saindo de Serviço anchors ALWAYS take precedence over an older/stale folgaOffsetDate
+  const lastDutyAnchorBeforeFirstTarget = [...memberDutyAnchorDates]
     .reverse()
-    .find((d) => d <= walkStart && (!offsetDate || d >= offsetDate));
-  if (lastDutyBeforeStart) {
-    walkStart = lastDutyBeforeStart;
-  } else if (!offsetDate && memberDutyDates.length > 0 && memberDutyDates[0] < walkStart) {
-    walkStart = memberDutyDates[0];
+    .find((d) => d <= firstTarget);
+
+  if (lastDutyAnchorBeforeFirstTarget) {
+    walkStart = lastDutyAnchorBeforeFirstTarget;
+  } else if (offsetDate && offsetDate <= lastTarget) {
+    walkStart = offsetDate < walkStart ? offsetDate : walkStart;
+  } else if (memberDutyAnchorDates.length > 0 && memberDutyAnchorDates[0] < walkStart) {
+    walkStart = memberDutyAnchorDates[0];
+  } else {
+    // No Serviço, SSV, or offset yet: anchor at 1st of the month so Semana / 15 dias / Mês / Folga hoje always match
+    walkStart = firstOfMonthAnchor;
   }
 
   if (walkStart < minClamp) {
@@ -1195,10 +1199,15 @@ export function computeMemberFolgaMap(
   const targetSet = new Set(sortedTargets);
   const result: Record<string, EfetivoFolgaDayCell> = {};
 
+  // Only seed counter with folgaOffset when we have NOT yet hit a real Serviço / Saindo de Serviço anchor
+  const startsOnRealAnchor = Boolean(
+    lastDutyAnchorBeforeFirstTarget && walkStart === lastDutyAnchorBeforeFirstTarget
+  );
+  let hasSeenRealDutyAnchor = false;
   let counter =
-    offsetDate && walkStart === offsetDate && typeof member.folgaOffset === 'number'
-      ? Math.max(0, Math.min(365, Math.floor(member.folgaOffset)))
-      : !offsetDate && typeof member.folgaOffset === 'number'
+    !startsOnRealAnchor &&
+    ((offsetDate && walkStart === offsetDate && typeof member.folgaOffset === 'number') ||
+      (!offsetDate && typeof member.folgaOffset === 'number'))
       ? Math.max(0, Math.min(365, Math.floor(member.folgaOffset)))
       : 0;
 
@@ -1206,8 +1215,8 @@ export function computeMemberFolgaMap(
   let guard = 0;
   while (cur <= lastTarget && guard < 400) {
     guard++;
-    // If we hit the explicit offsetDate mid-walk, sync offset cleanly
-    if (offsetDate && cur === offsetDate && walkStart !== offsetDate) {
+    // Only apply folgaOffset mid-walk if NO real Serviço / Saindo de Serviço has occurred yet
+    if (!hasSeenRealDutyAnchor && offsetDate && cur === offsetDate && walkStart !== offsetDate) {
       counter = Math.max(0, Math.min(365, Math.floor(member.folgaOffset || 0)));
     }
 
@@ -1216,39 +1225,33 @@ export function computeMemberFolgaMap(
     const statuses = getRecordStatuses(rec);
     const isOffDay =
       !isEfetivoNotificationDay(parseDateKeyLocal(cur)) || Boolean(extraOffDayKeys?.has(cur));
+    const resets = statuses.some((s) => doesStatusResetFolga(s, customStatuses));
+    const isSaindoServico = !resets && statuses.includes('saindo_servico');
 
     let sheetCode = '';
     let isOffDayX = false;
 
-    if (statuses.length > 0) {
+    if (resets) {
+      // ONLY Serviço (or custom resetsFolga tag) resets the folga counter back to 0
+      counter = 0;
+      hasSeenRealDutyAnchor = true;
       sheetCode = statusesToSheetCode(statuses, customStatuses);
-      const resets = statuses.some((s) => doesStatusResetFolga(s, customStatuses));
-      const pauses = statuses.some(
-        (s) =>
-          s === 'servico' ||
-          s === 'baixado' ||
-          s === 'ferias' ||
-          s === 'missao' ||
-          s === 'dispensado' ||
-          s === 'adm'
-      );
-
-      if (resets) {
-        counter = 0;
-      } else if (pauses) {
-        // Pauses folga counter without resetting
+    } else if (isSaindoServico) {
+      // Saindo de Serviço is ALWAYS day 1 of folga after duty (even if previous day's Serviço wasn't logged)
+      counter = 1;
+      hasSeenRealDutyAnchor = true;
+      sheetCode = statusesToSheetCode(statuses, customStatuses);
+    } else {
+      // Folga NEVER pauses or stops — continues counting through Expediente, Missão, Dispensa, Baixado, Férias, and off-days
+      counter += 1;
+      if (statuses.length > 0) {
+        sheetCode = statusesToSheetCode(statuses, customStatuses);
       } else if (isOffDay) {
         isOffDayX = true;
+        sheetCode = 'X';
       } else {
-        // E.g. pure SSV (Saindo de Serviço) on a workday continues counting meio-expediente folga
-        counter += 1;
+        sheetCode = String(counter);
       }
-    } else if (isOffDay) {
-      isOffDayX = true;
-      sheetCode = 'X';
-    } else {
-      counter += 1;
-      sheetCode = String(counter);
     }
 
     if (targetSet.has(cur)) {

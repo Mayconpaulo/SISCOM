@@ -203,7 +203,10 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
     }
 
     if (!alreadySelected && clickedMeta.needsDetail) {
-      window.setTimeout(() => detailInputRef.current?.focus(), 40);
+      window.requestAnimationFrame(() => {
+        detailInputRef.current?.focus();
+        detailInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
     }
   };
 
@@ -239,6 +242,7 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
 
     setSaving(true);
     setErrorMsg(null);
+    detailInputRef.current?.blur();
     try {
       await onSubmit({
         status: primaryStatus,
@@ -388,11 +392,11 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
       )}
 
       {/* Folga reset hint */}
-      {resetFolgaMeta && !hasServico && (
-        <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 flex items-start gap-2 text-[11px] text-emerald-100 leading-snug">
-          <Info className="w-3.5 h-3.5 text-emerald-300 shrink-0 mt-0.5" />
+      {resetFolgaMeta && (
+        <div className="rounded-xl border border-[#C9A961]/35 bg-[#C9A961]/10 px-3 py-2 flex items-start gap-2 text-[11px] text-[#F4E6C4] leading-snug">
+          <Info className="w-3.5 h-3.5 text-[#DFBC75] shrink-0 mt-0.5" />
           <span>
-            Marcar <strong>{resetFolgaMeta.shortLabel}</strong> (EXPD. na planilha) zera a contagem de folga neste dia — o próximo dia útil reinicia em <strong>1</strong>.
+            Marcar <strong>{resetFolgaMeta.shortLabel}</strong> zera a contagem de folga de serviço neste dia — a partir do dia seguinte a folga volta a contar de <strong>1</strong> continuamente até o próximo serviço.
           </span>
         </div>
       )}
@@ -406,14 +410,31 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
           <input
             ref={detailInputRef}
             type="text"
+            inputMode="text"
+            enterKeyHint="send"
+            autoComplete="off"
+            autoFocus
             maxLength={160}
             value={detail}
+            onClick={(e) => e.currentTarget.focus()}
+            onFocus={(e) => {
+              const target = e.currentTarget;
+              window.setTimeout(() => {
+                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 160);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.keyCode === 13) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
             onChange={(e) => {
               setDetail(e.target.value);
               if (errorMsg) setErrorMsg(null);
             }}
             placeholder={detailMeta.detailPlaceholder}
-            className="siscom-input !min-h-[42px] text-sm"
+            className="siscom-input !min-h-[42px] text-base sm:text-sm"
           />
           {hasServico && (
             <p className="text-[11px] text-orange-200/90 flex items-center gap-1.5 pt-0.5">
@@ -488,11 +509,27 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
               </label>
               <input
                 type="text"
+                inputMode="text"
+                enterKeyHint="send"
+                autoComplete="off"
                 maxLength={160}
                 value={detail}
+                onClick={(e) => e.currentTarget.focus()}
+                onFocus={(e) => {
+                  const target = e.currentTarget;
+                  window.setTimeout(() => {
+                    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }, 160);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.keyCode === 13) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }}
                 onChange={(e) => setDetail(e.target.value)}
                 placeholder={periodMeta.detailPlaceholder}
-                className="siscom-input !min-h-[38px] text-xs"
+                className="siscom-input !min-h-[38px] text-base sm:text-xs"
               />
             </div>
           )}

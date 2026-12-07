@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowUp,
@@ -38,6 +39,7 @@ import {
   addDaysToKey,
   buildDateKeysRange,
   computeMemberFolgaMap,
+  doesRecordResetFolga,
   formatEfetivoMemberLabel,
   formatFullPtBrDate,
   formatRecordPeriodLabel,
@@ -51,7 +53,6 @@ import {
   isWeekendDateKey,
   parseDateKeyLocal,
   parseRankAndWarName,
-  recordHasStatus,
   resolveMemberRecordForDate,
 } from './efetivoTypes';
 
@@ -114,6 +115,18 @@ export const EfetivoTableModal: React.FC = () => {
   const [rangeMode, setRangeMode] = useState<RangeMode>('week');
   const [anchorKey, setAnchorKey] = useState<string>(() => todayKey);
   const [cellEditor, setCellEditor] = useState<CellEditorTarget | null>(null);
+
+  useEffect(() => {
+    if (!cellEditor) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setCellEditor(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [cellEditor]);
 
   // Manager drawer state (synced with context so floating widget can open directly on it)
   const [manageTab, setManageTab] = useState<ManageTab>('roster');
@@ -1568,7 +1581,7 @@ export const EfetivoTableModal: React.FC = () => {
                   </span>
                 </th>
                 <th
-                  title="Dias de folga acumulados até hoje (zera em Pronto / EXPD.)"
+                  title="Dias corridos de folga desde o último Serviço (zera somente em Serviço — continua contando em Expediente, Missão, Dispensa, etc.)"
                   className="sticky left-[170px] z-20 bg-[#0E1712] px-2 py-2.5 text-center font-semibold text-[#DFBC75] border-r border-white/[0.12] w-[66px] min-w-[66px]"
                 >
                   <div className="text-[10px] uppercase tracking-wider">Folga</div>
@@ -1656,9 +1669,11 @@ export const EfetivoTableModal: React.FC = () => {
                       {/* Sticky Folga Counter Column */}
                       <td
                         title={
-                          isHighestFolga
-                            ? `${fullLabel}: maior folga atual (${todayFolga} dias)`
-                            : `${fullLabel}: ${todayFolga} dia(s) de folga acumulados`
+                          todayFolga === 0
+                            ? `${fullLabel}: em Serviço hoje (folga zerada)`
+                            : isHighestFolga
+                            ? `${fullLabel}: maior folga atual (${todayFolga} dias sem tirar serviço)`
+                            : `${fullLabel}: ${todayFolga} dia(s) de folga desde o último serviço`
                         }
                         className={`sticky left-[170px] z-10 px-2 py-2.5 text-center border-r border-white/[0.12] w-[66px] min-w-[66px] ${
                           isMe ? 'bg-[#102018]' : 'bg-[#0D1511]'
@@ -1669,7 +1684,7 @@ export const EfetivoTableModal: React.FC = () => {
                             isHighestFolga
                               ? 'bg-[#C9A961]/26 border-[#E5C17B]/65 text-[#FFF2CE]'
                               : todayFolga === 0
-                              ? 'bg-indigo-500/18 border-indigo-400/35 text-indigo-200'
+                              ? 'bg-[#C9A961]/18 border-[#D8B46E]/40 text-[#F4E6C4]'
                               : 'bg-white/[0.05] border-white/[0.12] text-[#D7E3DC]'
                           }`}
                         >
@@ -1687,9 +1702,15 @@ export const EfetivoTableModal: React.FC = () => {
                         const isWeekend = isWeekendDateKey(dk);
                         const isOffDay = Boolean(folgaCell?.isOffDayX);
 
+                        const resetsFolgaHere = doesRecordResetFolga(
+                          rec,
+                          efetivoConfig.customStatuses
+                        );
                         const folgaSummary = folgaCell
-                          ? folgaCell.isOffDayX
-                            ? 'Fim de semana / Feriado (X)'
+                          ? resetsFolgaHere
+                            ? 'Folga zerada (Serviço)'
+                            : folgaCell.isOffDayX
+                            ? `Fim de semana / Feriado · Folga: ${folgaCell.folgaCount} dia(s)`
                             : `Folga: ${folgaCell.folgaCount} dia(s)`
                           : '';
 
@@ -1757,18 +1778,21 @@ export const EfetivoTableModal: React.FC = () => {
                                         ? meta.shortLabel.slice(0, 6)
                                         : meta.shortLabel}
                                     </span>
-                                    {recordHasStatus(rec, 'pronto') &&
-                                      folgaCell &&
-                                      !folgaCell.isOffDayX && (
-                                        <span className="ml-auto font-mono text-[10px] font-bold text-[#F4E6C4]/90 tabular-nums shrink-0">
-                                          {folgaCell.folgaCount}
-                                        </span>
-                                      )}
-                                    {rec?.isAutoDerived && rangeMode !== 'month' && (
-                                      <span className="ml-auto text-[9px] uppercase tracking-wide opacity-75 shrink-0">
-                                        auto
+                                    {folgaCell && !resetsFolgaHere && (
+                                      <span
+                                        title={`Folga acumulada: ${folgaCell.folgaCount} dia(s)`}
+                                        className="ml-auto font-mono text-[10px] font-bold text-[#F4E6C4]/90 tabular-nums shrink-0"
+                                      >
+                                        {folgaCell.folgaCount}
                                       </span>
                                     )}
+                                    {rec?.isAutoDerived &&
+                                      resetsFolgaHere &&
+                                      rangeMode !== 'month' && (
+                                        <span className="ml-auto text-[9px] uppercase tracking-wide opacity-75 shrink-0">
+                                          auto
+                                        </span>
+                                      )}
                                   </div>
                                   {recMetas.length > 1 && (
                                     <div className="flex flex-wrap items-center gap-0.5 pl-2">
@@ -1792,9 +1816,14 @@ export const EfetivoTableModal: React.FC = () => {
                                   )}
                                 </>
                               ) : isOffDay ? (
-                                <span className="text-[11px] font-mono font-semibold text-center opacity-55">
-                                  X
-                                </span>
+                                <div className="flex items-center justify-center gap-1 font-mono tabular-nums">
+                                  <span className="text-[11px] font-semibold opacity-55">X</span>
+                                  {folgaCell && (
+                                    <span className="text-[10px] text-[#9EB0A6]/75">
+                                      {folgaCell.folgaCount}
+                                    </span>
+                                  )}
+                                </div>
                               ) : folgaCell ? (
                                 <span className="text-xs font-mono font-semibold text-center tabular-nums text-[#CFE0D6]">
                                   {folgaCell.folgaCount}
@@ -1859,79 +1888,98 @@ export const EfetivoTableModal: React.FC = () => {
           </div>
         )}
 
-        {/* Inline Cell Editor Drawer */}
-        {cellEditor && (
-          <div className="rounded-2xl border border-[#D8B46E]/45 bg-[#0D1612]/95 p-4 space-y-3 shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
-              <div>
-                <div className="text-sm font-semibold text-[#F6EAD0]">
-                  {formatEfetivoMemberLabel(cellEditor.member)} —{' '}
-                  {formatFullPtBrDate(cellEditor.dateKey)}
-                </div>
-                <div className="text-[11px] text-[#9EB0A6]">
-                  Selecione a condição para este dia ou lance um período de Baixado / Férias.
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCellEditor(null)}
-                aria-label="Fechar editor"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <EfetivoStatusForm
-              allowDateChange
-              defaultDateKey={cellEditor.dateKey}
-              todayKey={todayKey}
-              onDateChange={(nextKey) => {
-                setCellEditor((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        dateKey: nextKey,
-                        existingRecord: resolveMemberRecordForDate(prev.member.id, nextKey, records),
-                      }
-                    : null
-                );
-              }}
-              initialRecord={cellEditor.existingRecord}
-              submitLabel="Salvar alteração"
-              secondaryLabel="Cancelar"
-              onSecondary={() => setCellEditor(null)}
-              onDelete={
-                cellEditor.existingRecord && !cellEditor.existingRecord.isAutoDerived
-                  ? async () => {
-                      await removeMemberRecord(cellEditor.existingRecord!);
-                      setCellEditor(null);
-                    }
-                  : undefined
-              }
-              onSubmit={async ({ status, secondaryStatuses, detail, startDate, endDate }) => {
-                const existing = cellEditor.existingRecord;
-                await saveMemberStatus({
-                  memberId: cellEditor.member.id,
-                  status,
-                  secondaryStatuses,
-                  detail,
-                  startDate,
-                  endDate,
-                  existingRecordId:
-                    existing &&
-                    !existing.isAutoDerived &&
-                    existing.startDate === startDate &&
-                    existing.endDate === endDate
-                      ? existing.id
-                      : undefined,
-                });
-                setCellEditor(null);
-              }}
-            />
-          </div>
-        )}
       </div>
+
+      {/* Instant Pop-up Cell Editor Modal (no scrolling needed on mobile) */}
+      {cellEditor &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Editar situação de ${formatEfetivoMemberLabel(cellEditor.member)}`}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setCellEditor(null);
+              }
+            }}
+            className="fixed inset-0 z-[140] flex items-end sm:items-center justify-center p-2.5 sm:p-4 bg-black/75 backdrop-blur-sm"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#D8B46E]/50 bg-[#0D1612] p-4 space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.8)]"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[#F6EAD0] truncate">
+                    {formatEfetivoMemberLabel(cellEditor.member)} —{' '}
+                    {formatFullPtBrDate(cellEditor.dateKey)}
+                  </div>
+                  <div className="text-[11px] text-[#9EB0A6]">
+                    Selecione uma ou mais situações para este dia ou lance um período.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCellEditor(null)}
+                  aria-label="Fechar pop-up de edição"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <EfetivoStatusForm
+                allowDateChange
+                defaultDateKey={cellEditor.dateKey}
+                todayKey={todayKey}
+                onDateChange={(nextKey) => {
+                  setCellEditor((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          dateKey: nextKey,
+                          existingRecord: resolveMemberRecordForDate(prev.member.id, nextKey, records),
+                        }
+                      : null
+                  );
+                }}
+                initialRecord={cellEditor.existingRecord}
+                submitLabel="Salvar alteração"
+                secondaryLabel="Cancelar"
+                onSecondary={() => setCellEditor(null)}
+                onDelete={
+                  cellEditor.existingRecord && !cellEditor.existingRecord.isAutoDerived
+                    ? async () => {
+                        await removeMemberRecord(cellEditor.existingRecord!);
+                        setCellEditor(null);
+                      }
+                    : undefined
+                }
+                onSubmit={async ({ status, secondaryStatuses, detail, startDate, endDate }) => {
+                  const existing = cellEditor.existingRecord;
+                  await saveMemberStatus({
+                    memberId: cellEditor.member.id,
+                    status,
+                    secondaryStatuses,
+                    detail,
+                    startDate,
+                    endDate,
+                    existingRecordId:
+                      existing &&
+                      !existing.isAutoDerived &&
+                      existing.startDate === startDate &&
+                      existing.endDate === endDate
+                        ? existing.id
+                        : undefined,
+                  });
+                  setCellEditor(null);
+                }}
+              />
+            </div>
+          </div>,
+          document.body
+        )}
     </SiscomModal>
   );
 };

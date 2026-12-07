@@ -511,19 +511,17 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                               {folgaCell && (
                                 <span
                                   title={
-                                    folgaCell.isOffDayX
-                                      ? 'Fim de semana / Feriado (X — não conta folga)'
+                                    folgaCell.folgaCount === 0
+                                      ? 'Em Serviço neste dia (folga zerada)'
                                       : `${folgaCell.folgaCount} dia(s) de folga de serviço`
                                   }
                                   className={`inline-flex items-center px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-semibold tabular-nums ${
-                                    folgaCell.isOffDayX && !meta
-                                      ? 'border-white/[0.08] bg-white/[0.03] text-[#7D8F85]'
-                                      : folgaCell.folgaCount === 0
-                                      ? 'border-indigo-400/30 bg-indigo-500/15 text-indigo-200'
+                                    folgaCell.folgaCount === 0
+                                      ? 'border-[#D8B46E]/45 bg-[#C9A961]/22 text-[#FFF2CE]'
                                       : 'border-[#D8B46E]/30 bg-[#C9A961]/12 text-[#F2DFB4]'
                                   }`}
                                 >
-                                  {folgaCell.isOffDayX && !meta ? 'X' : `F:${folgaCell.folgaCount}`}
+                                  F:{folgaCell.folgaCount}
                                 </span>
                               )}
                               {recMetas.length > 0 ? (

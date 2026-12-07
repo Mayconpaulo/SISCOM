@@ -178,29 +178,29 @@ export function buildSiscomSheetLegendItems(
     mk(
       'EXPD.',
       'Pronto / Expediente',
-      'Militar pronto no expediente (zera a contagem de folga neste dia)',
+      'Militar pronto no expediente (a contagem de folga de serviço continua normalmente)',
       '#D1FAE5',
       '#065F46'
     ),
     mk(
-      'X',
-      'Serviço (dia útil)',
-      'Militar escalado de serviço (o nome do serviço fica salvo no SISCOM)',
+      'SV',
+      'Serviço',
+      'Militar escalado de serviço — zera a contagem de folga neste dia (detalhe salvo no SISCOM)',
       '#FEF3C7',
       '#92400E'
     ),
     mk(
       'SSV',
       'Saindo de Serviço',
-      'Saindo de serviço (automático no dia seguinte ao serviço)',
+      'Saindo de serviço (automático no dia seguinte ao serviço — folga reinicia em 1)',
       '#FFEDD5',
       '#9A3412'
     ),
-    mk('DISP.', 'Dispensado', 'Militar dispensado do expediente', '#E0F2FE', '#075985'),
+    mk('DISP.', 'Dispensado', 'Militar dispensado do expediente (folga de serviço continua)', '#E0F2FE', '#075985'),
     mk(
       'MISSÃO',
       'Missão',
-      'Em missão externa ou interna (detalhe salvo no SISCOM)',
+      'Em missão externa ou interna (detalhe salvo no SISCOM — folga de serviço continua)',
       '#EDE9FE',
       '#5B21B6'
     ),
@@ -216,14 +216,14 @@ export function buildSiscomSheetLegendItems(
     mk(
       'X (FDS)',
       'Fim de semana / Feriado',
-      'Sábado, domingo ou feriado sem registro de serviço individual',
+      'Sábado, domingo ou feriado sem serviço individual (folga de serviço continua)',
       '#E2E8F0',
       '#475569'
     ),
     mk(
       '1, 2, 3...',
       'Contagem de Folga',
-      'Dias úteis acumulados desde o último expediente (EXPD.)',
+      'Dias corridos desde o último Serviço — só zera ao tirar Serviço (não para em Expediente ou Missão)',
       '#F8FAFC',
       '#334155'
     ),
@@ -484,7 +484,7 @@ function parseSingleSheetTokenToStatus(
   if (upper === 'DISP.' || upper === 'DISP' || upper === 'DISPENSADO') {
     return 'dispensado';
   }
-  if (upper === 'SV' || upper === 'SERVICO' || upper === 'SERV' || upper === 'SERV.') {
+  if (upper === 'SV' || upper === 'SV.' || upper === 'SERVICO' || upper === 'SERV' || upper === 'SERV.') {
     return 'servico';
   }
   if (upper === 'SSV' || upper === 'SSV.' || upper.startsWith('SAINDO')) {
@@ -773,7 +773,11 @@ export function parseEscalaGrid(
 
       if (parsedStatuses.length > 0) {
         statusesByDate[col.dateKey] = parsedStatuses;
-        if (parsedStatuses.some((s) => doesStatusResetFolga(s, customStatuses))) {
+        if (
+          parsedStatuses.some(
+            (s) => doesStatusResetFolga(s, customStatuses) || s === 'saindo_servico'
+          )
+        ) {
           sawDutyBeforeNumber = true;
         }
       } else if (
@@ -887,7 +891,19 @@ export function buildEscalaSyncPlan(params: {
       const sheetRow = rowByMemberId.get(m.id);
       if (!sheetRow) continue;
 
+      const hasEarlierDutyInSiscom =
+        Boolean(sheetRow.inferredFolgaOffsetDate) &&
+        records.some(
+          (r) =>
+            !r.isAutoDerived &&
+            r.memberId === m.id &&
+            r.startDate <= sheetRow.inferredFolgaOffsetDate! &&
+            (getRecordStatuses(r).some((s) => doesStatusResetFolga(s, customStatuses)) ||
+              getRecordStatuses(r).includes('saindo_servico'))
+        );
+
       if (
+        !hasEarlierDutyInSiscom &&
         typeof sheetRow.inferredFolgaOffset === 'number' &&
         sheetRow.inferredFolgaOffsetDate &&
         (m.folgaOffset !== sheetRow.inferredFolgaOffset ||
@@ -1386,12 +1402,19 @@ function buildSiscomSheetStylingRequests(params: {
       '#D1FAE5',
       '#065F46'
     );
-    // SSV (Saindo de Serviço)
+    // SSV (Saindo de Serviço) — evaluated before SV
     addCondRule(
       ruleIdx++,
       { type: 'TEXT_CONTAINS', values: [{ userEnteredValue: 'SSV' }] },
       '#FFEDD5',
       '#9A3412'
+    );
+    // SV (Serviço — works on ANY day including Saturday, Sunday & holidays)
+    addCondRule(
+      ruleIdx++,
+      { type: 'TEXT_EQ', values: [{ userEnteredValue: 'SV' }] },
+      '#FEF3C7',
+      '#92400E'
     );
     // DISP. (Dispensado)
     addCondRule(

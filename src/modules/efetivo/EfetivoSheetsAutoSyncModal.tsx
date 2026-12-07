@@ -194,7 +194,7 @@ export const EfetivoSheetsAutoSyncModal: React.FC = () => {
                 <div className="pt-1.5 border-t border-white/[0.07] text-[10px] text-[#98A89F]">
                   Conversão automática: <strong className="text-[#DCE5DF]">Pronto → EXPD.</strong> ·{' '}
                   <strong className="text-[#DCE5DF]">Dispensado → DISP.</strong> ·{' '}
-                  <strong className="text-[#DCE5DF]">Serviço → X</strong> ·{' '}
+                  <strong className="text-[#DCE5DF]">Serviço → SV</strong> ·{' '}
                   <strong className="text-[#DCE5DF]">Saindo de Serviço → SSV</strong> ·{' '}
                   <strong className="text-[#DCE5DF]">Missão → MISSÃO</strong> ·{' '}
                   <strong className="text-[#DCE5DF]">Baixado / Férias</strong> (combinados separados por{' '}

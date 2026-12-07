@@ -604,7 +604,7 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
               Códigos oficiais:{' '}
               <strong className="text-[#DCE5DF]">Pronto ↔ EXPD.</strong> ·{' '}
               <strong className="text-[#DCE5DF]">Dispensado ↔ DISP.</strong> ·{' '}
-              <strong className="text-[#DCE5DF]">Serviço ↔ X</strong> ·{' '}
+              <strong className="text-[#DCE5DF]">Serviço ↔ SV</strong> ·{' '}
               <strong className="text-[#DCE5DF]">Saindo de Serviço ↔ SSV</strong> ·{' '}
               <strong className="text-[#DCE5DF]">Missão ↔ MISSÃO</strong> ·{' '}
               <strong className="text-[#DCE5DF]">Baixado</strong> ·{' '}
