@@ -625,8 +625,8 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
       </div>
 
       {errorMsg && (
-        <div className="rounded-lg border border-red-400/35 bg-red-500/15 px-3 py-2 text-xs text-red-200 space-y-1">
-          <div>{errorMsg}</div>
+        <div className="rounded-lg border border-red-400/35 bg-red-500/15 px-3 py-2 text-xs text-red-200 space-y-1 break-words overflow-hidden">
+          <div className="break-words">{errorMsg}</div>
           {unauthorizedDomainUrl && (
             <a
               href={unauthorizedDomainUrl}

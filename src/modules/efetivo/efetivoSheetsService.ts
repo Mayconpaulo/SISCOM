@@ -1342,21 +1342,20 @@ function buildSiscomSheetStylingRequests(params: {
       endColumnIndex: totalCols,
     };
 
-    const firstDataRow1 = rosterStartRowIndex0 + 1;
-    const weekdayRow1 = weekdayRowIndex0 + 1;
-
     const addCondRule = (
       index: number,
       condition: Record<string, unknown>,
       bgHex: string,
       fgHex: string,
-      bold = true
+      bold = true,
+      ranges: Array<Record<string, unknown>> = [dataGridRange]
     ) => {
+      if (ranges.length === 0) return;
       requests.push({
         addConditionalFormatRule: {
           index,
           rule: {
-            ranges: [dataGridRange],
+            ranges,
             booleanRule: {
               condition,
               format: {
@@ -1441,35 +1440,63 @@ function buildSiscomSheetStylingRequests(params: {
         );
       }
     }
-    // Weekend X (Gray) vs Workday Serviço X (Gold) using custom formulas against the weekday header row
-    addCondRule(
-      ruleIdx++,
-      {
-        type: 'CUSTOM_FORMULA',
-        values: [
-          {
-            userEnteredValue: `=AND(UPPER(TRIM(B${firstDataRow1}))="X",OR(UPPER(B$${weekdayRow1})="SÁBADO",UPPER(B$${weekdayRow1})="SABADO",UPPER(B$${weekdayRow1})="DOMINGO"))`,
-          },
-        ],
-      },
-      '#E2E8F0',
-      '#64748B',
-      false
-    );
-    addCondRule(
-      ruleIdx++,
-      {
-        type: 'CUSTOM_FORMULA',
-        values: [
-          {
-            userEnteredValue: `=AND(UPPER(TRIM(B${firstDataRow1}))="X",UPPER(B$${weekdayRow1})<>"SÁBADO",UPPER(B$${weekdayRow1})<>"SABADO",UPPER(B$${weekdayRow1})<>"DOMINGO")`,
-          },
-        ],
-      },
-      '#FEF3C7',
-      '#92400E',
-      true
-    );
+    // Group workday vs weekend/holiday columns into contiguous GridRanges for locale-safe TEXT_EQ rules
+    const buildColumnRanges = (targetOffDay: boolean): Array<Record<string, unknown>> => {
+      const ranges: Array<Record<string, unknown>> = [];
+      let runStart = -1;
+      for (let i = 0; i < dateKeys.length; i++) {
+        const dk = dateKeys[i];
+        const isOff = isWeekendDateKey(dk) || isBrazilianHolidayDate(parseDateKeyLocal(dk));
+        const colIdx = i + 1;
+        if (isOff === targetOffDay) {
+          if (runStart < 0) runStart = colIdx;
+        } else if (runStart >= 0) {
+          ranges.push({
+            sheetId,
+            startRowIndex: rosterStartRowIndex0,
+            endRowIndex: rosterEndRowIndex0Exclusive,
+            startColumnIndex: runStart,
+            endColumnIndex: colIdx,
+          });
+          runStart = -1;
+        }
+      }
+      if (runStart >= 0) {
+        ranges.push({
+          sheetId,
+          startRowIndex: rosterStartRowIndex0,
+          endRowIndex: rosterEndRowIndex0Exclusive,
+          startColumnIndex: runStart,
+          endColumnIndex: dateKeys.length + 1,
+        });
+      }
+      return ranges;
+    };
+
+    const offDayRanges = buildColumnRanges(true);
+    const workdayRanges = buildColumnRanges(false);
+
+    // Weekend/Holiday X (Gray) vs Workday Serviço X (Gold) using locale-independent TEXT_EQ
+    if (offDayRanges.length > 0) {
+      addCondRule(
+        ruleIdx++,
+        { type: 'TEXT_EQ', values: [{ userEnteredValue: 'X' }] },
+        '#E2E8F0',
+        '#64748B',
+        false,
+        offDayRanges
+      );
+    }
+    if (workdayRanges.length > 0) {
+      addCondRule(
+        ruleIdx++,
+        { type: 'TEXT_EQ', values: [{ userEnteredValue: 'X' }] },
+        '#FEF3C7',
+        '#92400E',
+        true,
+        workdayRanges
+      );
+    }
   }
 
   // 7. Color Legend Table (LEGENDA DE CORES) below the roster
