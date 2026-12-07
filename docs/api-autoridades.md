@@ -26,8 +26,8 @@ Decisão do Maycon em 07/12/2026, de martelo:
    Exército, Noticiário do Exército/eb.mil.br, sites oficiais).
 2. **Avisar no chat SISCOM** ("fulano mudou, posso alterar lá?"), com
    cargo, anterior, novo, data e fonte.
-3. **Só aplicar depois da aprovação explícita dele**, via `preview` →
-   `apply` com os itens aprovados.
+3. **Só aplicar depois da aprovação explícita dele**, comparando no
+   lado do Muse → `apply` com os itens aprovados.
 
 O endpoint `/apply` existe para gravar os itens APROVADOS, e só eles.
 Ele nunca é chamado por conta própria, nunca roda sozinho numa rotina e
@@ -80,7 +80,8 @@ O documento `autoridades_config/main` guarda `title`, `subtitle` e
 `confidence` são metadados do fluxo de aprovação (o conector pesquisa
 com fonte e confiança, mostra ao Maycon e só aplica depois de aprovado),
 mas o modelo `AutoridadeEntry` não tem esses campos — por isso eles
-vivem no `preview`/`apply` e na resposta, não no documento. O registro
+vivem no fluxo de aprovação (comparação no lado do Muse + `apply`) e na
+resposta, não no documento. O registro
 gravado carrega `updatedByName: 'Muse Connector'` como trilha de quem
 mudou. Também não há `branch` (arma/quadro) nem campos de aniversário
 no modelo de autoridade.
@@ -121,15 +122,15 @@ existe só no código (`DEFAULT_AUTORIDADES_ENTRIES`, em
 
 - `GET /api/autoridades` devolve os 96 padrões (`persisted: false`,
   `origem: 'defaults'`) + os espelhos de comandantes de OM.
-- O `preview` compara contra os padrões — então uma correção (ex.:
+- A comparação usa os padrões como base — então uma correção (ex.:
   o nome errado do Nigri) aparece como `update`, e não como `new`.
 - O primeiro `apply` grava a linha de base completa — os 96 padrões
   com as correções e os novos itens aprovados — e marca
   `autoridades_config/main.initialized = true` (igual ao comportamento
   da tela, em `autoridadesService.saveAutoridadeEntry`).
 
-Depois que há documentos gravados, só eles valem: o `preview` compara
-contra os documentos e o `apply` grava só os itens aprovados.
+Depois que há documentos gravados, só eles valem: a comparação usa
+os documentos como base e o `apply` grava só os itens aprovados.
 
 ## Endpoints
 
@@ -175,25 +176,28 @@ Resposta `200`:
 - `?category=` aceita o rótulo (`Generais de Brigada`) ou o slug
   (`generais-brigada`); valor inválido → `400`.
 
-### POST /api/autoridades/preview
+### Comparação — no lado do Muse (não grava)
 
-Compara candidatos com a lista atual e devolve a classificação. **Não
-grava nada.**
+A comparação usa a função pura `compareAutoridades` (em
+`server/autoridadeApi.ts`), com os candidatos e a lista atual obtida
+por `GET /api/autoridades`. **Não grava nada** e não há endpoint de
+preview no servidor (removido em 07/12/2026 para caber no limite de 12
+funções do plano Hobby do Vercel).
 
-Corpo:
+Exemplo de candidato (mesmo objeto enviado depois ao `apply`):
 
 ```json
-{ "autoridades": [ { "name": "…", "rank": "…", "role": "…", "category": "Generais de Brigada", "order": 97, "source": "DOU, Decreto de 23/11/2026", "sourceUrl": "https://…", "confidence": "alta", "notes": "…" } ] }
+{ "name": "…", "rank": "…", "role": "…", "category": "Generais de Brigada", "order": 97, "source": "DOU, Decreto de 23/11/2026", "sourceUrl": "https://…", "confidence": "alta", "notes": "…" }
 ```
 
-- Máximo 100 candidatos por vez; corpo até 512 KB.
+- Máximo 100 candidatos por vez.
 - Campos obrigatórios: `name`, `role`, `category`, `source`.
   `rank` é opcional; `order` é opcional (num item novo, vira
   `maxOrder + 1`; numa atualização, quando ausente, a ordem existente
   é preservada); `confidence` padrão `media`.
 - `category` aceita o rótulo ou o slug antigo.
 
-Resposta `200`:
+Exemplo de item classificado:
 
 ```json
 {
@@ -225,7 +229,7 @@ de grafia do nome no mesmo cargo é tratada como o mesmo registro.
 ### POST /api/autoridades/apply
 
 Grava SOMENTE os itens enviados — que devem ser os aprovados pelo
-Maycon a partir do `preview`.
+Maycon a partir da comparação no lado do Muse.
 
 Corpo:
 
@@ -294,8 +298,8 @@ padrões do Maycon — não uma lista completa:
 
 Como aplicar (depois da aprovação do Maycon):
 
-1. Enviar os 6 `candidate` ao `POST /api/autoridades/preview`.
-   Classificação esperada: itens 1 e 2 → `update`; item 3 →
+1. Comparar os 6 `candidate` com a lista (GET `/api/autoridades`) no
+   lado do Muse. Classificação esperada: itens 1 e 2 → `update`; item 3 →
    `duplicate` (o nome Vinícius já existe em outro cargo — a decisão
    aprovada é `update aut_062`); item 4 → `update` apontando
    `aut_062` (o cargo ainda está com o Vinícius no retrato) — a
@@ -320,10 +324,10 @@ tela quando souber a antiguidade certa.
 
 ## Espelhos no Express (desenvolvimento local)
 
-`server.ts` espelha os três endpoints (`GET /api/autoridades`, `POST
-/api/autoridades/preview`, `POST /api/autoridades/apply`) com a mesma
-autenticação e os mesmos limites das funções serverless em
-`api/autoridades/*`. As rotas estão em `vercel.json`.
+`server.ts` espelha os dois endpoints (`GET /api/autoridades` e `POST
+/api/autoridades/apply`) com a mesma autenticação e os mesmos limites
+das funções serverless em `api/autoridades/*`. As rotas estão em
+`vercel.json`.
 
 ## Testes
 
@@ -346,9 +350,8 @@ Comandantes — e depende da conta de serviço.
 - `server/autoridadeApi.test.ts` — testes das funções puras.
 - `server/autoridades-seed.json` — delta inicial (6 itens).
 - `api/autoridades/index.ts` — GET (lista).
-- `api/autoridades/preview.ts` — POST (comparação, sem gravar).
 - `api/autoridades/apply.ts` — POST (grava só os itens aprovados).
-- `server.ts` — espelhos Express dos três endpoints.
+- `server.ts` — espelhos Express dos dois endpoints.
 - `vercel.json` — entradas `api/autoridades/*`.
 - `src/modules/documentos/autoridadesData.ts` — modelo, categorias e
   padrões do Maycon (fonte única; a API importa daqui).
