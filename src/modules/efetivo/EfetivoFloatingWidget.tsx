@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -6,6 +6,8 @@ import {
   BellOff,
   BellRing,
   CalendarRange,
+  ChevronLeft,
+  ChevronRight,
   Edit3,
   Maximize2,
   UserCog,
@@ -21,9 +23,14 @@ import {
   EFETIVO_STATUS_META,
   EfetivoMember,
   EfetivoMemberId,
+  EfetivoRecord,
+  addDaysToKey,
   formatEfetivoMemberLabel,
   formatFullPtBrDate,
   formatRecordPeriodLabel,
+  formatShortPtBrDate,
+  formatWeekdayShortPtBr,
+  resolveMemberRecordForDate,
 } from './efetivoTypes';
 
 interface EfetivoFloatingWidgetProps {
@@ -35,12 +42,12 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
 }) => {
   const {
     members,
+    records,
     todayKey,
     isOwnerEditor,
     myMember,
     myMemberId,
     myTodayRecord,
-    todayStatusByMember,
     prontoTodayCount,
     popoverOpen,
     setPopoverOpen,
@@ -54,10 +61,18 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     removeMemberRecord,
   } = useEfetivo();
 
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
   const [editingMemberId, setEditingMemberId] = useState<EfetivoMemberId | null>(null);
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
   const [testingNotif, setTestingNotif] = useState(false);
   const isTabletPortrait = useTabletPortrait();
+
+  // Keep selectedDateKey synced when today rolls over while popover is closed
+  useEffect(() => {
+    if (!popoverOpen) {
+      setSelectedDateKey(todayKey);
+    }
+  }, [todayKey, popoverOpen]);
 
   // Close popover on Escape
   useEffect(() => {
@@ -75,22 +90,52 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [popoverOpen, editingMemberId, setPopoverOpen]);
 
-  // Reset inline editor when popover closes
+  // Reset inline editor and date back to today when popover closes
   useEffect(() => {
     if (!popoverOpen) {
       setEditingMemberId(null);
       setNotifFeedback(null);
+      setSelectedDateKey(todayKey);
     }
-  }, [popoverOpen]);
+  }, [popoverOpen, todayKey]);
+
+  const tomorrowKey = useMemo(() => addDaysToKey(todayKey, 1), [todayKey]);
+
+  const selectedStatusByMember = useMemo(() => {
+    const map: Record<EfetivoMemberId, EfetivoRecord | null> = {};
+    for (const m of members) {
+      map[m.id] = resolveMemberRecordForDate(m.id, selectedDateKey, records);
+    }
+    return map;
+  }, [members, records, selectedDateKey]);
+
+  const prontoSelectedCount = useMemo(() => {
+    let count = 0;
+    for (const m of members) {
+      if (selectedStatusByMember[m.id]?.status === 'pronto') {
+        count++;
+      }
+    }
+    return count;
+  }, [members, selectedStatusByMember]);
+
+  const selectedDateLabel = useMemo(() => {
+    if (selectedDateKey === todayKey) return `Hoje, ${formatFullPtBrDate(selectedDateKey)}`;
+    if (selectedDateKey === tomorrowKey) return `Amanhã, ${formatFullPtBrDate(selectedDateKey)}`;
+    return `${formatWeekdayShortPtBr(selectedDateKey)}, ${formatFullPtBrDate(selectedDateKey)}`;
+  }, [selectedDateKey, todayKey, tomorrowKey]);
 
   const editingMember: EfetivoMember | null = editingMemberId
     ? members.find((m) => m.id === editingMemberId) ?? null
     : null;
-  const editingRecord = editingMemberId ? todayStatusByMember[editingMemberId] ?? null : null;
+  const editingRecord = editingMemberId
+    ? selectedStatusByMember[editingMemberId] ?? null
+    : null;
 
   // Only highlight pending check-in if this user is active in the table AND allowed to self-edit
   const canSelfUpdateOwn = Boolean(myMember && (isOwnerEditor || myMember.canSelfEdit !== false));
   const needsOwnCheckin = Boolean(canSelfUpdateOwn && !myTodayRecord);
+  const mySelectedRecord = myMemberId ? selectedStatusByMember[myMemberId] ?? null : null;
 
   const handleOpenExpandedTable = () => {
     setPopoverOpen(false);
@@ -146,12 +191,12 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
         {popoverOpen && (
           <motion.div
             role="dialog"
-            aria-label="Pronto da Seção hoje"
+            aria-label="Pronto da Seção"
             initial={{ opacity: 0, y: 14, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.96 }}
             transition={SPRING_SNAPPY}
-            className="mb-3 -mr-[60px] sm:-mr-[64px] w-[calc(100vw-2rem)] sm:w-[404px] metal-elevated rounded-2xl overflow-hidden"
+            className="mb-3 -mr-[60px] sm:-mr-[64px] w-[calc(100vw-2rem)] sm:w-[416px] metal-elevated rounded-2xl overflow-hidden"
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.1] bg-white/[0.04]">
@@ -175,9 +220,9 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                       : 'Efetivo da Seção'}
                   </div>
                   <div className="text-[11px] text-[#98A89F]">
-                    Hoje, {formatFullPtBrDate(todayKey)} ·{' '}
+                    {selectedDateLabel} ·{' '}
                     <span className="text-[#83B499] font-medium tabular-nums">
-                      {prontoTodayCount}/{members.length} prontos
+                      {prontoSelectedCount}/{members.length} prontos
                     </span>
                   </div>
                 </div>
@@ -214,18 +259,21 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
               </div>
             </div>
 
-            {/* Body: Inline Editor OR Today's Roster List */}
+            {/* Body: Inline Editor OR Selected Day's Roster List */}
             {editingMember ? (
-              <div className="p-3.5">
+              <div className="p-3.5 max-h-[75vh] overflow-y-auto">
                 <EfetivoStatusForm
                   compact
-                  defaultDateKey={todayKey}
+                  allowDateChange
+                  todayKey={todayKey}
+                  defaultDateKey={selectedDateKey}
+                  onDateChange={(nextKey) => setSelectedDateKey(nextKey)}
                   initialRecord={editingRecord}
                   submitLabel="Salvar condição"
                   secondaryLabel="Voltar"
                   onSecondary={() => setEditingMemberId(null)}
                   onDelete={
-                    editingRecord
+                    editingRecord && !editingRecord.isAutoDerived
                       ? async () => {
                           await removeMemberRecord(editingRecord);
                           setEditingMemberId(null);
@@ -241,6 +289,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                       endDate,
                       existingRecordId:
                         editingRecord &&
+                        !editingRecord.isAutoDerived &&
                         editingRecord.status === status &&
                         editingRecord.startDate === startDate &&
                         editingRecord.endDate === endDate
@@ -253,8 +302,65 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
               </div>
             ) : (
               <div className="p-3 space-y-2.5">
-                {/* Banner if logged-in active member hasn't informed their own status today */}
-                {myMember && canSelfUpdateOwn && !myTodayRecord && (
+                {/* Date Switcher Bar (Today / Tomorrow / Next Days) */}
+                <div className="flex items-center justify-between gap-1.5 rounded-xl border border-white/[0.08] bg-[#0B120E]/85 px-2 py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDateKey((prev) => addDaysToKey(prev, -1))}
+                    aria-label="Dia anterior"
+                    title="Dia anterior"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#BAC8C0] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDateKey(todayKey)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        selectedDateKey === todayKey
+                          ? 'bg-[#C9A961]/24 text-[#FFF2CE] border border-[#D8B46E]/50'
+                          : 'text-[#9EB0A6] hover:text-white hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      Hoje
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDateKey(tomorrowKey)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        selectedDateKey === tomorrowKey
+                          ? 'bg-[#C9A961]/24 text-[#FFF2CE] border border-[#D8B46E]/50'
+                          : 'text-[#9EB0A6] hover:text-white hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      Amanhã
+                    </button>
+                    <input
+                      type="date"
+                      value={selectedDateKey}
+                      onChange={(e) => {
+                        if (e.target.value) setSelectedDateKey(e.target.value);
+                      }}
+                      aria-label="Escolher data para visualizar ou editar"
+                      className="w-[116px] rounded-md border border-white/[0.1] bg-[#0F1914] px-1.5 py-0.5 text-[11px] font-mono text-[#E7EFEA] tabular-nums focus:outline-none focus:border-[#D8B46E]/60"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDateKey((prev) => addDaysToKey(prev, 1))}
+                    aria-label="Próximo dia"
+                    title="Próximo dia"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#BAC8C0] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Banner if logged-in active member hasn't informed their own status for the selected day */}
+                {myMember && canSelfUpdateOwn && !mySelectedRecord && (
                   <button
                     type="button"
                     onClick={() => setEditingMemberId(myMember.id)}
@@ -262,7 +368,9 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-[#F6E6BF]">
-                        Informar minha condição hoje ({formatEfetivoMemberLabel(myMember)})
+                        {selectedDateKey === todayKey
+                          ? `Informar minha condição hoje (${formatEfetivoMemberLabel(myMember)})`
+                          : `Agendar minha condição para ${formatShortPtBrDate(selectedDateKey)}`}
                       </div>
                       <div className="text-[11px] text-[#C8B996]">
                         Pronto, Serviço, Dispensado, Missão, Baixado ou Férias
@@ -272,15 +380,15 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                   </button>
                 )}
 
-                {/* Section Personnel Today Rows */}
+                {/* Section Personnel Rows for Selected Date */}
                 {members.length === 0 ? (
                   <div className="rounded-xl border border-white/[0.08] bg-[#0A110D]/75 px-4 py-6 text-center text-xs text-[#98A89F]">
                     Nenhum militar cadastrado na tabela de efetivo.
                   </div>
                 ) : (
-                  <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#0A110D]/75 overflow-hidden max-h-[310px] overflow-y-auto">
+                  <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#0A110D]/75 overflow-hidden max-h-[300px] overflow-y-auto">
                     {members.map((member) => {
-                      const rec = todayStatusByMember[member.id];
+                      const rec = selectedStatusByMember[member.id];
                       const meta = rec ? EFETIVO_STATUS_META[rec.status] : null;
                       const editable = canEditMember(member.id);
                       const isMe = member.id === myMemberId;
@@ -347,9 +455,14 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                             <div className="flex items-center gap-1.5 shrink-0">
                               {meta ? (
                                 <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold ${meta.badgeClass}`}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${meta.badgeClass}`}
                                 >
-                                  {meta.label}
+                                  <span>{meta.label}</span>
+                                  {rec?.isAutoDerived && (
+                                    <span className="text-[9px] uppercase tracking-wide opacity-80">
+                                      auto
+                                    </span>
+                                  )}
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-white/[0.1] bg-white/[0.04] text-[11px] text-[#8FA197]">
@@ -360,7 +473,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                                 <span
                                   title={
                                     isMe
-                                      ? 'Alterar minha condição'
+                                      ? 'Alterar minha condição (hoje ou próximos dias)'
                                       : `Alterar condição de ${fullLabel}`
                                   }
                                   className="w-6 h-6 rounded-md flex items-center justify-center text-[#98A89F] hover:text-[#E5C17B]"
@@ -425,17 +538,17 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                 <div className="flex items-center justify-between gap-2 pt-0.5 px-0.5">
                   <span className="text-[11px] text-[#8FA197]">
                     {isOwnerEditor
-                      ? 'Clique em qualquer militar para alterar'
+                      ? 'Clique em qualquer militar para editar o dia'
                       : canSelfUpdateOwn
-                      ? 'Clique no seu nome para alterar'
+                      ? 'Use as setas ou clique no seu nome p/ próximos dias'
                       : 'Visualização do pronto da seção'}
                   </span>
                   <button
                     type="button"
                     onClick={handleOpenExpandedTable}
-                    className="text-[11px] font-semibold text-[#E5C17B] hover:text-[#F6E4B7] transition-colors cursor-pointer"
+                    className="text-[11px] font-semibold text-[#E5C17B] hover:text-[#F6E4B7] transition-colors cursor-pointer shrink-0"
                   >
-                    Expandir histórico →
+                    Expandir tabela →
                   </button>
                 </div>
               </div>

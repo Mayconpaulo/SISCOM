@@ -1496,7 +1496,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.id == recordId
         && isValidEfetivoMemberId(data.memberId)
-        && data.status in ['pronto', 'servico', 'dispensado', 'missao', 'baixado', 'ferias']
+        && data.status in ['pronto', 'servico', 'saindo_servico', 'dispensado', 'missao', 'baixado', 'ferias']
         && data.detail is string
         && data.detail.size() <= 160
         && ((!(data.status in ['servico', 'missao'])) || data.detail.size() >= 1)

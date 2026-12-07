@@ -602,8 +602,13 @@ export async function saveEfetivoStatusRecord(params: {
     throw new Error('A data final não pode ser anterior à data inicial.');
   }
 
+  const explicitRecordId =
+    params.existingRecordId && !params.existingRecordId.startsWith('auto_')
+      ? params.existingRecordId
+      : undefined;
+
   const recordId =
-    params.existingRecordId ||
+    explicitRecordId ||
     buildEfetivoRecordId({
       memberId: params.memberId,
       status: params.status,
@@ -667,6 +672,9 @@ export async function deleteEfetivoRecord(
   record: EfetivoRecord,
   memberLabel: string
 ): Promise<void> {
+  if (record.isAutoDerived || record.id.startsWith('auto_')) {
+    return;
+  }
   const path = `${RECORDS_COLLECTION}/${record.id}`;
   try {
     await deleteDoc(doc(db, RECORDS_COLLECTION, record.id));

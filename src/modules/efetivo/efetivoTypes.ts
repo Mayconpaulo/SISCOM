@@ -5,6 +5,7 @@ export type EfetivoMemberId = string;
 export type EfetivoStatus =
   | 'pronto'
   | 'servico'
+  | 'saindo_servico'
   | 'dispensado'
   | 'missao'
   | 'baixado'
@@ -131,6 +132,10 @@ export interface EfetivoRecord {
   updatedByName: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
+  /** True when computed automatically (e.g., "Saindo de Serviço" on the day after "Serviço"). */
+  isAutoDerived?: boolean;
+  /** Source date (YYYY-MM-DD) that originated an auto-derived status. */
+  autoSourceDate?: string;
 }
 
 export interface EfetivoStatusMeta {
@@ -150,6 +155,7 @@ export interface EfetivoStatusMeta {
 export const EFETIVO_STATUS_ORDER: readonly EfetivoStatus[] = [
   'pronto',
   'servico',
+  'saindo_servico',
   'dispensado',
   'missao',
   'baixado',
@@ -182,6 +188,19 @@ export const EFETIVO_STATUS_META: Record<EfetivoStatus, EfetivoStatusMeta> = {
     badgeClass: 'bg-[#C9A961]/20 text-[#F4E6C4] border-[#D8B46E]/45',
     cellClass: 'bg-[#C9A961]/16 border-[#D8B46E]/35 text-[#F4E6C4]',
     buttonActiveClass: 'bg-[#C9A961]/26 border-[#E5C17B]/75 text-[#FFF5DC]',
+  },
+  saindo_servico: {
+    value: 'saindo_servico',
+    label: 'Saindo de Serviço',
+    shortLabel: 'Saindo de Sv',
+    needsDetail: false,
+    detailLabel: 'Serviço anterior (opcional)',
+    detailPlaceholder: 'Ex.: Guarda ao Quartel, Oficial de Dia...',
+    needsPeriod: false,
+    dotClass: 'bg-orange-400',
+    badgeClass: 'bg-orange-500/20 text-orange-200 border-orange-400/42',
+    cellClass: 'bg-orange-500/16 border-orange-400/35 text-orange-100',
+    buttonActiveClass: 'bg-orange-500/26 border-orange-400/75 text-orange-50',
   },
   dispensado: {
     value: 'dispensado',
@@ -596,15 +615,19 @@ function getRecordTimestampMs(rec: EfetivoRecord): number {
 }
 
 /**
- * Resolves the effective status record for a given military member on a specific date.
+ * Resolves only explicit (persisted) status records covering a specific date.
  */
-export function resolveMemberRecordForDate(
+export function resolveExplicitMemberRecordForDate(
   memberId: EfetivoMemberId,
   dateKey: string,
   records: EfetivoRecord[]
 ): EfetivoRecord | null {
   const covering = records.filter(
-    (r) => r.memberId === memberId && r.startDate <= dateKey && r.endDate >= dateKey
+    (r) =>
+      !r.isAutoDerived &&
+      r.memberId === memberId &&
+      r.startDate <= dateKey &&
+      r.endDate >= dateKey
   );
   if (covering.length === 0) return null;
   if (covering.length === 1) return covering[0];
@@ -620,6 +643,44 @@ export function resolveMemberRecordForDate(
   });
 
   return covering[0];
+}
+
+/**
+ * Resolves the effective status record for a given military member on a specific date.
+ * If no explicit record exists on `dateKey`, automatically derives `saindo_servico`
+ * whenever the previous day (`dateKey - 1`) had an explicit `servico` record.
+ */
+export function resolveMemberRecordForDate(
+  memberId: EfetivoMemberId,
+  dateKey: string,
+  records: EfetivoRecord[]
+): EfetivoRecord | null {
+  const explicit = resolveExplicitMemberRecordForDate(memberId, dateKey, records);
+  if (explicit) return explicit;
+
+  const prevDateKey = addDaysToKey(dateKey, -1);
+  const prevExplicit = resolveExplicitMemberRecordForDate(memberId, prevDateKey, records);
+  if (prevExplicit && prevExplicit.status === 'servico') {
+    return {
+      id: `auto_saindo_${memberId}_${dateKey}`,
+      memberId,
+      status: 'saindo_servico',
+      detail: prevExplicit.detail ? `Pós: ${prevExplicit.detail}` : '',
+      startDate: dateKey,
+      endDate: dateKey,
+      sectionScope: 'siscom',
+      createdByUid: prevExplicit.createdByUid,
+      createdByName: prevExplicit.createdByName,
+      updatedByUid: prevExplicit.updatedByUid,
+      updatedByName: prevExplicit.updatedByName,
+      createdAt: prevExplicit.createdAt,
+      updatedAt: prevExplicit.updatedAt,
+      isAutoDerived: true,
+      autoSourceDate: prevDateKey,
+    };
+  }
+
+  return null;
 }
 
 /**

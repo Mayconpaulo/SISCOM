@@ -1082,8 +1082,8 @@ export const EfetivoTableModal: React.FC = () => {
           })}
           <span className="text-[#8FA197] ml-auto">
             {isOwnerEditor
-              ? 'Clique em qualquer célula para editar ou lançar período'
-              : 'Clique nas células da sua linha para atualizar sua situação'}
+              ? 'Clique em qualquer célula para editar hoje, próximos dias ou períodos'
+              : 'Clique em qualquer dia da sua linha (hoje ou próximos dias) para editar sua disponibilidade'}
           </span>
         </div>
 
@@ -1142,8 +1142,15 @@ export const EfetivoTableModal: React.FC = () => {
                   const fullLabel = formatEfetivoMemberLabel(member);
 
                   return (
-                    <tr key={member.id} className="hover:bg-white/[0.02]">
-                      <td className="sticky left-0 z-10 bg-[#0D1511] px-3 py-2.5 border-r border-white/[0.1] whitespace-nowrap">
+                    <tr
+                      key={member.id}
+                      className={isMe ? 'bg-[#2D5A43]/[0.07] hover:bg-[#2D5A43]/[0.11]' : 'hover:bg-white/[0.02]'}
+                    >
+                      <td
+                        className={`sticky left-0 z-10 px-3 py-2.5 border-r border-white/[0.1] whitespace-nowrap ${
+                          isMe ? 'bg-[#102018]' : 'bg-[#0D1511]'
+                        }`}
+                      >
                         <div className="flex items-center gap-1.5">
                           {member.rank && (
                             <span className="text-[11px] font-semibold text-[#DFBC75]">
@@ -1166,8 +1173,10 @@ export const EfetivoTableModal: React.FC = () => {
                         const isWeekend = isWeekendDateKey(dk);
                         const tooltip = rec
                           ? `${fullLabel} (${formatFullPtBrDate(dk)}): ${meta?.label}${
-                              rec.detail ? ` — ${rec.detail}` : ''
-                            }${
+                              rec.isAutoDerived && rec.autoSourceDate
+                                ? ` (automático pelo serviço em ${formatShortPtBrDate(rec.autoSourceDate)})`
+                                : ''
+                            }${rec.detail ? ` — ${rec.detail}` : ''}${
                               rec.startDate !== rec.endDate
                                 ? ` (${formatRecordPeriodLabel(rec)})`
                                 : ''
@@ -1209,7 +1218,7 @@ export const EfetivoTableModal: React.FC = () => {
                             >
                               {meta ? (
                                 <>
-                                  <div className="flex items-center gap-1">
+                                  <div className="flex items-center gap-1 min-w-0">
                                     <span
                                       className={`w-1.5 h-1.5 rounded-full shrink-0 ${meta.dotClass}`}
                                     />
@@ -1218,6 +1227,11 @@ export const EfetivoTableModal: React.FC = () => {
                                         ? meta.shortLabel.slice(0, 6)
                                         : meta.shortLabel}
                                     </span>
+                                    {rec?.isAutoDerived && rangeMode !== 'month' && (
+                                      <span className="ml-auto text-[9px] uppercase tracking-wide opacity-75 shrink-0">
+                                        auto
+                                      </span>
+                                    )}
                                   </div>
                                   {rec?.detail && rangeMode !== 'month' && (
                                     <span className="text-[10px] opacity-85 truncate pl-2.5">
@@ -1310,12 +1324,13 @@ export const EfetivoTableModal: React.FC = () => {
 
             <EfetivoStatusForm
               defaultDateKey={cellEditor.dateKey}
+              todayKey={todayKey}
               initialRecord={cellEditor.existingRecord}
               submitLabel="Salvar alteração"
               secondaryLabel="Cancelar"
               onSecondary={() => setCellEditor(null)}
               onDelete={
-                cellEditor.existingRecord
+                cellEditor.existingRecord && !cellEditor.existingRecord.isAutoDerived
                   ? async () => {
                       await removeMemberRecord(cellEditor.existingRecord!);
                       setCellEditor(null);
@@ -1332,6 +1347,7 @@ export const EfetivoTableModal: React.FC = () => {
                   endDate,
                   existingRecordId:
                     existing &&
+                    !existing.isAutoDerived &&
                     existing.status === status &&
                     existing.startDate === startDate &&
                     existing.endDate === endDate

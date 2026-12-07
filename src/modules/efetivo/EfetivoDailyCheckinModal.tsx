@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, BellRing, CalendarDays, CheckCircle2, UserCheck } from 'lucide-react';
+import { Bell, BellRing, CalendarDays, CalendarRange, CheckCircle2, UserCheck } from 'lucide-react';
 import { SiscomModal } from '../../shared/ui';
 import { useEfetivo } from './EfetivoContext';
 import { EfetivoStatusForm } from './EfetivoStatusForm';
@@ -14,6 +14,7 @@ export const EfetivoDailyCheckinModal: React.FC = () => {
     notificationPermission,
     enableDailyNotification,
     dismissDailyCheckinForToday,
+    setTableModalOpen,
     saveMemberStatus,
   } = useEfetivo();
 
@@ -82,6 +83,7 @@ export const EfetivoDailyCheckinModal: React.FC = () => {
 
           <EfetivoStatusForm
             defaultDateKey={todayKey}
+            todayKey={todayKey}
             initialRecord={myTodayRecord}
             submitLabel="Confirmar pronto"
             secondaryLabel="Responder depois"
@@ -98,9 +100,22 @@ export const EfetivoDailyCheckinModal: React.FC = () => {
             }}
           />
 
-          <p className="text-[11px] text-[#8FA197] leading-relaxed">
-            Caso feche agora sem responder, você poderá informar ou alterar sua situação a qualquer momento clicando no botão circular de Efetivo.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/[0.06] text-[11px] text-[#8FA197]">
+            <span className="leading-relaxed">
+              Você também pode editar hoje ou programar os próximos dias na bolinha de Efetivo.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                dismissDailyCheckinForToday();
+                setTableModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1 font-semibold text-[#E5C17B] hover:text-[#FFF0C7] transition-colors cursor-pointer shrink-0"
+            >
+              <CalendarRange className="w-3.5 h-3.5" />
+              <span>Agendar próximos dias →</span>
+            </button>
+          </div>
         </div>
       )}
     </SiscomModal>
