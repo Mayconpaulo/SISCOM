@@ -173,7 +173,7 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
           : compact
             ? 'siscom-home-panel px-3.5 sm:px-4 py-2.5 sm:py-3'
             : 'metal-surface border border-[#C29B56]/22 px-4 sm:px-5 py-4'
-      } flex flex-col justify-between ${className}`}
+      } flex flex-col justify-start ${className}`}
     >
       <div className={`flex items-center justify-between gap-2 border-b border-white/[0.08] ${spacious ? 'pb-3.5' : 'pb-2'}`}>
         <div className="flex items-baseline gap-2 min-w-0">
@@ -203,7 +203,7 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
         </button>
       </div>
 
-      <div className={spacious ? 'pt-3.5 flex-1 flex flex-col justify-center' : 'pt-2'}>
+      <div className={spacious ? 'pt-3.5' : 'pt-2 max-h-[168px] overflow-y-auto'}>
         {loading ? (
           <div className="space-y-1.5 py-0.5" aria-busy="true" aria-label="Carregando prévia da agenda">
             <div className="h-3.5 w-3/4 rounded-md bg-white/[0.06] animate-pulse" />

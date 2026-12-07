@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { CornerDownLeft, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 export interface CommandSearchProps {
@@ -79,12 +79,13 @@ export const CommandSearch: React.FC<CommandSearchProps> = ({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleInputKeyDown}
+          enterKeyHint="search"
           placeholder={placeholder}
           aria-label={ariaLabel}
           className="flex-1 min-w-0 bg-transparent text-sm text-[#F1F5F2] placeholder:text-[#84948B] focus:outline-none"
         />
 
-        {value ? (
+        {value && (
           <button
             type="button"
             onClick={() => {
@@ -92,27 +93,11 @@ export const CommandSearch: React.FC<CommandSearchProps> = ({
               inputRef.current?.focus();
             }}
             aria-label="Limpar pesquisa"
-            className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-[#98A9A0] hover:text-[#F1F5F2] hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#98A9A0] hover:text-[#F1F5F2] hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
-        ) : (
-          <kbd
-            aria-hidden="true"
-            className="hidden md:inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 rounded-md bg-white/[0.05] border border-white/[0.1] font-mono text-[11px] text-[#8D9D94] select-none shrink-0"
-          >
-            /
-          </kbd>
         )}
-
-        <button
-          type="submit"
-          title="Abrir função"
-          aria-label="Abrir função correspondente"
-          className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-[#C2CFC8] hover:text-[#E7C580] hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
-        >
-          <CornerDownLeft className="w-3.5 h-3.5" />
-        </button>
       </div>
     </form>
   );

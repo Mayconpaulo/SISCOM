@@ -14,7 +14,13 @@ import {
 import { useDemandas } from './DemandasContext';
 import { SPRING_GENTLE } from '../../shared/motion';
 
-export const DemandasNotificationBell: React.FC = () => {
+interface DemandasNotificationBellProps {
+  showLabel?: boolean;
+}
+
+export const DemandasNotificationBell: React.FC<DemandasNotificationBellProps> = ({
+  showLabel = false,
+}) => {
   const {
     activeAlerts,
     hasNotificationDot,
@@ -110,9 +116,14 @@ export const DemandasNotificationBell: React.FC = () => {
         aria-label="Notificações"
         aria-expanded={open}
         aria-haspopup="dialog"
-        className="relative siscom-btn siscom-btn-secondary !min-h-[40px] sm:!min-h-[38px] !w-[40px] sm:!w-[38px] !px-0 text-[#CFDAD3] hover:text-[#F4E6C4] shrink-0"
+        className={`relative siscom-btn siscom-btn-secondary !min-h-[40px] sm:!min-h-[38px] text-xs text-[#CFDAD3] hover:text-[#F4E6C4] shrink-0 ${
+          showLabel
+            ? '!w-[40px] sm:!w-auto !px-0 sm:!px-3'
+            : '!w-[40px] sm:!w-[38px] !px-0'
+        }`}
       >
-        <Bell className="w-4 h-4 text-[#E5C17B]" aria-hidden="true" />
+        <Bell className="w-4 h-4 text-[#E5C17B] shrink-0" aria-hidden="true" />
+        {showLabel && <span className="hidden sm:inline">Notificações</span>}
         {hasNotificationDot && (
           <span
             aria-label="Há notificações pendentes"

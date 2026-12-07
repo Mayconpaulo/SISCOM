@@ -530,32 +530,47 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
       `}</style>
 
       {/* ==================== INTERACTIVE SCREEN VIEW ==================== */}
-      <div className="no-print flex-1 min-h-0 w-full lg:overflow-y-auto lg:overscroll-contain">
+      <div className="no-print flex-1 min-h-0 w-full overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain">
         <motion.main
           key="doc-autoridades"
           variants={fadeSlideVariants}
           initial="initial"
           animate="animate"
           transition={UI_TRANSITION}
-          className="max-w-6xl w-full mx-auto p-4 sm:p-6 space-y-5"
+          className="max-w-6xl w-full mx-auto px-3 py-3.5 sm:p-6 space-y-4 sm:space-y-5 box-border"
         >
           {/* Top Document Bar */}
-          <div className="metal-surface rounded-xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="flex items-start gap-3 min-w-0 flex-1">
-                <button
-                  type="button"
-                  onClick={onBackToFolder}
-                  title="Voltar para Documentos"
-                  className="siscom-btn siscom-btn-secondary min-h-[40px] px-3 text-xs shrink-0 whitespace-nowrap"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5 text-[#83B499]" />
-                  <span>Pasta</span>
-                </button>
+          <div className="metal-surface rounded-xl p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 w-full min-w-0 overflow-hidden">
+            <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3.5 lg:gap-4 min-w-0">
+              {/* Navigation + Title Block */}
+              <div className="flex flex-col sm:flex-row sm:items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
+                {/* Mobile Top Row: Pasta on left, Edit Header icon on right */}
+                <div className="flex items-center justify-between gap-2 sm:contents">
+                  <button
+                    type="button"
+                    onClick={onBackToFolder}
+                    title="Voltar para Documentos"
+                    className="siscom-btn siscom-btn-secondary min-h-[36px] sm:min-h-[40px] px-3 text-xs shrink-0 whitespace-nowrap"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 text-[#83B499] shrink-0" />
+                    <span>Pasta</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={openHeaderModal}
+                    title="Editar título e subtítulo"
+                    aria-label="Editar título do documento"
+                    className="sm:hidden min-h-[36px] min-w-[36px] px-2.5 rounded-lg inline-flex items-center justify-center gap-1.5 text-xs text-[#83B499] hover:text-[#E5C17B] bg-white/[0.04] border border-white/[0.08] transition-colors cursor-pointer shrink-0"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Editar título</span>
+                  </button>
+                </div>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="font-display text-base sm:text-lg font-semibold text-[#E8EEEA] leading-snug">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h2 className="font-display text-[15px] sm:text-lg font-semibold text-[#E8EEEA] leading-snug break-words min-w-0">
                       {activeConfig.title}
                     </h2>
                     <button
@@ -563,13 +578,13 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                       onClick={openHeaderModal}
                       title="Editar título e subtítulo"
                       aria-label="Editar título do documento"
-                      className="min-h-[32px] min-w-[32px] px-1.5 rounded-lg inline-flex items-center justify-center text-[#83B499] hover:text-[#E5C17B] hover:bg-white/[0.05] transition-colors cursor-pointer"
+                      className="hidden sm:inline-flex min-h-[32px] min-w-[32px] px-1.5 rounded-lg items-center justify-center text-[#83B499] hover:text-[#E5C17B] hover:bg-white/[0.05] transition-colors cursor-pointer shrink-0"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                   {activeConfig.subtitle && (
-                    <p className="text-xs text-[#98A89F] mt-0.5 leading-relaxed">
+                    <p className="text-xs text-[#98A89F] mt-0.5 leading-relaxed break-words">
                       {activeConfig.subtitle}
                     </p>
                   )}
@@ -583,88 +598,93 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                 </div>
               </div>
 
-              {/* Action Controls */}
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {/* Action Controls — symmetrical grid on mobile, inline row on tablet/desktop */}
+              <div className="w-full lg:w-auto flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={openNewEntryModal}
-                  className="siscom-btn siscom-btn-primary min-h-[40px] px-3.5 text-xs whitespace-nowrap"
+                  className="siscom-btn siscom-btn-primary w-full sm:w-auto min-h-[38px] sm:min-h-[40px] px-3.5 text-xs justify-center whitespace-nowrap"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
                   <span>Adicionar autoridade</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="siscom-btn siscom-btn-secondary min-h-[40px] px-3.5 text-xs whitespace-nowrap"
-                >
-                  <Printer className="w-3.5 h-3.5 text-[#83B499]" />
-                  <span>Imprimir</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={exportingPdf}
-                  onClick={handleExportPdf}
-                  className="siscom-btn siscom-btn-gold min-h-[40px] px-3.5 text-xs whitespace-nowrap"
-                >
-                  {exportingPdf ? (
-                    <SiscomSpinner tone="gold" className="w-3.5 h-3.5" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5 text-[#E5C17B]" />
-                  )}
-                  <span>{exportingPdf ? 'Gerando...' : 'PDF'}</span>
-                </button>
-
                 {!confirmReset ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(true)}
-                    title="Restaurar lista original do documento"
-                    className="siscom-btn siscom-btn-secondary min-h-[40px] px-3 text-xs whitespace-nowrap"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-[#83B499]" />
-                    <span className="hidden sm:inline">Restaurar</span>
-                  </button>
+                  <div className="grid grid-cols-3 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="siscom-btn siscom-btn-secondary min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 text-xs justify-center whitespace-nowrap"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-[#83B499] shrink-0" />
+                      <span>Imprimir</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={exportingPdf}
+                      onClick={handleExportPdf}
+                      className="siscom-btn siscom-btn-gold min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 text-xs justify-center whitespace-nowrap"
+                    >
+                      {exportingPdf ? (
+                        <SiscomSpinner tone="gold" className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5 text-[#E5C17B] shrink-0" />
+                      )}
+                      <span>{exportingPdf ? 'Gerando...' : 'PDF'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(true)}
+                      title="Restaurar lista original do documento"
+                      className="siscom-btn siscom-btn-secondary min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 text-xs justify-center whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-[#83B499] shrink-0" />
+                      <span>Restaurar</span>
+                    </button>
+                  </div>
                 ) : (
-                  <div className="inline-flex items-center gap-1.5 bg-red-950/55 border border-red-400/35 rounded-lg px-2.5 py-1">
-                    <span className="text-[11px] text-red-100 whitespace-nowrap">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 bg-red-950/55 border border-red-400/35 rounded-lg px-3 py-1.5 w-full sm:w-auto">
+                    <span className="text-[11px] text-red-100">
                       Restaurar 96 originais?
                     </span>
-                    <button
-                      type="button"
-                      disabled={resetting}
-                      onClick={() => void handleResetDefaults()}
-                      className="min-h-[30px] px-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer disabled:opacity-60"
-                    >
-                      {resetting ? 'Restaurando...' : 'Confirmar'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={resetting}
-                      onClick={() => setConfirmReset(false)}
-                      className="min-h-[30px] px-2 rounded-md text-red-200 hover:bg-white/10 text-[11px] cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={resetting}
+                        onClick={() => void handleResetDefaults()}
+                        className="min-h-[30px] px-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer disabled:opacity-60"
+                      >
+                        {resetting ? 'Restaurando...' : 'Confirmar'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resetting}
+                        onClick={() => setConfirmReset(false)}
+                        className="min-h-[30px] px-2 rounded-md text-red-200 hover:bg-white/10 text-[11px] cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
             </div>
 
             {/* Search & Category Filter Row */}
-            <div className="pt-3.5 border-t border-white/[0.07] grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
-              <div className="lg:col-span-6 relative">
+            <div className="pt-3.5 border-t border-white/[0.07] grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-center min-w-0">
+              <div className="lg:col-span-6 min-w-0 relative">
                 <Search className="w-4 h-4 text-[#83B499] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   ref={searchInputRef}
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Pesquisar por nome, função, posto/graduação ou órgão..."
+                  enterKeyHint="search"
+                  placeholder="Pesquisar por nome, função, posto ou órgão..."
                   aria-label="Pesquisar autoridades"
-                  className="siscom-input w-full min-h-[42px] pl-10 pr-9 text-sm"
+                  className="siscom-input w-full min-w-0 min-h-[40px] sm:min-h-[42px] pl-10 pr-9 text-sm"
                 />
                 {searchTerm && (
                   <button
@@ -681,7 +701,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                 )}
               </div>
 
-              <div className="lg:col-span-3 flex items-center gap-1 p-1 rounded-lg bg-black/30 border border-white/[0.08]">
+              <div className="lg:col-span-3 min-w-0 grid grid-cols-4 gap-1 p-1 rounded-lg bg-black/30 border border-white/[0.08]">
                 {(
                   [
                     ['all', 'Todos'],
@@ -694,7 +714,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                     key={scopeKey}
                     type="button"
                     onClick={() => setSearchScope(scopeKey)}
-                    className={`flex-1 min-h-[34px] px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`min-h-[34px] px-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap truncate text-center cursor-pointer ${
                       searchScope === scopeKey
                         ? 'bg-[#2D5A43] text-[#F4F8F5]'
                         : 'text-[#98A89F] hover:text-[#E8EEEA]'
@@ -705,12 +725,12 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                 ))}
               </div>
 
-              <div className="lg:col-span-3">
+              <div className="lg:col-span-3 min-w-0">
                 <select
                   aria-label="Filtrar por categoria"
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="siscom-input w-full min-h-[42px] px-3 text-xs"
+                  className="siscom-input w-full min-w-0 max-w-full min-h-[40px] sm:min-h-[42px] px-3 text-xs truncate"
                 >
                   <option value="all">Todas as categorias ({allEntries.length})</option>
                   {availableCategories.map((cat) => (
@@ -738,7 +758,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
 
           {/* Directory Table / Empty State */}
           {groupedEntries.length === 0 ? (
-            <div className="metal-surface rounded-xl p-10 text-center space-y-3">
+            <div className="metal-surface rounded-xl p-8 sm:p-10 text-center space-y-3">
               <p className="font-display text-base font-medium text-[#E8EEEA]">
                 Nenhuma autoridade encontrada
               </p>
@@ -770,18 +790,18 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
               </div>
             </div>
           ) : (
-            <div className="space-y-5">
+            <div className="space-y-4 sm:space-y-5 w-full min-w-0">
               {groupedEntries.map((group) => (
                 <section
                   key={group.category}
-                  className="metal-surface rounded-xl overflow-hidden"
+                  className="metal-surface rounded-xl overflow-hidden w-full min-w-0"
                 >
                   {/* Group Heading */}
-                  <div className="px-4 sm:px-5 py-3 bg-[#1A3327]/75 border-b border-white/[0.08] flex items-center justify-between gap-3">
-                    <h3 className="font-display text-sm sm:text-[15px] font-semibold text-[#E8EEEA]">
+                  <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 bg-[#1A3327]/75 border-b border-white/[0.08] flex items-center justify-between gap-3 min-w-0">
+                    <h3 className="font-display text-[13.5px] sm:text-[15px] font-semibold text-[#E8EEEA] leading-snug break-words min-w-0">
                       {group.category}
                     </h3>
-                    <span className="font-mono tabular-nums text-xs text-[#83B499] shrink-0">
+                    <span className="font-mono tabular-nums text-[11px] sm:text-xs text-[#83B499] shrink-0 whitespace-nowrap">
                       {group.entries.length}{' '}
                       {group.entries.length === 1 ? 'registro' : 'registros'}
                     </span>
@@ -848,19 +868,19 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                         key={entry.id}
                         type="button"
                         onClick={() => openEditEntryModal(entry)}
-                        className="w-full text-left px-4 py-3.5 space-y-1 hover:bg-[#2D5A43]/18 active:bg-[#2D5A43]/28 transition-colors cursor-pointer"
+                        className="w-full text-left px-3.5 py-3 space-y-1 hover:bg-[#2D5A43]/18 active:bg-[#2D5A43]/28 transition-colors cursor-pointer block min-w-0"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-xs text-[#83B499] leading-snug">
+                        <div className="flex items-start justify-between gap-2 min-w-0">
+                          <span className="text-[11.5px] font-medium text-[#83B499] leading-snug break-words min-w-0 flex-1">
                             {highlightMatch(entry.rank || 'Sem posto/cargo', searchScope === 'name' || searchScope === 'role' ? '' : searchTerm)}
                           </span>
                           <Edit3 className="w-3.5 h-3.5 text-[#7F978B] shrink-0 mt-0.5" />
                         </div>
-                        <p className="text-sm font-semibold text-[#EEF3F0] leading-snug">
+                        <p className="text-[13.5px] font-semibold text-[#EEF3F0] leading-snug break-words">
                           {highlightMatch(entry.name, searchScope === 'role' || searchScope === 'rank' ? '' : searchTerm)}
                         </p>
                         {entry.role && (
-                          <p className="text-xs text-[#B6C5BD] leading-relaxed">
+                          <p className="text-xs text-[#B6C5BD] leading-relaxed break-words">
                             {highlightMatch(entry.role, searchScope === 'name' || searchScope === 'rank' ? '' : searchTerm)}
                           </p>
                         )}

@@ -183,13 +183,13 @@ export const HomeDemandasWidgets: React.FC<HomeDemandasWidgetsProps> = ({
             <button
               type="button"
               onClick={() => setQuickAddOpen(true)}
-              title="Nova demanda rápida"
-              className={`inline-flex items-center gap-1 rounded-lg font-medium text-[#A6DBC0] hover:text-[#E2F6EB] bg-[#2D5A43]/30 hover:bg-[#2D5A43]/52 border border-[#4E8C6B]/28 transition-colors cursor-pointer whitespace-nowrap ${
-                spacious ? 'min-h-[38px] px-3.5 text-xs' : 'min-h-[26px] px-2 text-[11px]'
+              title="Nova demanda"
+              aria-label="Nova demanda"
+              className={`inline-flex items-center justify-center rounded-lg font-medium text-[#A6DBC0] hover:text-[#E2F6EB] bg-[#2D5A43]/30 hover:bg-[#2D5A43]/52 border border-[#4E8C6B]/28 transition-colors cursor-pointer shrink-0 ${
+                spacious ? 'w-[38px] h-[38px]' : 'w-[28px] h-[28px]'
               }`}
             >
-              <Plus className={spacious ? 'w-3.5 h-3.5' : 'w-3 h-3'} aria-hidden="true" />
-              <span>Nova</span>
+              <Plus className={spacious ? 'w-4 h-4' : 'w-3.5 h-3.5'} aria-hidden="true" />
             </button>
 
             <button

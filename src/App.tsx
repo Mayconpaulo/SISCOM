@@ -338,7 +338,7 @@ function WorkspaceShell() {
     <EfetivoProvider>
     <div
       data-tablet-portrait={isTabletPortrait ? 'true' : undefined}
-      className={`workspace-shell-root min-h-screen bg-[#080B09] text-[#E4EAE6] flex flex-col relative selection:bg-[#2D5A43]/55 selection:text-[#F4E6C4] ${
+      className={`workspace-shell-root min-h-screen w-full overflow-x-hidden bg-[#080B09] text-[#E4EAE6] flex flex-col relative selection:bg-[#2D5A43]/55 selection:text-[#F4E6C4] ${
         activeScreen !== 'home'
           ? isTabletPortrait
             ? 'h-[100dvh] overflow-hidden'
@@ -397,7 +397,7 @@ function WorkspaceShell() {
           </div>
 
           <div className="flex items-center justify-end">
-            <DemandasNotificationBell />
+            {activeScreen === 'admin' && <DemandasNotificationBell showLabel />}
           </div>
         </header>
       )}

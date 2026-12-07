@@ -23,7 +23,6 @@ import { signOutCurrentUser } from './auth/authService';
 import { PWAInstallButton } from './pwa/PWAComponents';
 import { HomeAgendaPreview } from '../modules/agenda/HomeAgendaPreview';
 import { useDemandas } from '../modules/demandas/DemandasContext';
-import { DemandasNotificationBell } from '../modules/demandas/DemandasNotificationBell';
 import { HomeDemandasWidgets } from '../modules/demandas/HomeDemandasWidgets';
 import {
   ActiveScreen,
@@ -271,9 +270,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </div>
           </div>
 
-          {/* Right: Notifications bell + Install + User name + Admin + Sign out */}
+          {/* Right: Install (mobile/tablet) + User name + Admin + Sign out */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <DemandasNotificationBell />
             <PWAInstallButton compact />
 
             {!isTabletPortrait && (
@@ -289,7 +287,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 onClick={() => onNavigate('admin')}
                 title="Configurações e Administração"
                 aria-label="Configurações e Administração"
-                className="relative siscom-btn siscom-btn-gold !min-h-[40px] sm:!min-h-[38px] !px-2.5 sm:!px-3.5 text-xs shrink-0"
+                className="relative siscom-btn siscom-btn-gold !min-h-[38px] !w-[38px] !px-0 shrink-0"
               >
                 <motion.div
                   layoutId="module-surface-admin"
@@ -303,7 +301,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 >
                   <Settings className="w-4 h-4" />
                 </motion.div>
-                <span className="relative z-10 hidden sm:inline">Administração</span>
               </button>
             )}
 
@@ -312,10 +309,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               onClick={() => void signOutCurrentUser()}
               title="Sair"
               aria-label="Sair"
-              className="siscom-btn siscom-btn-secondary !min-h-[40px] sm:!min-h-[38px] !px-2.5 sm:!px-3 text-xs text-[#D4DFD8] shrink-0"
+              className="siscom-btn siscom-btn-secondary !min-h-[38px] !w-[38px] !px-0 text-[#D4DFD8] shrink-0"
             >
-              <LogOut className="w-3.5 h-3.5 text-[#9AA8A0]" />
-              <span className="hidden sm:inline">Sair</span>
+              <LogOut className="w-4 h-4 text-[#9AA8A0]" />
             </button>
           </div>
         </div>
@@ -572,7 +568,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           } border-t border-white/[0.08]`}
         >
           <div
-            className={`grid items-stretch ${
+            className={`grid items-start ${
               isTabletPortrait
                 ? `gap-3 ${hasAgendaAccess ? 'grid-cols-2' : 'grid-cols-1'}`
                 : `grid-cols-1 gap-2 sm:gap-3 lg:gap-3.5 ${hasAgendaAccess ? 'sm:grid-cols-2' : ''}`
