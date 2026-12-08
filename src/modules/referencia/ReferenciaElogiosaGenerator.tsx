@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignJustify,
@@ -70,10 +70,12 @@ import {
   sanitizeCssLineHeight,
 } from '../../shared/htmlSanitizer';
 import {
+  PageCaretAddress,
   ParsedReferenciaFileOutput,
   REFERENCIA_STORAGE_KEY,
   REGIMENTO_CREST_URL,
   ReferenciaDocumentState,
+  ReferenciaSheetMetrics,
   ReferenciaSpellIssue,
   ReferenciaTextAlign,
   SHIELD_WATERMARK_URL,
@@ -84,13 +86,18 @@ import {
   escapeHtmlText,
   extractParagraphTextsFromHtml,
   extractRawTextFromAnyFile,
+  getElementPlainTextLength,
+  getTextOffsetInElement,
   getTodayIsoLocal,
+  isEmptyParagraphBlock,
+  joinSplitParagraphElements,
   normalizeReferenciaPageHtml,
-  paginateReferenciaHtmlInDom,
   parseReferenciaTextLocally,
+  reflowReferenciaPagesWithCaret,
   replaceTextInPageHtml,
   resolveReferenciaDateLine,
   runLocalReferenciaSpellcheck,
+  setCaretAtTextOffsetInElement,
 } from './referenciaTypes';
 import { exportReferenciaToWordDoc } from './referenciaExport';
 
@@ -295,8 +302,93 @@ const AlignButtons: React.FC<AlignButtonsProps> = ({ value, onChange, ariaLabel 
   </div>
 );
 
+function findDirectChildBlock(editorEl: HTMLElement, node: Node | null): HTMLElement | null {
+  let curr: Node | null = node;
+  if (!curr || !editorEl.contains(curr)) return null;
+  if (curr === editorEl) {
+    return (editorEl.firstElementChild as HTMLElement) || null;
+  }
+  while (curr && curr.parentNode !== editorEl) {
+    curr = curr.parentNode;
+  }
+  return curr && curr.nodeType === Node.ELEMENT_NODE ? (curr as HTMLElement) : null;
+}
+
+function isCaretAtStartOfEditor(editorEl: HTMLDivElement): boolean {
+  const sel = window.getSelection();
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0 || !sel.anchorNode) return false;
+  if (!editorEl.contains(sel.anchorNode)) return false;
+
+  const firstChild = editorEl.firstElementChild as HTMLElement | null;
+  if (!firstChild) return true;
+  if (sel.anchorNode === editorEl) {
+    return sel.anchorOffset === 0;
+  }
+  const block = findDirectChildBlock(editorEl, sel.anchorNode);
+  if (block !== firstChild) return false;
+  return getTextOffsetInElement(firstChild, sel.anchorNode, sel.anchorOffset) === 0;
+}
+
+function isCaretAtEndOfEditor(editorEl: HTMLDivElement): boolean {
+  const sel = window.getSelection();
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0 || !sel.anchorNode) return false;
+  if (!editorEl.contains(sel.anchorNode)) return false;
+
+  const lastChild = editorEl.lastElementChild as HTMLElement | null;
+  if (!lastChild) return true;
+  if (sel.anchorNode === editorEl) {
+    return sel.anchorOffset >= editorEl.childNodes.length;
+  }
+  const block = findDirectChildBlock(editorEl, sel.anchorNode);
+  if (block !== lastChild) return false;
+  return (
+    getTextOffsetInElement(lastChild, sel.anchorNode, sel.anchorOffset) >=
+    getElementPlainTextLength(lastChild)
+  );
+}
+
+function isCaretOnFirstVisualLine(editorEl: HTMLDivElement): boolean {
+  const sel = window.getSelection();
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0 || !sel.anchorNode) return false;
+  if (!editorEl.contains(sel.anchorNode)) return false;
+  const firstChild = editorEl.firstElementChild as HTMLElement | null;
+  if (!firstChild) return true;
+  const block = findDirectChildBlock(editorEl, sel.anchorNode);
+  if (block !== firstChild) return false;
+  if (isEmptyParagraphBlock(firstChild)) return true;
+  const range = sel.getRangeAt(0);
+  const caretRect = range.getBoundingClientRect();
+  const blockRect = firstChild.getBoundingClientRect();
+  if (!caretRect.height || !blockRect.height) {
+    return getTextOffsetInElement(firstChild, sel.anchorNode, sel.anchorOffset) === 0;
+  }
+  return caretRect.top - blockRect.top <= Math.max(8, caretRect.height * 0.55);
+}
+
+function isCaretOnLastVisualLine(editorEl: HTMLDivElement): boolean {
+  const sel = window.getSelection();
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0 || !sel.anchorNode) return false;
+  if (!editorEl.contains(sel.anchorNode)) return false;
+  const lastChild = editorEl.lastElementChild as HTMLElement | null;
+  if (!lastChild) return true;
+  const block = findDirectChildBlock(editorEl, sel.anchorNode);
+  if (block !== lastChild) return false;
+  if (isEmptyParagraphBlock(lastChild)) return true;
+  const range = sel.getRangeAt(0);
+  const caretRect = range.getBoundingClientRect();
+  const blockRect = lastChild.getBoundingClientRect();
+  if (!caretRect.height || !blockRect.height) {
+    return (
+      getTextOffsetInElement(lastChild, sel.anchorNode, sel.anchorOffset) >=
+      getElementPlainTextLength(lastChild)
+    );
+  }
+  return blockRect.bottom - caretRect.bottom <= Math.max(8, caretRect.height * 0.55);
+}
+
 interface EditableSheetBodyProps {
   pageIndex: number;
+  pageCount: number;
   html: string;
   syncVersion: number;
   fontFamily: string;
@@ -306,11 +398,16 @@ interface EditableSheetBodyProps {
   paragraphSpacingPt: number;
   onFocusPage: (index: number) => void;
   onChangeHtml: (index: number, nextHtml: string) => void;
+  onLiveInput: (index: number) => void;
+  onCrossPageBackspace: (index: number) => void;
+  onCrossPageDelete: (index: number) => void;
+  onNavigatePage: (targetIndex: number, edge: 'start' | 'end') => void;
   registerRef: (index: number, el: HTMLDivElement | null) => void;
 }
 
 const EditableSheetBody: React.FC<EditableSheetBodyProps> = ({
   pageIndex,
+  pageCount,
   html,
   syncVersion,
   fontFamily,
@@ -320,10 +417,16 @@ const EditableSheetBody: React.FC<EditableSheetBodyProps> = ({
   paragraphSpacingPt,
   onFocusPage,
   onChangeHtml,
+  onLiveInput,
+  onCrossPageBackspace,
+  onCrossPageDelete,
+  onNavigatePage,
   registerRef,
 }) => {
   const divRef = useRef<HTMLDivElement | null>(null);
   const lastCommittedRef = useRef<string>('');
+  const lastSyncVersionRef = useRef<number>(-1);
+  const isComposingRef = useRef<boolean>(false);
 
   const setMergedRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -333,9 +436,12 @@ const EditableSheetBody: React.FC<EditableSheetBodyProps> = ({
     [pageIndex, registerRef]
   );
 
-  useEffect(() => {
+  // Sync innerHTML synchronously before paint ONLY on mount or external syncVersion bumps
+  useLayoutEffect(() => {
     const el = divRef.current;
     if (!el) return;
+    if (lastSyncVersionRef.current === syncVersion) return;
+    lastSyncVersionRef.current = syncVersion;
     const safe = sanitizeAlteracaoHtml(html || '<p><br></p>');
     if (el.innerHTML !== safe) {
       el.innerHTML = safe;
@@ -362,43 +468,124 @@ const EditableSheetBody: React.FC<EditableSheetBodyProps> = ({
     }
   };
 
+  const handleInput = (e: React.FormEvent<HTMLDivElement>) => {
+    emitHtml();
+    const nativeEvt = e.nativeEvent as InputEvent | undefined;
+    if (!isComposingRef.current && !nativeEvt?.isComposing) {
+      onLiveInput(pageIndex);
+    }
+  };
+
+  const handleCompositionStart = () => {
+    isComposingRef.current = true;
+  };
+
+  const handleCompositionEnd = () => {
+    isComposingRef.current = false;
+    emitHtml();
+    onLiveInput(pageIndex);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const el = divRef.current;
+    if (!el || isComposingRef.current) return;
+
+    // Cross-page Backspace ("botão de voltar") at the very top/start of sheet 2+
+    if (e.key === 'Backspace' && pageIndex > 0 && isCaretAtStartOfEditor(el)) {
+      e.preventDefault();
+      onCrossPageBackspace(pageIndex);
+      return;
+    }
+
+    // Cross-page Forward Delete at the very end of a non-last sheet
+    if (e.key === 'Delete' && pageIndex < pageCount - 1 && isCaretAtEndOfEditor(el)) {
+      e.preventDefault();
+      onCrossPageDelete(pageIndex);
+      return;
+    }
+
+    // Smooth cross-page arrow key navigation
+    if (e.key === 'ArrowLeft' && !e.shiftKey && !e.ctrlKey && !e.metaKey && pageIndex > 0 && isCaretAtStartOfEditor(el)) {
+      e.preventDefault();
+      onNavigatePage(pageIndex - 1, 'end');
+      return;
+    }
+    if (
+      e.key === 'ArrowRight' &&
+      !e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      pageIndex < pageCount - 1 &&
+      isCaretAtEndOfEditor(el)
+    ) {
+      e.preventDefault();
+      onNavigatePage(pageIndex + 1, 'start');
+      return;
+    }
+    if (e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey && !e.metaKey && pageIndex > 0 && isCaretOnFirstVisualLine(el)) {
+      e.preventDefault();
+      onNavigatePage(pageIndex - 1, 'end');
+      return;
+    }
+    if (
+      e.key === 'ArrowDown' &&
+      !e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      pageIndex < pageCount - 1 &&
+      isCaretOnLastVisualLine(el)
+    ) {
+      e.preventDefault();
+      onNavigatePage(pageIndex + 1, 'start');
+      return;
+    }
+
     if (e.key === 'Enter' && !e.shiftKey) {
       try {
         document.execCommand('defaultParagraphSeparator', false, 'p');
       } catch {
         // Ignore
       }
-      // After Enter, convert any newly created bare <div> into <p> so indent & spacing apply immediately
+      // Normalize any newly created <div> into <p>, clean inherited continuation/break attrs, then live reflow
       window.requestAnimationFrame(() => {
-        const el = divRef.current;
-        if (!el) return;
-        let replacedDiv = false;
-        const directDivs = Array.from(el.children).filter((c) => c.tagName === 'DIV');
+        const node = divRef.current;
+        if (!node) return;
+        const sel = window.getSelection();
+        let caretBlock = sel?.anchorNode ? findDirectChildBlock(node, sel.anchorNode) : null;
+
+        const directDivs = Array.from(node.children).filter((c) => c.tagName === 'DIV');
         if (directDivs.length > 0) {
-          const sel = window.getSelection();
-          let caretInDiv: HTMLElement | null = null;
           for (const d of directDivs) {
-            if (sel && sel.anchorNode && d.contains(sel.anchorNode)) {
-              caretInDiv = d as HTMLElement;
-            }
+            const isCaretDiv = caretBlock === d;
             const p = document.createElement('p');
             p.innerHTML = d.innerHTML || '<br>';
             d.replaceWith(p);
-            if (caretInDiv === d) {
-              caretInDiv = p;
+            if (isCaretDiv) {
+              caretBlock = p;
             }
-            replacedDiv = true;
           }
-          if (replacedDiv && caretInDiv && sel) {
+          if (caretBlock && sel) {
             const range = document.createRange();
-            range.selectNodeContents(caretInDiv);
+            range.selectNodeContents(caretBlock);
             range.collapse(true);
             sel.removeAllRanges();
             sel.addRange(range);
           }
         }
+
+        // A new paragraph created by Enter must start as a normal indented paragraph
+        if (caretBlock && caretBlock !== node.firstElementChild) {
+          caretBlock.removeAttribute('data-ref-cont');
+          caretBlock.removeAttribute('data-ref-break-before');
+          caretBlock.removeAttribute('data-ref-split-end');
+          const prevSib = caretBlock.previousElementSibling;
+          if (prevSib) {
+            prevSib.removeAttribute('data-ref-split-end');
+          }
+        }
+
         emitHtml();
+        onLiveInput(pageIndex);
       });
     }
   };
@@ -424,6 +611,7 @@ const EditableSheetBody: React.FC<EditableSheetBodyProps> = ({
     }
     window.requestAnimationFrame(() => {
       emitHtml();
+      onLiveInput(pageIndex);
     });
   };
 
@@ -435,8 +623,10 @@ const EditableSheetBody: React.FC<EditableSheetBodyProps> = ({
       spellCheck
       lang="pt-BR"
       onFocus={handleFocus}
-      onInput={emitHtml}
+      onInput={handleInput}
       onBlur={emitHtml}
+      onCompositionStart={handleCompositionStart}
+      onCompositionEnd={handleCompositionEnd}
       onKeyDown={handleKeyDown}
       onPaste={handlePaste}
       style={
@@ -450,7 +640,7 @@ const EditableSheetBody: React.FC<EditableSheetBodyProps> = ({
           '--ref-para-gap': `${paragraphSpacingPt}pt`,
         } as React.CSSProperties
       }
-      className="referencia-editor relative z-10 outline-none flex-1 min-h-[120px] break-words"
+      className="referencia-editor relative z-10 outline-none shrink-0 min-h-[48px] break-words"
     />
   );
 };
@@ -463,11 +653,18 @@ interface CanvasAreaProps {
   closingOnSeparatePage: boolean;
   onFocusPage: (index: number) => void;
   onChangePageHtml: (index: number, nextHtml: string) => void;
+  onLiveInput: (index: number) => void;
+  onCrossPageBackspace: (index: number) => void;
+  onCrossPageDelete: (index: number) => void;
+  onNavigatePage: (targetIndex: number, edge: 'start' | 'end') => void;
   onUpdateField: <K extends keyof ReferenciaDocumentState>(
     key: K,
     value: ReferenciaDocumentState[K]
   ) => void;
   registerEditorRef: (index: number, el: HTMLDivElement | null) => void;
+  firstBodyInnerRef: React.MutableRefObject<HTMLDivElement | null>;
+  firstBodyHeaderRef: React.MutableRefObject<HTMLDivElement | null>;
+  closingBlockRef: React.MutableRefObject<HTMLDivElement | null>;
   onSplitAtCursor: (pageIndex: number) => void;
   onMergeWithPrevious: (pageIndex: number) => void;
   onRemovePage: (index: number) => void;
@@ -481,8 +678,15 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
   closingOnSeparatePage,
   onFocusPage,
   onChangePageHtml,
+  onLiveInput,
+  onCrossPageBackspace,
+  onCrossPageDelete,
+  onNavigatePage,
   onUpdateField,
   registerEditorRef,
+  firstBodyInnerRef,
+  firstBodyHeaderRef,
+  closingBlockRef,
   onSplitAtCursor,
   onMergeWithPrevious,
   onRemovePage,
@@ -537,6 +741,7 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
 
   const renderClosingBlock = () => (
     <div
+      ref={closingBlockRef}
       style={{
         fontFamily: `'${safeFont}', 'Courier New', monospace`,
         fontSize: safeSize,
@@ -544,7 +749,7 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
         color: '#000000',
         marginTop: `${doc.closingTopGapPt}pt`,
       }}
-      className="relative z-10 pt-1 select-text"
+      className="relative z-10 pt-1 select-text shrink-0"
     >
       {doc.closingMotto.trim() && (
         <InlineEditableText
@@ -835,7 +1040,13 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
                   }}
                 >
                   <div
-                    className="relative w-full h-full flex flex-col overflow-hidden"
+                    ref={isFirstBody ? firstBodyInnerRef : undefined}
+                    onClick={(e) => {
+                      if (e.target === e.currentTarget) {
+                        onNavigatePage(pageIdx, 'end');
+                      }
+                    }}
+                    className="relative w-full h-full flex flex-col overflow-hidden cursor-text"
                     style={{
                       border: '1.25px solid #000000',
                       padding: `${doc.bodyPaddingTopMm}mm ${doc.bodyPaddingXmm}mm ${doc.bodyPaddingBottomMm}mm ${doc.bodyPaddingXmm}mm`,
@@ -862,7 +1073,7 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
 
                     {/* First Body Page Header */}
                     {isFirstBody && (
-                      <div className="relative z-10 shrink-0">
+                      <div ref={firstBodyHeaderRef} className="relative z-10 shrink-0">
                         {doc.bodyHeaderTitle.trim() && (
                           <div className="mb-4" style={{ textAlign: doc.bodyHeaderAlign }}>
                             <InlineEditableText
@@ -901,6 +1112,7 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
                     {/* Live Editable Body */}
                     <EditableSheetBody
                       pageIndex={pageIdx}
+                      pageCount={doc.pagesHtml.length}
                       html={pageHtml}
                       syncVersion={syncVersion}
                       fontFamily={doc.fontFamily}
@@ -910,6 +1122,10 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
                       paragraphSpacingPt={doc.paragraphSpacingPt}
                       onFocusPage={onFocusPage}
                       onChangeHtml={onChangePageHtml}
+                      onLiveInput={onLiveInput}
+                      onCrossPageBackspace={onCrossPageBackspace}
+                      onCrossPageDelete={onCrossPageDelete}
+                      onNavigatePage={onNavigatePage}
                       registerRef={registerEditorRef}
                     />
 
@@ -1000,6 +1216,8 @@ export function ReferenciaElogiosaGenerator() {
   const [syncVersion, setSyncVersion] = useState<number>(0);
   const [zoomPct, setZoomPct] = useState<number>(100);
   const [closingOnSeparatePage, setClosingOnSeparatePage] = useState<boolean>(false);
+  const [autoClosingOnSeparatePage, setAutoClosingOnSeparatePage] = useState<boolean>(false);
+  const effectiveClosingOnSeparatePage = closingOnSeparatePage || autoClosingOnSeparatePage;
   const [showCoverExtras, setShowCoverExtras] = useState<boolean>(false);
   const [showClosingLayoutExtras, setShowClosingLayoutExtras] = useState<boolean>(false);
   const [showSheetMargins, setShowSheetMargins] = useState<boolean>(false);
@@ -1029,6 +1247,13 @@ export function ReferenciaElogiosaGenerator() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const editorRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const firstBodyInnerRef = useRef<HTMLDivElement | null>(null);
+  const firstBodyHeaderRef = useRef<HTMLDivElement | null>(null);
+  const closingBlockRef = useRef<HTMLDivElement | null>(null);
+  const pendingCaretRef = useRef<PageCaretAddress | null>(null);
+  const liveReflowRafRef = useRef<number | null>(null);
+  const docRef = useRef<ReferenciaDocumentState>(doc);
+  docRef.current = doc;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Auto-save to privacy vault
@@ -1050,9 +1275,426 @@ export function ReferenciaElogiosaGenerator() {
     return () => window.clearTimeout(t);
   }, [notice]);
 
+  // Cancel any pending live reflow RAF on unmount
+  useEffect(() => {
+    return () => {
+      if (liveReflowRafRef.current !== null) {
+        window.cancelAnimationFrame(liveReflowRafRef.current);
+      }
+    };
+  }, []);
+
   const registerEditorRef = useCallback((index: number, el: HTMLDivElement | null) => {
     editorRefs.current[index] = el;
   }, []);
+
+  // Measure exact unscaled A4 inner-box CSS pixels directly from the live DOM
+  const measureSheetMetrics = useCallback((): ReferenciaSheetMetrics => {
+    const innerEl = firstBodyInnerRef.current;
+    if (!innerEl || innerEl.clientHeight < 200 || innerEl.clientWidth < 200) {
+      return {};
+    }
+    const cs = window.getComputedStyle(innerEl);
+    const padTop = parseFloat(cs.paddingTop) || 0;
+    const padBottom = parseFloat(cs.paddingBottom) || 0;
+    const padLeft = parseFloat(cs.paddingLeft) || 0;
+    const padRight = parseFloat(cs.paddingRight) || 0;
+    const usableWidthPx = Math.max(300, innerEl.clientWidth - padLeft - padRight);
+    const usableHeightPx = Math.max(400, innerEl.clientHeight - padTop - padBottom);
+    const headerHeightPx = firstBodyHeaderRef.current ? firstBodyHeaderRef.current.offsetHeight : 0;
+
+    let closingBlockHeightPx = 245;
+    const closingEl = closingBlockRef.current;
+    if (closingEl && closingEl.offsetHeight > 20) {
+      const ccs = window.getComputedStyle(closingEl);
+      const mt = parseFloat(ccs.marginTop) || 0;
+      const mb = parseFloat(ccs.marginBottom) || 0;
+      closingBlockHeightPx = closingEl.offsetHeight + mt + mb;
+    }
+
+    return {
+      usableWidthPx,
+      firstPageMaxPx: Math.max(260, usableHeightPx - headerHeightPx - 2),
+      nextPageMaxPx: Math.max(260, usableHeightPx - 2),
+      closingBlockHeightPx,
+    };
+  }, []);
+
+  // Read the current live DOM HTML of every mounted body sheet
+  const collectLivePagesHtml = useCallback((): string[] => {
+    const currentPages = docRef.current.pagesHtml;
+    return currentPages.map((fallbackHtml, idx) => {
+      const el = editorRefs.current[idx];
+      return el ? el.innerHTML || '<p><br></p>' : fallbackHtml;
+    });
+  }, []);
+
+  // Capture exact caret address (pageIndex, blockIndexInPage, charOffset) from live Selection
+  const captureCurrentPageCaret = useCallback((): PageCaretAddress | null => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !sel.focusNode) return null;
+    const count = docRef.current.pagesHtml.length;
+    for (let p = 0; p < count; p++) {
+      const ed = editorRefs.current[p];
+      if (!ed || !ed.contains(sel.focusNode)) continue;
+      const children = Array.from(ed.children) as HTMLElement[];
+      if (children.length === 0) {
+        return { pageIndex: p, blockIndexInPage: 0, charOffset: 0 };
+      }
+      if (sel.focusNode === ed) {
+        const idx = Math.max(0, Math.min(children.length - 1, sel.focusOffset));
+        return { pageIndex: p, blockIndexInPage: idx, charOffset: 0 };
+      }
+      const block = findDirectChildBlock(ed, sel.focusNode);
+      const blockIndex = block ? children.indexOf(block) : 0;
+      const targetBlock = block || children[0];
+      const charOffset = getTextOffsetInElement(targetBlock, sel.focusNode, sel.focusOffset);
+      return {
+        pageIndex: p,
+        blockIndexInPage: Math.max(0, blockIndex),
+        charOffset: Math.max(0, charOffset),
+      };
+    }
+    return null;
+  }, []);
+
+  // Restore pending caret synchronously right after EditableSheetBody syncs innerHTML (before paint!)
+  useLayoutEffect(() => {
+    const pending = pendingCaretRef.current;
+    if (!pending) return;
+    pendingCaretRef.current = null;
+
+    const clampedPage = Math.max(0, Math.min(doc.pagesHtml.length - 1, pending.pageIndex));
+    const targetEditor = editorRefs.current[clampedPage];
+    if (!targetEditor) return;
+
+    if (document.activeElement !== targetEditor) {
+      targetEditor.focus({ preventScroll: true });
+    }
+    const children = Array.from(targetEditor.children) as HTMLElement[];
+    const targetBlock =
+      children[Math.max(0, Math.min(children.length - 1, pending.blockIndexInPage))] || targetEditor;
+    setCaretAtTextOffsetInElement(targetBlock, pending.charOffset);
+    setActivePageIndex(clampedPage);
+
+    const rect = targetBlock.getBoundingClientRect();
+    if (rect.top < 72 || rect.bottom > window.innerHeight - 72) {
+      targetBlock.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+    }
+  }, [syncVersion, doc.pagesHtml]);
+
+  const runLiveReflow = useCallback(
+    (options?: {
+      force?: boolean;
+      overridePages?: string[];
+      overrideCaret?: PageCaretAddress | null;
+      preserveFocus?: boolean;
+    }) => {
+      const currentDoc = docRef.current;
+      const metrics = measureSheetMetrics();
+      const livePages = options?.overridePages || collectLivePagesHtml();
+      const preserveFocus = options?.preserveFocus !== false;
+
+      // Fast path: 1 page that fits comfortably without overflowing -> only check closing block fit
+      if (!options?.force && livePages.length === 1 && !options?.overridePages) {
+        const ed0 = editorRefs.current[0];
+        if (ed0 && metrics.firstPageMaxPx) {
+          const usedH = ed0.scrollHeight;
+          const closingH = metrics.closingBlockHeightPx || 245;
+          const needsSep = usedH + closingH > metrics.firstPageMaxPx;
+          setAutoClosingOnSeparatePage((prev) => (prev === needsSep ? prev : needsSep));
+          if (usedH <= metrics.firstPageMaxPx) {
+            return;
+          }
+        }
+      }
+
+      const caret =
+        options?.overrideCaret !== undefined
+          ? options.overrideCaret
+          : preserveFocus
+            ? captureCurrentPageCaret()
+            : null;
+
+      const result = reflowReferenciaPagesWithCaret(livePages, {
+        fontFamily: currentDoc.fontFamily,
+        fontSizePt: currentDoc.fontSizePt,
+        lineHeight: currentDoc.lineHeight,
+        paragraphIndentCm: currentDoc.paragraphIndentCm,
+        paragraphSpacingPt: currentDoc.paragraphSpacingPt,
+        hasBodyHeader: Boolean(currentDoc.bodyHeaderTitle.trim()),
+        hasElogioHeading: Boolean(currentDoc.elogioHeading.trim()),
+        allowParagraphSplit: currentDoc.allowParagraphSplit,
+        bodyPaddingTopMm: currentDoc.bodyPaddingTopMm,
+        bodyPaddingBottomMm: currentDoc.bodyPaddingBottomMm,
+        bodyPaddingXmm: currentDoc.bodyPaddingXmm,
+        headingBottomGapPt: currentDoc.headingBottomGapPt,
+        preserveEmptySpacers: true,
+        clearManualBreaks: false,
+        caret,
+        metrics,
+      });
+
+      setAutoClosingOnSeparatePage((prev) =>
+        prev === result.closingNeedsSeparatePage ? prev : result.closingNeedsSeparatePage
+      );
+
+      const changed =
+        Boolean(options?.force) ||
+        result.pagesHtml.length !== livePages.length ||
+        result.pagesHtml.some((html, idx) => html !== livePages[idx]);
+
+      if (!changed) {
+        return;
+      }
+
+      if (result.mappedCaret) {
+        pendingCaretRef.current = result.mappedCaret;
+        setActivePageIndex(result.mappedCaret.pageIndex);
+      }
+
+      setDoc((prev) => ({
+        ...prev,
+        pagesHtml: result.pagesHtml,
+      }));
+      setSyncVersion((v) => v + 1);
+    },
+    [captureCurrentPageCaret, collectLivePagesHtml, measureSheetMetrics]
+  );
+
+  const scheduleLiveReflow = useCallback(
+    (_pageIndex?: number) => {
+      if (liveReflowRafRef.current !== null) {
+        window.cancelAnimationFrame(liveReflowRafRef.current);
+      }
+      liveReflowRafRef.current = window.requestAnimationFrame(() => {
+        liveReflowRafRef.current = null;
+        runLiveReflow();
+      });
+    },
+    [runLiveReflow]
+  );
+
+  // Seamless cross-page navigation (arrows or clicking blank area on a sheet)
+  const handleNavigatePage = useCallback((targetIndex: number, edge: 'start' | 'end') => {
+    const count = docRef.current.pagesHtml.length;
+    const clamped = Math.max(0, Math.min(count - 1, targetIndex));
+    const targetEditor = editorRefs.current[clamped];
+    if (!targetEditor) return;
+
+    targetEditor.focus({ preventScroll: true });
+    setActivePageIndex(clamped);
+
+    const children = Array.from(targetEditor.children) as HTMLElement[];
+    if (children.length === 0) {
+      setCaretAtTextOffsetInElement(targetEditor, 0);
+      return;
+    }
+    if (edge === 'start') {
+      const first = children[0];
+      setCaretAtTextOffsetInElement(first, 0);
+      first.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+    } else {
+      const last = children[children.length - 1];
+      setCaretAtTextOffsetInElement(last, getElementPlainTextLength(last));
+      last.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+    }
+  }, []);
+
+  // Cross-page Backspace ("botão de voltar") at the very top of Sheet 2+ -> pulls text back up to previous sheet!
+  const handleCrossPageBackspace = useCallback(
+    (pageIdx: number) => {
+      if (pageIdx <= 0) return;
+      const livePages = collectLivePagesHtml();
+      const prevHtml = normalizeReferenciaPageHtml(livePages[pageIdx - 1] || '<p><br></p>', false, true);
+      const currHtml = normalizeReferenciaPageHtml(livePages[pageIdx] || '<p><br></p>', false, true);
+
+      const prevDoc = new DOMParser().parseFromString(prevHtml, 'text/html');
+      const currDoc = new DOMParser().parseFromString(currHtml, 'text/html');
+
+      const prevChildren = Array.from(prevDoc.body.children) as HTMLElement[];
+      const currChildren = Array.from(currDoc.body.children) as HTMLElement[];
+
+      const lastPrev = prevChildren[prevChildren.length - 1];
+      const firstCurr = currChildren[0];
+
+      let targetCaret: PageCaretAddress = {
+        pageIndex: pageIdx - 1,
+        blockIndexInPage: Math.max(0, prevChildren.length - 1),
+        charOffset: lastPrev ? getElementPlainTextLength(lastPrev) : 0,
+      };
+      let removePrevPage = false;
+
+      if (firstCurr && firstCurr.getAttribute('data-ref-break-before') === 'true') {
+        // Remove manual page break so content flows naturally back to previous page
+        firstCurr.removeAttribute('data-ref-break-before');
+        targetCaret = {
+          pageIndex: pageIdx,
+          blockIndexInPage: 0,
+          charOffset: 0,
+        };
+      } else if (lastPrev && isEmptyParagraphBlock(lastPrev)) {
+        // Delete empty Enter spacer line at the bottom of previous page so next page pulls up!
+        lastPrev.remove();
+        if (prevDoc.body.children.length === 0) {
+          removePrevPage = true;
+          targetCaret = {
+            pageIndex: pageIdx - 1,
+            blockIndexInPage: 0,
+            charOffset: 0,
+          };
+        } else {
+          targetCaret = {
+            pageIndex: pageIdx,
+            blockIndexInPage: 0,
+            charOffset: 0,
+          };
+        }
+      } else if (
+        lastPrev &&
+        firstCurr &&
+        lastPrev.tagName === 'P' &&
+        firstCurr.tagName === 'P' &&
+        lastPrev.getAttribute('data-ref-split-end') === 'true' &&
+        firstCurr.getAttribute('data-ref-cont') === 'true'
+      ) {
+        // Two halves of the same split paragraph: delete boundary space (or empty continuation) and rejoin!
+        const joinPos = getElementPlainTextLength(lastPrev);
+        if (isEmptyParagraphBlock(firstCurr)) {
+          firstCurr.remove();
+          lastPrev.removeAttribute('data-ref-split-end');
+        } else {
+          joinSplitParagraphElements(lastPrev, firstCurr, false);
+          firstCurr.remove();
+        }
+        targetCaret = {
+          pageIndex: pageIdx - 1,
+          blockIndexInPage: Math.max(0, prevChildren.length - 1),
+          charOffset: joinPos,
+        };
+      } else if (lastPrev && firstCurr) {
+        // Two separate paragraphs across the page boundary -> merge firstCurr into lastPrev (or delete empty firstCurr)
+        const joinPos = getElementPlainTextLength(lastPrev);
+        if (isEmptyParagraphBlock(firstCurr)) {
+          firstCurr.remove();
+        } else if (lastPrev.tagName === 'P' && firstCurr.tagName === 'P') {
+          joinSplitParagraphElements(lastPrev, firstCurr, false);
+          firstCurr.remove();
+        }
+        targetCaret = {
+          pageIndex: pageIdx - 1,
+          blockIndexInPage: Math.max(0, prevChildren.length - 1),
+          charOffset: joinPos,
+        };
+      } else if (!lastPrev) {
+        removePrevPage = true;
+        targetCaret = {
+          pageIndex: pageIdx - 1,
+          blockIndexInPage: 0,
+          charOffset: 0,
+        };
+      }
+
+      const nextPages = [...livePages];
+      const nextCurrHtml = currDoc.body.innerHTML.trim();
+      if (removePrevPage) {
+        nextPages[pageIdx] = nextCurrHtml || '<p><br></p>';
+        nextPages.splice(pageIdx - 1, 1);
+      } else {
+        nextPages[pageIdx - 1] = prevDoc.body.innerHTML.trim() || '<p><br></p>';
+        if (nextCurrHtml) {
+          nextPages[pageIdx] = nextCurrHtml;
+        } else {
+          nextPages.splice(pageIdx, 1);
+        }
+      }
+
+      runLiveReflow({
+        force: true,
+        overridePages: nextPages.length > 0 ? nextPages : ['<p><br></p>'],
+        overrideCaret: targetCaret,
+      });
+    },
+    [collectLivePagesHtml, runLiveReflow]
+  );
+
+  // Cross-page Forward Delete at the very end of a non-last sheet -> pulls next sheet's start up!
+  const handleCrossPageDelete = useCallback(
+    (pageIdx: number) => {
+      const livePages = collectLivePagesHtml();
+      if (pageIdx >= livePages.length - 1) return;
+
+      const currHtml = normalizeReferenciaPageHtml(livePages[pageIdx] || '<p><br></p>', false, true);
+      const nextHtml = normalizeReferenciaPageHtml(livePages[pageIdx + 1] || '<p><br></p>', false, true);
+
+      const currDoc = new DOMParser().parseFromString(currHtml, 'text/html');
+      const nextDoc = new DOMParser().parseFromString(nextHtml, 'text/html');
+
+      const currChildren = Array.from(currDoc.body.children) as HTMLElement[];
+      const nextChildren = Array.from(nextDoc.body.children) as HTMLElement[];
+
+      const lastCurr = currChildren[currChildren.length - 1];
+      const firstNext = nextChildren[0];
+      if (!lastCurr || !firstNext) return;
+
+      const joinPos = getElementPlainTextLength(lastCurr);
+
+      if (firstNext.getAttribute('data-ref-break-before') === 'true') {
+        firstNext.removeAttribute('data-ref-break-before');
+      } else if (isEmptyParagraphBlock(firstNext)) {
+        firstNext.remove();
+      } else if (lastCurr.tagName === 'P' && firstNext.tagName === 'P') {
+        joinSplitParagraphElements(lastCurr, firstNext, false);
+        firstNext.remove();
+      }
+
+      const nextPages = [...livePages];
+      nextPages[pageIdx] = currDoc.body.innerHTML.trim() || '<p><br></p>';
+      const remainingNext = nextDoc.body.innerHTML.trim();
+      if (remainingNext) {
+        nextPages[pageIdx + 1] = remainingNext;
+      } else {
+        nextPages.splice(pageIdx + 1, 1);
+      }
+
+      runLiveReflow({
+        force: true,
+        overridePages: nextPages,
+        overrideCaret: {
+          pageIndex: pageIdx,
+          blockIndexInPage: Math.max(0, currChildren.length - 1),
+          charOffset: joinPos,
+        },
+      });
+    },
+    [collectLivePagesHtml, runLiveReflow]
+  );
+
+  // Automatically re-measure & reflow when typography, margins, header, or closing spacing change
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      runLiveReflow({ preserveFocus: true });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [
+    doc.fontFamily,
+    doc.fontSizePt,
+    doc.lineHeight,
+    doc.paragraphIndentCm,
+    doc.paragraphSpacingPt,
+    doc.bodyPaddingTopMm,
+    doc.bodyPaddingBottomMm,
+    doc.bodyPaddingXmm,
+    doc.headingBottomGapPt,
+    doc.allowParagraphSplit,
+    doc.bodyHeaderTitle,
+    doc.elogioHeading,
+    doc.closingTopGapPt,
+    doc.mottoBottomGapPt,
+    doc.dateBottomGapPt,
+    doc.signerBottomGapPt,
+    runLiveReflow,
+  ]);
 
   const updateField = useCallback(
     <K extends keyof ReferenciaDocumentState>(key: K, value: ReferenciaDocumentState[K]) => {
@@ -1127,6 +1769,7 @@ export function ReferenciaElogiosaGenerator() {
     }
     if (targetEl) {
       handleChangePageHtml(activePageIndex, targetEl.innerHTML || '<p><br></p>');
+      scheduleLiveReflow(activePageIndex);
     }
   };
 
@@ -1159,6 +1802,7 @@ export function ReferenciaElogiosaGenerator() {
     const nextVal = Math.max(0, Math.min(84, Math.round((Number.isFinite(currentVal) ? currentVal : 0) + deltaPt)));
     block.style[prop] = `${nextVal}pt`;
     handleChangePageHtml(activePageIndex, targetEl.innerHTML || '<p><br></p>');
+    scheduleLiveReflow(activePageIndex);
   };
 
   // Toggle continuation style (no first-line indent) on the currently focused paragraph
@@ -1176,6 +1820,7 @@ export function ReferenciaElogiosaGenerator() {
       block.setAttribute('data-ref-cont', 'true');
     }
     handleChangePageHtml(activePageIndex, targetEl.innerHTML || '<p><br></p>');
+    scheduleLiveReflow(activePageIndex);
   };
 
   // Split text (even right in the middle of a paragraph!) at the current caret and push the rest to the next sheet
@@ -1257,76 +1902,83 @@ export function ReferenciaElogiosaGenerator() {
       return;
     }
 
+    // Mark the first moved block with a manual page break so it stays on the next sheet until Backspace removes it
+    moveEls[0].setAttribute('data-ref-break-before', 'true');
+
     const nextCurrentHtml =
       stayEls.length > 0 ? stayEls.map((el) => el.outerHTML).join('') : '<p><br></p>';
     const movedHtml = moveEls.map((el) => el.outerHTML).join('');
 
-    setDoc((prev) => {
-      const nextPages = [...prev.pagesHtml];
-      nextPages[pageIdx] = nextCurrentHtml;
-      if (pageIdx + 1 < nextPages.length) {
-        const existingNext = nextPages[pageIdx + 1] || '';
-        const strippedNext = existingNext.replace(/<p>\s*<br\s*\/?>\s*<\/p>/gi, '').trim();
-        nextPages[pageIdx + 1] = strippedNext ? `${movedHtml}${existingNext}` : movedHtml;
-      } else {
-        nextPages.push(movedHtml);
-      }
-      return { ...prev, pagesHtml: nextPages };
-    });
+    const nextPages = collectLivePagesHtml();
+    nextPages[pageIdx] = nextCurrentHtml;
+    if (pageIdx + 1 < nextPages.length) {
+      const existingNext = nextPages[pageIdx + 1] || '';
+      const strippedNext = existingNext.replace(/<p[^>]*>\s*<br\s*\/?>\s*<\/p>/gi, '').trim();
+      nextPages[pageIdx + 1] = strippedNext ? `${movedHtml}${existingNext}` : movedHtml;
+    } else {
+      nextPages.push(movedHtml);
+    }
 
-    setActivePageIndex(pageIdx + 1);
-    setSyncVersion((v) => v + 1);
-    setNotice('Trecho enviado para a próxima folha.');
+    runLiveReflow({
+      force: true,
+      overridePages: nextPages,
+      overrideCaret: { pageIndex: pageIdx + 1, blockIndexInPage: 0, charOffset: 0 },
+    });
+    setNotice('Trecho enviado para a próxima folha (use Backspace no início para voltar).');
   };
 
   // Merge sheet `pageIdx` back into the end of `pageIdx - 1` (rejoining split paragraphs seamlessly)
   const handleMergeWithPrevious = (pageIdx: number) => {
     if (pageIdx <= 0) return;
-    setDoc((prev) => {
-      const nextPages = [...prev.pagesHtml];
-      const prevDoc = new DOMParser().parseFromString(nextPages[pageIdx - 1] || '', 'text/html');
-      const currDoc = new DOMParser().parseFromString(nextPages[pageIdx] || '', 'text/html');
+    const nextPages = collectLivePagesHtml();
+    const prevDoc = new DOMParser().parseFromString(nextPages[pageIdx - 1] || '', 'text/html');
+    const currDoc = new DOMParser().parseFromString(nextPages[pageIdx] || '', 'text/html');
 
-      const prevChildren = Array.from(prevDoc.body.children) as HTMLElement[];
-      const currChildren = Array.from(currDoc.body.children) as HTMLElement[];
+    const prevChildren = Array.from(prevDoc.body.children) as HTMLElement[];
+    const currChildren = Array.from(currDoc.body.children) as HTMLElement[];
 
-      const lastPrev = prevChildren[prevChildren.length - 1];
-      const firstCurr = currChildren[0];
+    const lastPrev = prevChildren[prevChildren.length - 1];
+    const firstCurr = currChildren[0];
+    if (firstCurr) {
+      firstCurr.removeAttribute('data-ref-break-before');
+    }
 
-      if (
-        lastPrev &&
-        firstCurr &&
-        lastPrev.tagName === 'P' &&
-        firstCurr.tagName === 'P' &&
-        lastPrev.getAttribute('data-ref-split-end') === 'true' &&
-        firstCurr.getAttribute('data-ref-cont') === 'true'
-      ) {
-        lastPrev.innerHTML = `${lastPrev.innerHTML.replace(/\s+$/, '')} ${firstCurr.innerHTML.replace(/^\s+/, '')}`;
-        lastPrev.removeAttribute('data-ref-split-end');
-        if (firstCurr.getAttribute('data-ref-split-end') === 'true') {
-          lastPrev.setAttribute('data-ref-split-end', 'true');
-        }
-        currChildren.shift();
-      }
+    if (
+      lastPrev &&
+      firstCurr &&
+      lastPrev.tagName === 'P' &&
+      firstCurr.tagName === 'P' &&
+      lastPrev.getAttribute('data-ref-split-end') === 'true' &&
+      firstCurr.getAttribute('data-ref-cont') === 'true'
+    ) {
+      joinSplitParagraphElements(lastPrev, firstCurr, true);
+      currChildren.shift();
+    }
 
-      for (const ch of currChildren) {
-        prevDoc.body.appendChild(ch);
-      }
+    for (const ch of currChildren) {
+      prevDoc.body.appendChild(ch);
+    }
 
-      nextPages[pageIdx - 1] = prevDoc.body.innerHTML || '<p><br></p>';
-      nextPages.splice(pageIdx, 1);
-      return { ...prev, pagesHtml: nextPages };
+    nextPages[pageIdx - 1] = prevDoc.body.innerHTML || '<p><br></p>';
+    nextPages.splice(pageIdx, 1);
+
+    runLiveReflow({
+      force: true,
+      overridePages: nextPages,
+      overrideCaret: {
+        pageIndex: Math.max(0, pageIdx - 1),
+        blockIndexInPage: Math.max(0, prevChildren.length - 1),
+        charOffset: lastPrev ? getElementPlainTextLength(lastPrev) : 0,
+      },
     });
-
-    setActivePageIndex(Math.max(0, pageIdx - 1));
-    setSyncVersion((v) => v + 1);
     setNotice('Folha unida com a anterior.');
   };
 
   // Normalize paragraphs & punctuation spacing across all pages
   const handleNormalizeAndReflow = () => {
-    const normalizedPages = doc.pagesHtml.map((html) => normalizeReferenciaPageHtml(html, true, false));
-    const repaginated = paginateReferenciaHtmlInDom(normalizedPages, {
+    const livePages = collectLivePagesHtml();
+    const normalizedPages = livePages.map((html) => normalizeReferenciaPageHtml(html, true, false));
+    const result = reflowReferenciaPagesWithCaret(normalizedPages, {
       fontFamily: doc.fontFamily,
       fontSizePt: doc.fontSizePt,
       lineHeight: doc.lineHeight,
@@ -1339,23 +1991,29 @@ export function ReferenciaElogiosaGenerator() {
       bodyPaddingBottomMm: doc.bodyPaddingBottomMm,
       bodyPaddingXmm: doc.bodyPaddingXmm,
       headingBottomGapPt: doc.headingBottomGapPt,
+      preserveEmptySpacers: false,
+      clearManualBreaks: true,
+      metrics: measureSheetMetrics(),
     });
+    setAutoClosingOnSeparatePage(result.closingNeedsSeparatePage);
     setDoc((prev) => ({
       ...prev,
-      pagesHtml: repaginated,
+      pagesHtml: result.pagesHtml,
     }));
     setSyncVersion((v) => v + 1);
     setNotice(
-      `Parágrafos padronizados (${repaginated.length} ${repaginated.length === 1 ? 'folha' : 'folhas'}).`
+      `Parágrafos padronizados (${result.pagesHtml.length} ${result.pagesHtml.length === 1 ? 'folha' : 'folhas'}).`
     );
   };
 
   const handleAddPage = () => {
+    const nextIdx = doc.pagesHtml.length;
+    pendingCaretRef.current = { pageIndex: nextIdx, blockIndexInPage: 0, charOffset: 0 };
     setDoc((prev) => ({
       ...prev,
-      pagesHtml: [...prev.pagesHtml, '<p><br></p>'],
+      pagesHtml: [...prev.pagesHtml, '<p data-ref-break-before="true"><br></p>'],
     }));
-    setActivePageIndex(doc.pagesHtml.length);
+    setActivePageIndex(nextIdx);
     setSyncVersion((v) => v + 1);
   };
 
@@ -1376,6 +2034,7 @@ export function ReferenciaElogiosaGenerator() {
     setSpellcheckMessage(null);
     setLastImportSummary(null);
     setClosingOnSeparatePage(false);
+    setAutoClosingOnSeparatePage(false);
     setActivePageIndex(0);
     setSyncVersion((v) => v + 1);
     setNotice('Modelo padrão restaurado.');
@@ -1456,7 +2115,7 @@ export function ReferenciaElogiosaGenerator() {
           : '<p><br></p>';
       const normalizedHtml = normalizeReferenciaPageHtml(rawParagraphsHtml, true);
 
-      const repaginated = paginateReferenciaHtmlInDom([normalizedHtml], {
+      const repaginatedResult = reflowReferenciaPagesWithCaret([normalizedHtml], {
         fontFamily: doc.fontFamily,
         fontSizePt: doc.fontSizePt,
         lineHeight: doc.lineHeight,
@@ -1469,7 +2128,12 @@ export function ReferenciaElogiosaGenerator() {
         bodyPaddingBottomMm: doc.bodyPaddingBottomMm,
         bodyPaddingXmm: doc.bodyPaddingXmm,
         headingBottomGapPt: doc.headingBottomGapPt,
+        preserveEmptySpacers: false,
+        clearManualBreaks: true,
+        metrics: measureSheetMetrics(),
       });
+      const repaginated = repaginatedResult.pagesHtml;
+      setAutoClosingOnSeparatePage(repaginatedResult.closingNeedsSeparatePage);
 
       setDoc((prev) => ({
         ...prev,
@@ -1798,7 +2462,7 @@ export function ReferenciaElogiosaGenerator() {
   const handleExportWord = async () => {
     setExportingWord(true);
     try {
-      await exportReferenciaToWordDoc(doc);
+      await exportReferenciaToWordDoc(doc, effectiveClosingOnSeparatePage);
       setNotice('Word (.doc) exportado.');
       void logActivity({
         module: 'referencia',
@@ -3340,11 +4004,18 @@ export function ReferenciaElogiosaGenerator() {
           syncVersion={syncVersion}
           zoomPct={zoomPct}
           activePageIndex={activePageIndex}
-          closingOnSeparatePage={closingOnSeparatePage}
+          closingOnSeparatePage={effectiveClosingOnSeparatePage}
           onFocusPage={setActivePageIndex}
           onChangePageHtml={handleChangePageHtml}
+          onLiveInput={scheduleLiveReflow}
+          onCrossPageBackspace={handleCrossPageBackspace}
+          onCrossPageDelete={handleCrossPageDelete}
+          onNavigatePage={handleNavigatePage}
           onUpdateField={updateField}
           registerEditorRef={registerEditorRef}
+          firstBodyInnerRef={firstBodyInnerRef}
+          firstBodyHeaderRef={firstBodyHeaderRef}
+          closingBlockRef={closingBlockRef}
           onSplitAtCursor={handleSplitAtCursor}
           onMergeWithPrevious={handleMergeWithPrevious}
           onRemovePage={handleRemovePage}

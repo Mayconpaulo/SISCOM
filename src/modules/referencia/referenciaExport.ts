@@ -45,7 +45,10 @@ async function imageUrlToDataUrl(url: string, opacity = 1): Promise<string> {
   }
 }
 
-export async function exportReferenciaToWordDoc(doc: ReferenciaDocumentState): Promise<void> {
+export async function exportReferenciaToWordDoc(
+  doc: ReferenciaDocumentState,
+  closingOnSeparatePage = false
+): Promise<void> {
   const safeFont = sanitizeCssFontFamily(doc.fontFamily, 'Courier New');
   const safeSize = sanitizeCssFontSizePt(doc.fontSizePt, '12pt');
   const safeLH = sanitizeCssLineHeight(doc.lineHeight, '1.42');
@@ -127,15 +130,16 @@ export async function exportReferenciaToWordDoc(doc: ReferenciaDocumentState): P
     </div>
   `;
 
+  const bgStyleGlobal = watermarkPastelDataUrl
+    ? `background-image: url('${watermarkPastelDataUrl}'); background-repeat: no-repeat; background-position: center center; background-size: 74% auto;`
+    : '';
+
   const bodyPagesHtml = doc.pagesHtml
     .map((rawPage, idx) => {
       const cleanBody = sanitizeAlteracaoHtml(normalizeReferenciaPageHtml(rawPage, false, true));
       const isFirst = idx === 0;
       const isLast = idx === doc.pagesHtml.length - 1;
       const breakStyle = idx > 0 ? 'page-break-before: always;' : '';
-      const bgStyle = watermarkPastelDataUrl
-        ? `background-image: url('${watermarkPastelDataUrl}'); background-repeat: no-repeat; background-position: center center; background-size: 74% auto;`
-        : '';
 
       const headerMarkup = isFirst
         ? `
@@ -155,14 +159,17 @@ export async function exportReferenciaToWordDoc(doc: ReferenciaDocumentState): P
         : '';
 
       return `
-        <div class="ref-sheet" style="${breakStyle} border: 3pt double #000000; padding: ${padTopMm}mm ${padXMm}mm ${padBottomMm}mm ${padXMm}mm; min-height: 256mm; font-family: '${safeFont}', 'Courier New', monospace; font-size: ${safeSize}; line-height: ${safeLH}; color: #000; ${bgStyle}">
+        <div class="ref-sheet" style="${breakStyle} border: 3pt double #000000; padding: ${padTopMm}mm ${padXMm}mm ${padBottomMm}mm ${padXMm}mm; min-height: 256mm; font-family: '${safeFont}', 'Courier New', monospace; font-size: ${safeSize}; line-height: ${safeLH}; color: #000; ${bgStyleGlobal}">
           ${headerMarkup}
           <div class="ref-body">${cleanBody}</div>
-          ${isLast ? closingBlockHtml : ''}
+          ${isLast && !closingOnSeparatePage ? closingBlockHtml : ''}
         </div>
       `;
     })
-    .join('\n');
+    .join('\n') +
+    (closingOnSeparatePage
+      ? `\n<div class="ref-sheet" style="page-break-before: always; border: 3pt double #000000; padding: ${padTopMm + 4}mm ${padXMm}mm ${padBottomMm + 3}mm ${padXMm}mm; min-height: 256mm; font-family: '${safeFont}', 'Courier New', monospace; font-size: ${safeSize}; line-height: ${safeLH}; color: #000; ${bgStyleGlobal}">${closingBlockHtml}</div>`
+      : '');
 
   const wordHtml = `<!DOCTYPE html>
 <html xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">

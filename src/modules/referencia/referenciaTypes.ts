@@ -221,19 +221,24 @@ export function normalizeReferenciaPageHtml(
     if (source.getAttribute('data-ref-split-end') === 'true') {
       target.setAttribute('data-ref-split-end', 'true');
     }
+    if (source.getAttribute('data-ref-break-before') === 'true') {
+      target.setAttribute('data-ref-break-before', 'true');
+    }
   };
 
   const pushTextParagraph = (
     htmlStr: string,
     styleAttr?: string | null,
     isCont = false,
-    isSplitEnd = false
+    isSplitEnd = false,
+    isBreakBefore = false
   ) => {
     const p = doc.createElement('p');
     if (styleAttr) p.setAttribute('style', styleAttr);
     if (isCont) p.setAttribute('data-ref-cont', 'true');
     if (isSplitEnd) p.setAttribute('data-ref-split-end', 'true');
-    p.innerHTML = htmlStr.trim() || '<br>';
+    if (isBreakBefore) p.setAttribute('data-ref-break-before', 'true');
+    p.innerHTML = (fixPunctuationSpacing ? htmlStr.trim() : htmlStr) || '<br>';
     outBlocks.push(p);
   };
 
@@ -248,6 +253,7 @@ export function normalizeReferenciaPageHtml(
     const styleAttr = el.getAttribute('style');
     const isCont = el.getAttribute('data-ref-cont') === 'true';
     const isSplitEnd = el.getAttribute('data-ref-split-end') === 'true';
+    const isBreakBefore = el.getAttribute('data-ref-break-before') === 'true';
 
     if (/<br\s*\/?>/i.test(inner)) {
       const parts = inner.split(/<br\s*\/?>/i);
@@ -257,14 +263,15 @@ export function normalizeReferenciaPageHtml(
         return (tmp.textContent || '').replace(/\u00a0/g, '').trim().length > 0;
       });
       if (nonEmpty.length === 0) {
-        pushTextParagraph('<br>', styleAttr, isCont, isSplitEnd);
+        pushTextParagraph('<br>', styleAttr, isCont, isSplitEnd, isBreakBefore);
       } else {
         nonEmpty.forEach((part, idx) => {
           pushTextParagraph(
             part,
             styleAttr,
             idx === 0 ? isCont : false,
-            idx === nonEmpty.length - 1 ? isSplitEnd : false
+            idx === nonEmpty.length - 1 ? isSplitEnd : false,
+            idx === 0 ? isBreakBefore : false
           );
         });
       }
@@ -666,13 +673,260 @@ export function replaceTextInPageHtml(
   return { html: pageHtml, replaced: false };
 }
 
+export interface ReferenciaSheetMetrics {
+  usableWidthPx?: number;
+  firstPageMaxPx?: number;
+  nextPageMaxPx?: number;
+  closingBlockHeightPx?: number;
+}
+
+export interface PageCaretAddress {
+  pageIndex: number;
+  blockIndexInPage: number;
+  charOffset: number;
+}
+
+export interface LogicalCaretAddress {
+  blockIndex: number;
+  charOffset: number;
+}
+
+export interface ReflowReferenciaResult {
+  pagesHtml: string[];
+  mappedCaret: PageCaretAddress | null;
+  closingNeedsSeparatePage: boolean;
+  lastPageUsedHeightPx: number;
+}
+
+export function isEmptyParagraphBlock(el: HTMLElement): boolean {
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'UL' || tag === 'OL' || tag === 'TABLE') return false;
+  const txt = (el.textContent || '').replace(/\u00a0/g, '').trim();
+  return txt.length === 0;
+}
+
+export function getElementPlainTextLength(el: HTMLElement): number {
+  const doc = el.ownerDocument;
+  const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let total = 0;
+  let current: Node | null;
+  while ((current = walker.nextNode())) {
+    total += (current as Text).data.length;
+  }
+  return total;
+}
+
+export function getTextOffsetInElement(
+  container: HTMLElement,
+  targetNode: Node,
+  targetOffset: number
+): number {
+  if (targetNode === container) {
+    let total = 0;
+    const limit = Math.min(targetOffset, container.childNodes.length);
+    for (let i = 0; i < limit; i++) {
+      total += (container.childNodes[i].textContent || '').length;
+    }
+    return total;
+  }
+
+  const doc = container.ownerDocument;
+  const walker = doc.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  let total = 0;
+  let current: Node | null;
+
+  if (targetNode.nodeType === Node.TEXT_NODE) {
+    while ((current = walker.nextNode())) {
+      if (current === targetNode) {
+        return total + Math.min(targetOffset, (current as Text).data.length);
+      }
+      total += (current as Text).data.length;
+    }
+    return total;
+  }
+
+  // targetNode is an Element inside container
+  const targetEl = targetNode as Element;
+  const limit = Math.min(targetOffset, targetEl.childNodes.length);
+  const boundaryChild = limit < targetEl.childNodes.length ? targetEl.childNodes[limit] : null;
+
+  while ((current = walker.nextNode())) {
+    if (boundaryChild) {
+      const rel = current.compareDocumentPosition(boundaryChild);
+      if (rel & Node.DOCUMENT_POSITION_PRECEDING) {
+        // current is after boundaryChild
+        break;
+      }
+      if (current === boundaryChild || (boundaryChild.contains && boundaryChild.contains(current))) {
+        break;
+      }
+      total += (current as Text).data.length;
+    } else {
+      // targetOffset is at the end of targetEl
+      const rel = targetEl.compareDocumentPosition(current);
+      if (rel & Node.DOCUMENT_POSITION_FOLLOWING && !targetEl.contains(current)) {
+        break;
+      }
+      total += (current as Text).data.length;
+    }
+  }
+  return total;
+}
+
+export function setCaretAtTextOffsetInElement(el: HTMLElement, charOffset: number): boolean {
+  if (typeof window === 'undefined') return false;
+  const sel = window.getSelection();
+  if (!sel) return false;
+  const doc = el.ownerDocument;
+  const range = doc.createRange();
+
+  const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let remaining = Math.max(0, charOffset);
+  let lastText: Text | null = null;
+  let current: Node | null;
+
+  while ((current = walker.nextNode())) {
+    const tn = current as Text;
+    lastText = tn;
+    if (remaining <= tn.data.length) {
+      range.setStart(tn, remaining);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return true;
+    }
+    remaining -= tn.data.length;
+  }
+
+  if (lastText) {
+    range.setStart(lastText, lastText.data.length);
+    range.collapse(true);
+  } else {
+    range.setStart(el, 0);
+    range.collapse(true);
+  }
+  sel.removeAllRanges();
+  sel.addRange(range);
+  return true;
+}
+
+function getLastTextNode(el: HTMLElement): Text | null {
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let last: Text | null = null;
+  let current: Node | null;
+  while ((current = walker.nextNode())) {
+    if ((current as Text).data.length > 0) {
+      last = current as Text;
+    }
+  }
+  return last;
+}
+
+function getFirstTextNode(el: HTMLElement): Text | null {
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let current: Node | null;
+  while ((current = walker.nextNode())) {
+    if ((current as Text).data.length > 0) {
+      return current as Text;
+    }
+  }
+  return null;
+}
+
+function trimTrailingTextWhitespace(el: HTMLElement): number {
+  let removed = 0;
+  let last = getLastTextNode(el);
+  while (last) {
+    const m = /[\s\u00a0]+$/.exec(last.data);
+    if (!m) break;
+    removed += m[0].length;
+    last.data = last.data.slice(0, last.data.length - m[0].length);
+    if (last.data.length === 0) {
+      last.parentNode?.removeChild(last);
+      last = getLastTextNode(el);
+    } else {
+      break;
+    }
+  }
+  return removed;
+}
+
+function trimLeadingTextWhitespace(el: HTMLElement): number {
+  let removed = 0;
+  let first = getFirstTextNode(el);
+  while (first) {
+    const m = /^[\s\u00a0]+/.exec(first.data);
+    if (!m) break;
+    removed += m[0].length;
+    first.data = first.data.slice(m[0].length);
+    if (first.data.length === 0) {
+      first.parentNode?.removeChild(first);
+      first = getFirstTextNode(el);
+    } else {
+      break;
+    }
+  }
+  return removed;
+}
+
+/**
+ * Joins `second` paragraph's inline content onto the end of `first` paragraph,
+ * preserving inline tags (`<b>`, `<i>`, `<span>`, etc.).
+ */
+export function joinSplitParagraphElements(
+  first: HTMLElement,
+  second: HTMLElement,
+  insertSpaceIfNeeded: boolean
+): { spaceAdded: number } {
+  const ownerDoc = first.ownerDocument;
+  // Remove lone <br> placeholder in first if it is empty
+  if (isEmptyParagraphBlock(first)) {
+    first.innerHTML = '';
+  }
+
+  let spaceAdded = 0;
+  if (insertSpaceIfNeeded) {
+    const lastText = getLastTextNode(first);
+    const firstText = getFirstTextNode(second);
+    const endsWithSpace = lastText ? /[\s\u00a0]$/.test(lastText.data) : true;
+    const startsWithSpace = firstText ? /^[\s\u00a0]/.test(firstText.data) : true;
+    if (!endsWithSpace && !startsWithSpace) {
+      first.appendChild(ownerDoc.createTextNode(' '));
+      spaceAdded = 1;
+    }
+  }
+
+  if (!isEmptyParagraphBlock(second)) {
+    while (second.firstChild) {
+      const child = second.firstChild;
+      if (child.nodeType === Node.ELEMENT_NODE && (child as Element).tagName === 'BR' && !second.textContent?.trim()) {
+        second.removeChild(child);
+        continue;
+      }
+      first.appendChild(ownerDoc.importNode(child, true));
+      second.removeChild(child);
+    }
+  }
+
+  first.removeAttribute('data-ref-split-end');
+  if (second.getAttribute('data-ref-split-end') === 'true') {
+    first.setAttribute('data-ref-split-end', 'true');
+  }
+
+  if (!first.innerHTML.trim()) {
+    first.innerHTML = '<br>';
+  }
+
+  return { spaceAdded };
+}
+
 /**
  * Splits a single <p> element at a character index in its plain text, preserving inline HTML tags.
  */
 function splitElementAtTextOffset(
   sourceEl: HTMLElement,
   charOffset: number
-): { first: HTMLElement; second: HTMLElement } | null {
+): { first: HTMLElement; second: HTMLElement; trimmedLeadSpaces: number } | null {
   const ownerDoc = sourceEl.ownerDocument;
   const clone = sourceEl.cloneNode(true) as HTMLElement;
   const walker = ownerDoc.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
@@ -712,6 +966,9 @@ function splitElementAtTextOffset(
   if (sourceEl.getAttribute('data-ref-cont') === 'true') {
     first.setAttribute('data-ref-cont', 'true');
   }
+  if (sourceEl.getAttribute('data-ref-break-before') === 'true') {
+    first.setAttribute('data-ref-break-before', 'true');
+  }
   first.setAttribute('data-ref-split-end', 'true');
   second.setAttribute('data-ref-cont', 'true');
   second.style.marginTop = '';
@@ -719,39 +976,42 @@ function splitElementAtTextOffset(
   first.appendChild(beforeRange.cloneContents());
   second.appendChild(afterRange.cloneContents());
 
-  // Trim trailing whitespace on first half and leading whitespace on second half
+  // Trim boundary whitespace using DOM text nodes (preserving inline formatting & trailing active space on second)
+  trimTrailingTextWhitespace(first);
+  const trimmedLeadSpaces = trimLeadingTextWhitespace(second);
+
   const firstText = (first.textContent || '').replace(/\u00a0/g, ' ').trim();
   const secondText = (second.textContent || '').replace(/\u00a0/g, ' ').trim();
   if (!firstText || !secondText) return null;
 
-  first.innerHTML = first.innerHTML.replace(/\s+$/, '');
-  second.innerHTML = second.innerHTML.replace(/^\s+/, '');
-
-  return { first, second };
+  return { first, second, trimmedLeadSpaces };
 }
 
 /**
  * Uses word-level binary search inside the offscreen A4 measurement box to split a paragraph
- * across the exact last word that fits on the current page without overflowing the border.
+ * across the exact last word that fits on the current page — going all the way to the very
+ * last available line inside the double border (even when only 1 word overflows to the next sheet).
  */
 function trySplitParagraphToFit(
   block: HTMLElement,
   host: HTMLElement,
   maxH: number
-): { first: HTMLElement; second: HTMLElement } | null {
+): { first: HTMLElement; second: HTMLElement; splitCharPos: number; trimmedLeadSpaces: number } | null {
   if (block.tagName.toUpperCase() !== 'P') return null;
   const fullText = (block.textContent || '').replace(/\u00a0/g, ' ');
-  // Collect character offsets right after each word boundary
   const splitOffsets: number[] = [];
   const wordRe = /\S+/g;
   let m: RegExpExecArray | null;
   while ((m = wordRe.exec(fullText)) !== null) {
     const endPos = m.index + m[0].length;
     if (endPos < fullText.length) {
-      splitOffsets.push(endPos);
+      // Only push if there is at least one non-whitespace char after endPos
+      if (/\S/.test(fullText.slice(endPos))) {
+        splitOffsets.push(endPos);
+      }
     }
   }
-  if (splitOffsets.length < 3) return null;
+  if (splitOffsets.length < 1) return null;
 
   let lo = 0;
   let hi = splitOffsets.length - 1;
@@ -776,71 +1036,158 @@ function trySplitParagraphToFit(
     }
   }
 
-  // Require at least 2 words on the top page and at least 2 words on the continuation page
-  if (bestIdx < 1 || bestIdx >= splitOffsets.length - 1) return null;
+  if (bestIdx < 0) return null;
 
-  return splitElementAtTextOffset(block, splitOffsets[bestIdx]);
+  const splitCharPos = splitOffsets[bestIdx];
+  const finalSplit = splitElementAtTextOffset(block, splitCharPos);
+  if (!finalSplit) return null;
+
+  return {
+    ...finalSplit,
+    splitCharPos,
+  };
+}
+
+export interface ReflowReferenciaOptions {
+  fontFamily: string;
+  fontSizePt: string;
+  lineHeight: string;
+  paragraphIndentCm: number;
+  paragraphSpacingPt: number;
+  hasBodyHeader: boolean;
+  hasElogioHeading: boolean;
+  allowParagraphSplit?: boolean;
+  bodyPaddingTopMm?: number;
+  bodyPaddingBottomMm?: number;
+  bodyPaddingXmm?: number;
+  headingBottomGapPt?: number;
+  preserveEmptySpacers?: boolean;
+  clearManualBreaks?: boolean;
+  caret?: PageCaretAddress | null;
+  logicalCaret?: LogicalCaretAddress | null;
+  metrics?: ReferenciaSheetMetrics;
 }
 
 /**
- * Measures all body paragraphs in an offscreen clone matching the exact A4 inner frame
- * and splits them cleanly across A4 pages. When allowParagraphSplit is true, paragraphs
- * can break naturally mid-paragraph across sheets (just like Microsoft Word), keeping
- * the top half justified and removing the first-line indent on the continuation half.
+ * Full Word-like continuous A4 reflow engine:
+ * - Re-joins previously auto-split paragraphs into continuous logical blocks
+ * - Preserves manual blank lines (<p><br></p>) created with Enter and manual breaks
+ * - Packs lines down to the exact last available line inside the A4 double border
+ * - Splits paragraphs word-by-word across sheets seamlessly
+ * - Maps the user's exact caret position before -> after reflow (even across newly created or removed pages!)
+ * - Detects automatically whether the closing block fits on the last body sheet or needs a separate closing sheet.
  */
-export function paginateReferenciaHtmlInDom(
+export function reflowReferenciaPagesWithCaret(
   pagesHtml: string[],
-  options: {
-    fontFamily: string;
-    fontSizePt: string;
-    lineHeight: string;
-    paragraphIndentCm: number;
-    paragraphSpacingPt: number;
-    hasBodyHeader: boolean;
-    hasElogioHeading: boolean;
-    allowParagraphSplit?: boolean;
-    bodyPaddingTopMm?: number;
-    bodyPaddingBottomMm?: number;
-    bodyPaddingXmm?: number;
-    headingBottomGapPt?: number;
-  }
-): string[] {
+  options: ReflowReferenciaOptions
+): ReflowReferenciaResult {
   if (typeof document === 'undefined' || typeof DOMParser === 'undefined') {
-    return pagesHtml.length > 0 ? pagesHtml : ['<p><br></p>'];
+    return {
+      pagesHtml: pagesHtml.length > 0 ? pagesHtml : ['<p><br></p>'],
+      mappedCaret: options.caret || null,
+      closingNeedsSeparatePage: false,
+      lastPageUsedHeightPx: 0,
+    };
   }
 
-  // Flatten all body blocks across pages, re-joining previously auto-split paragraphs first
-  const allBlocks: HTMLElement[] = [];
-  for (const rawPage of pagesHtml) {
-    const normalized = normalizeReferenciaPageHtml(rawPage, false, false);
+  const preserveEmptySpacers = options.preserveEmptySpacers !== false;
+  const clearManualBreaks = options.clearManualBreaks === true;
+  const caretIn = options.caret || null;
+  let resolvedLogicalCaret: LogicalCaretAddress | null = options.logicalCaret
+    ? { ...options.logicalCaret }
+    : null;
+
+  // Step 1: Flatten all pages into logical blocks, re-joining auto-split halves
+  const logicalBlocks: HTMLElement[] = [];
+
+  for (let pageIdx = 0; pageIdx < pagesHtml.length; pageIdx++) {
+    const rawPage = pagesHtml[pageIdx] || '<p><br></p>';
+    const normalized = normalizeReferenciaPageHtml(rawPage, false, true);
     const parsed = new DOMParser().parseFromString(normalized, 'text/html');
-    for (const child of Array.from(parsed.body.children)) {
-      const el = child as HTMLElement;
-      const txt = (el.textContent || '').replace(/\u00a0/g, '').trim();
-      if (txt.length > 0 || el.tagName === 'UL' || el.tagName === 'OL') {
-        const prev = allBlocks[allBlocks.length - 1];
-        if (
-          prev &&
-          prev.tagName === 'P' &&
-          el.tagName === 'P' &&
-          prev.getAttribute('data-ref-split-end') === 'true' &&
-          el.getAttribute('data-ref-cont') === 'true'
-        ) {
-          prev.innerHTML = `${prev.innerHTML.replace(/\s+$/, '')} ${el.innerHTML.replace(/^\s+/, '')}`;
+    const children = Array.from(parsed.body.children) as HTMLElement[];
+
+    for (let blockIdxInPage = 0; blockIdxInPage < children.length; blockIdxInPage++) {
+      const el = children[blockIdxInPage];
+      const isCaretBlock =
+        caretIn !== null && caretIn.pageIndex === pageIdx && caretIn.blockIndexInPage === blockIdxInPage;
+      const isEmpty = isEmptyParagraphBlock(el);
+      const prev = logicalBlocks[logicalBlocks.length - 1];
+      const hasManualBreak = !clearManualBreaks && el.getAttribute('data-ref-break-before') === 'true';
+
+      const canRejoinWithPrev =
+        prev &&
+        prev.tagName.toUpperCase() === 'P' &&
+        el.tagName.toUpperCase() === 'P' &&
+        prev.getAttribute('data-ref-split-end') === 'true' &&
+        el.getAttribute('data-ref-cont') === 'true' &&
+        !hasManualBreak;
+
+      if (canRejoinWithPrev) {
+        const prevLen = getElementPlainTextLength(prev);
+        if (isEmpty) {
+          // The continuation half on the next sheet was emptied -> collapse back into prev
           prev.removeAttribute('data-ref-split-end');
-          if (el.getAttribute('data-ref-split-end') === 'true') {
-            prev.setAttribute('data-ref-split-end', 'true');
+          if (isCaretBlock) {
+            resolvedLogicalCaret = {
+              blockIndex: logicalBlocks.length - 1,
+              charOffset: prevLen,
+            };
           }
-        } else {
-          el.removeAttribute('data-ref-split-end');
-          allBlocks.push(el);
+          continue;
         }
+        const { spaceAdded } = joinSplitParagraphElements(prev, el, true);
+        if (isCaretBlock && caretIn) {
+          resolvedLogicalCaret = {
+            blockIndex: logicalBlocks.length - 1,
+            charOffset: prevLen + spaceAdded + caretIn.charOffset,
+          };
+        }
+        continue;
       }
+
+      if (!preserveEmptySpacers && isEmpty && !isCaretBlock) {
+        continue;
+      }
+
+      if (clearManualBreaks) {
+        el.removeAttribute('data-ref-break-before');
+        el.removeAttribute('data-ref-cont');
+      }
+      // Keep data-ref-split-end only temporarily if the next page's first child needs to rejoin with it;
+      // otherwise clear any stale split-end attribute once moved past.
+      const isLastChildOfPage = blockIdxInPage === children.length - 1;
+      if (!isLastChildOfPage) {
+        el.removeAttribute('data-ref-split-end');
+      }
+
+      if (isCaretBlock && caretIn) {
+        resolvedLogicalCaret = {
+          blockIndex: logicalBlocks.length,
+          charOffset: caretIn.charOffset,
+        };
+      }
+      logicalBlocks.push(el);
     }
   }
 
-  if (allBlocks.length === 0) {
-    return ['<p><br></p>'];
+  // Clear any leftover data-ref-split-end that was not rejoined
+  for (const blk of logicalBlocks) {
+    blk.removeAttribute('data-ref-split-end');
+  }
+
+  if (logicalBlocks.length === 0) {
+    const emptyDoc = new DOMParser().parseFromString('<p><br></p>', 'text/html');
+    logicalBlocks.push(emptyDoc.body.firstElementChild as HTMLElement);
+  }
+
+  // Clamp logical caret safely
+  if (resolvedLogicalCaret) {
+    resolvedLogicalCaret.blockIndex = Math.max(
+      0,
+      Math.min(logicalBlocks.length - 1, resolvedLogicalCaret.blockIndex)
+    );
+    const maxLen = getElementPlainTextLength(logicalBlocks[resolvedLogicalCaret.blockIndex]);
+    resolvedLogicalCaret.charOffset = Math.max(0, Math.min(maxLen, resolvedLogicalCaret.charOffset));
   }
 
   const safeFont = sanitizeCssFontFamily(options.fontFamily, 'Courier New');
@@ -856,61 +1203,118 @@ export function paginateReferenciaHtmlInDom(
     : 12;
   const allowSplit = options.allowParagraphSplit !== false;
 
-  // Inner box inside double border = 190mm x 277mm minus padding
-  const innerWidthMm = Math.max(120, 189 - padXMm * 2);
-  const innerHeightMm = Math.max(150, 275 - padTopMm - padBottomMm - 4);
+  // Measure fallback millimeter-to-pixel sizes if live DOM metrics aren't provided
+  let usableWidthPx = options.metrics?.usableWidthPx;
+  let firstPageMaxPx = options.metrics?.firstPageMaxPx;
+  let nextPageMaxPx = options.metrics?.nextPageMaxPx;
+  const closingBlockHeightPx =
+    options.metrics?.closingBlockHeightPx && options.metrics.closingBlockHeightPx > 40
+      ? options.metrics.closingBlockHeightPx
+      : 245;
+
+  if (!usableWidthPx || !firstPageMaxPx || !nextPageMaxPx) {
+    const innerWidthMm = Math.max(120, 190 - padXMm * 2);
+    const innerHeightMm = Math.max(150, 277 - padTopMm - padBottomMm);
+    const ruler = document.createElement('div');
+    ruler.style.position = 'fixed';
+    ruler.style.left = '-99999px';
+    ruler.style.height = `${innerHeightMm}mm`;
+    ruler.style.width = `${innerWidthMm}mm`;
+    document.body.appendChild(ruler);
+    const rect = ruler.getBoundingClientRect();
+    document.body.removeChild(ruler);
+
+    const measuredW = Math.max(300, rect.width - 13);
+    const measuredH = Math.max(400, rect.height - 13);
+    const fallbackHeaderReserve =
+      (options.hasBodyHeader ? 46 : 0) +
+      (options.hasElogioHeading ? 30 + headingGapPt * 1.33 : 0);
+
+    usableWidthPx = usableWidthPx || measuredW;
+    firstPageMaxPx = firstPageMaxPx || Math.max(300, measuredH - fallbackHeaderReserve - 2);
+    nextPageMaxPx = nextPageMaxPx || Math.max(300, measuredH - 2);
+  }
 
   const host = document.createElement('div');
   host.style.position = 'fixed';
   host.style.left = '-99999px';
   host.style.top = '0';
-  host.style.width = `${innerWidthMm}mm`;
+  host.style.width = `${usableWidthPx}px`;
+  host.style.boxSizing = 'border-box';
   host.style.visibility = 'hidden';
   host.style.pointerEvents = 'none';
   host.style.fontFamily = `'${safeFont}', 'Courier New', monospace`;
   host.style.fontSize = safeSize;
   host.style.lineHeight = safeLH;
   host.style.textAlign = 'justify';
+  host.style.wordBreak = 'break-word';
   host.className = 'referencia-editor';
   host.style.setProperty('--ref-indent', `${options.paragraphIndentCm}cm`);
   host.style.setProperty('--ref-para-gap', `${options.paragraphSpacingPt}pt`);
 
-  // Measure millimeter to pixel ratio accurately
-  const ruler = document.createElement('div');
-  ruler.style.position = 'fixed';
-  ruler.style.left = '-99999px';
-  ruler.style.height = `${innerHeightMm}mm`;
-  ruler.style.width = '1mm';
-  document.body.appendChild(ruler);
-  const fullBodyHeightPx = ruler.getBoundingClientRect().height || 952;
-  document.body.removeChild(ruler);
-
-  const firstPageHeaderReservePx =
-    (options.hasBodyHeader ? 54 : 0) +
-    (options.hasElogioHeading ? 34 + headingGapPt * 1.33 : 0);
-  const firstPageMaxPx = Math.max(360, fullBodyHeightPx - firstPageHeaderReservePx);
-  const nextPageMaxPx = Math.max(360, fullBodyHeightPx - 8);
-
   document.body.appendChild(host);
+
+  interface QueueItem {
+    el: HTMLElement;
+    logicalBlockIndex: number;
+    baseOffsetInLogical: number;
+  }
 
   const pages: string[] = [];
   let currentEls: HTMLElement[] = [];
+  let mappedCaret: PageCaretAddress | null = null;
+  let lastPageUsedHeightPx = 0;
 
-  const flushPage = () => {
+  const flushPage = (isFinal = false) => {
     if (currentEls.length > 0) {
+      if (isFinal) {
+        lastPageUsedHeightPx = host.scrollHeight;
+      }
       pages.push(currentEls.map((e) => e.outerHTML).join(''));
       currentEls = [];
       host.innerHTML = '';
     }
   };
 
-  const queue: HTMLElement[] = [...allBlocks];
+  const placeItemOnCurrentPage = (item: QueueItem) => {
+    const pageIndex = pages.length;
+    const blockIndexInPage = currentEls.length;
+    currentEls.push(item.el);
+
+    if (
+      resolvedLogicalCaret &&
+      resolvedLogicalCaret.blockIndex === item.logicalBlockIndex &&
+      mappedCaret === null
+    ) {
+      const localOffset = Math.max(0, resolvedLogicalCaret.charOffset - item.baseOffsetInLogical);
+      mappedCaret = {
+        pageIndex,
+        blockIndexInPage,
+        charOffset: localOffset,
+      };
+    }
+  };
+
+  const queue: QueueItem[] = logicalBlocks.map((el, idx) => ({
+    el,
+    logicalBlockIndex: idx,
+    baseOffsetInLogical: 0,
+  }));
 
   try {
     let safety = 0;
-    while (queue.length > 0 && safety < 2000) {
+    while (queue.length > 0 && safety < 2500) {
       safety += 1;
-      const block = queue.shift()!;
+      const item = queue.shift()!;
+      const block = item.el;
+
+      // Honor manual page breaks (created by "Cortar p/ próx. folha" or "+ Folha")
+      if (block.getAttribute('data-ref-break-before') === 'true' && currentEls.length > 0) {
+        flushPage(false);
+        queue.unshift(item);
+        continue;
+      }
+
       const clone = block.cloneNode(true) as HTMLElement;
       host.appendChild(clone);
       const maxH = pages.length === 0 ? firstPageMaxPx : nextPageMaxPx;
@@ -918,34 +1322,81 @@ export function paginateReferenciaHtmlInDom(
       if (host.scrollHeight > maxH) {
         host.removeChild(clone);
 
-        if (allowSplit && block.tagName.toUpperCase() === 'P') {
+        if (allowSplit && block.tagName.toUpperCase() === 'P' && !isEmptyParagraphBlock(block)) {
           const splitResult = trySplitParagraphToFit(block, host, maxH);
           if (splitResult) {
+            const pageIndex = pages.length;
+            const blockIndexInPage = currentEls.length;
+
+            if (
+              resolvedLogicalCaret &&
+              resolvedLogicalCaret.blockIndex === item.logicalBlockIndex &&
+              mappedCaret === null
+            ) {
+              const relOffset = resolvedLogicalCaret.charOffset - item.baseOffsetInLogical;
+              if (relOffset <= splitResult.splitCharPos) {
+                mappedCaret = {
+                  pageIndex,
+                  blockIndexInPage,
+                  charOffset: Math.max(0, relOffset),
+                };
+              }
+            }
+
             currentEls.push(splitResult.first);
-            flushPage();
-            queue.unshift(splitResult.second);
+            flushPage(false);
+            queue.unshift({
+              el: splitResult.second,
+              logicalBlockIndex: item.logicalBlockIndex,
+              baseOffsetInLogical:
+                item.baseOffsetInLogical + splitResult.splitCharPos + splitResult.trimmedLeadSpaces,
+            });
             continue;
           }
         }
 
         if (currentEls.length > 0) {
-          flushPage();
-          queue.unshift(block);
+          flushPage(false);
+          queue.unshift(item);
         } else {
-          // Single block taller than an entire empty page (e.g., list or unsplittable block)
+          // Single unsplittable block taller than a full empty page
           host.appendChild(clone);
-          currentEls.push(block);
+          placeItemOnCurrentPage(item);
         }
       } else {
-        currentEls.push(block);
+        placeItemOnCurrentPage(item);
       }
     }
-    flushPage();
+    flushPage(true);
   } finally {
     document.body.removeChild(host);
   }
 
-  return pages.length > 0 ? pages : ['<p><br></p>'];
+  const finalPages = pages.length > 0 ? pages : ['<p><br></p>'];
+  const lastPageMaxPx = finalPages.length === 1 ? firstPageMaxPx : nextPageMaxPx;
+  const closingNeedsSeparatePage = lastPageUsedHeightPx + closingBlockHeightPx > lastPageMaxPx;
+
+  return {
+    pagesHtml: finalPages,
+    mappedCaret,
+    closingNeedsSeparatePage,
+    lastPageUsedHeightPx,
+  };
+}
+
+/**
+ * Convenience wrapper for file imports and one-click "Repaginar A4" cleanup.
+ */
+export function paginateReferenciaHtmlInDom(
+  pagesHtml: string[],
+  options: Omit<ReflowReferenciaOptions, 'caret' | 'logicalCaret'>
+): string[] {
+  const result = reflowReferenciaPagesWithCaret(pagesHtml, {
+    ...options,
+    preserveEmptySpacers: options.preserveEmptySpacers ?? false,
+    clearManualBreaks: options.clearManualBreaks ?? true,
+  });
+  return result.pagesHtml;
 }
 
 export function inferElogioCategoryFromRank(rank: string): string {
