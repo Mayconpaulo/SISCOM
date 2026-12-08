@@ -1,9 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell,
-  BellRing,
   Calendar as CalendarIcon,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -14,10 +11,8 @@ import {
   CloudUpload,
   Copy,
   ExternalLink,
-  FileText,
   History,
   Layers,
-  Link2,
   Lock,
   MapPin,
   Paperclip,
@@ -25,10 +20,8 @@ import {
   Plus,
   RefreshCw,
   Repeat,
-  RotateCcw,
   Search,
   Settings2,
-  ShieldAlert,
   Trash2,
   Unlink,
   Users,
@@ -51,11 +44,9 @@ import {
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import {
   AgendaEventModal,
-  CategoryDotLabel,
   EventFormValues,
   GoogleActionConfirmModal,
   PendingGoogleConfirmation,
-  ResponsibleInline,
   ScopeBadge,
 } from './AgendaEventModal';
 import { AgendaAttachmentPreviewModal } from './AgendaAttachmentPreviewModal';
@@ -74,11 +65,7 @@ import {
   updateAgendaEvent,
 } from './agendaStore';
 import {
-  AGENDA_CATEGORIES,
-  AGENDA_CATEGORY_MAP,
-  AGENDA_STATUS_LABELS,
   AgendaAuditLog,
-  AgendaCategory,
   AgendaEvent,
   AgendaIntegrationConfig,
   DEFAULT_INSTITUTIONAL_CALENDAR_EMAIL,
@@ -94,7 +81,6 @@ import {
   parseAttendeesJson,
   parseContactsCacheJson,
   parseEventDate,
-  parseRemindersJson,
 } from './agendaTypes';
 import {
   CalendarUnauthorizedDomainError,
@@ -288,7 +274,6 @@ export function AgendaComsoc() {
   const [viewMode, setViewMode] = useState<AgendaViewMode>('month');
   const [anchorDate, setAnchorDate] = useState<Date>(() => startOfDay(new Date()));
   const [selectedDay, setSelectedDay] = useState<Date>(() => startOfDay(new Date()));
-  const [categoryFilter, setCategoryFilter] = useState<'all' | AgendaCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [historySubTab, setHistorySubTab] = useState<'events' | 'audit'>('events');
 
@@ -329,17 +314,6 @@ export function AgendaComsoc() {
     domain: string;
     consoleUrl: string;
   } | null>(null);
-
-  // Browser notification state
-  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(
-    () => {
-      if (typeof window === 'undefined' || !('Notification' in window)) {
-        return 'unsupported';
-      }
-      return Notification.permission;
-    }
-  );
-  const notifiedIdsRef = useRef<Set<string>>(new Set());
 
   // Open new event modal directly when triggered by the mobile Speed Dial shortcut
   useEffect(() => {
@@ -753,8 +727,7 @@ export function AgendaComsoc() {
   // Triage classification (Swipe Right = COMSOC, Swipe Left = General)
   const handleClassifyTriage = async (
     ev: AgendaEvent,
-    decision: 'comsoc' | 'general',
-    category: AgendaCategory
+    decision: 'comsoc' | 'general'
   ) => {
     if (!account) return;
     setTriageBusyId(ev.id);
@@ -764,11 +737,10 @@ export function AgendaComsoc() {
         ev.id,
         {
           comsocScope: decision,
-          category: decision === 'comsoc' ? category : ev.category,
         },
         account,
         decision === 'comsoc'
-          ? `Triagem: "${ev.title}" aprovada para o Calendário COMSOC (${AGENDA_CATEGORY_MAP[category]?.shortLabel || category}).`
+          ? `Triagem: "${ev.title}" aprovada para o Calendário COMSOC.`
           : `Triagem: "${ev.title}" mantida apenas no Calendário Geral.`
       );
     } catch (err) {
@@ -802,19 +774,18 @@ export function AgendaComsoc() {
     }
   };
 
-  // Filtered events according to active scope (Calendário COMSOC vs Calendário Geral), category & search
+  // Filtered events according to active scope (Calendário COMSOC vs Calendário Geral) & search
   const visibleEvents = useMemo(() => {
     return events
       .filter((ev) => {
         const scope = getEffectiveComsocScope(ev);
         if (calendarScope === 'comsoc' && scope !== 'comsoc') return false;
-        if (categoryFilter !== 'all' && ev.category !== categoryFilter) return false;
         if (searchQuery.trim()) {
           const q = searchQuery.trim().toLowerCase();
           const attendeesText = parseAttendeesJson(ev.attendeesJson)
             .map((a) => `${a.displayName || ''} ${a.email}`)
             .join(' ');
-          const hay = `${ev.title} ${ev.location} ${ev.responsibles} ${ev.description} ${attendeesText}`.toLowerCase();
+          const hay = `${ev.title} ${ev.location} ${ev.description} ${attendeesText}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -824,61 +795,7 @@ export function AgendaComsoc() {
           parseEventDate(a.startAt, a.allDay, false).getTime() -
           parseEventDate(b.startAt, b.allDay, false).getTime()
       );
-  }, [events, calendarScope, categoryFilter, searchQuery]);
-
-  // Active Reminders (respecting COMSOC calendar focus when in COMSOC mode)
-  const activeReminders = useMemo(() => {
-    const now = Date.now();
-    return visibleEvents
-      .filter((ev) => {
-        if (ev.status !== 'agendado') return false;
-        const reminders = parseRemindersJson(ev.remindersJson, ev.reminderMinutes);
-        const maxMinutes = reminders.reduce((acc, r) => Math.max(acc, r.minutes), 0);
-        if (maxMinutes <= 0) return false;
-        const startMs = parseEventDate(ev.startAt, ev.allDay, false).getTime();
-        return startMs >= now - 15 * 60_000 && startMs - now <= maxMinutes * 60_000;
-      })
-      .sort(
-        (a, b) =>
-          parseEventDate(a.startAt, a.allDay, false).getTime() -
-          parseEventDate(b.startAt, b.allDay, false).getTime()
-      );
-  }, [visibleEvents]);
-
-  // Browser notification trigger
-  useEffect(() => {
-    if (
-      notifPermission !== 'granted' ||
-      typeof window === 'undefined' ||
-      !('Notification' in window)
-    ) {
-      return;
-    }
-    activeReminders.forEach((ev) => {
-      if (notifiedIdsRef.current.has(ev.id)) return;
-      notifiedIdsRef.current.add(ev.id);
-      const start = parseEventDate(ev.startAt, ev.allDay, false);
-      const timeText = ev.allDay ? 'Dia inteiro' : formatTimeShort(start);
-      try {
-        new Notification(`COMSOC · ${ev.title}`, {
-          body: `${start.toLocaleDateString('pt-BR')} às ${timeText}${ev.location ? ` · ${ev.location}` : ''}`,
-          icon: '/assets/logo_arma_comunicacoes.png',
-        });
-      } catch {
-        // Ignore notification errors in restricted iframes
-      }
-    });
-  }, [activeReminders, notifPermission]);
-
-  const handleEnableBrowserNotifications = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    try {
-      const result = await Notification.requestPermission();
-      setNotifPermission(result);
-    } catch {
-      // Ignore
-    }
-  };
+  }, [events, calendarScope, searchQuery]);
 
   // History list (completed, cancelled, or past events within the selected scope)
   const historyEvents = useMemo(() => {
@@ -911,15 +828,15 @@ export function AgendaComsoc() {
     setModalOpen(true);
   };
 
-  // Submit 6-Card Create/Edit Form (ALWAYS requires explicit confirmation before mutating Google Calendar!)
+  // Submit Create/Edit Form (Google Calendar sync is ALWAYS active)
   const handleFormSubmit = async (values: EventFormValues) => {
     if (!account) return;
     setModalError(null);
     setErrorMsg(null);
 
-    const baseInput = formValuesToEventInput(values);
-    const canSyncNow = values.syncWithGoogle && googleSession.connected && Boolean(linkedCalendarId);
-    const shouldQueueForGoogle = values.syncWithGoogle && !googleSession.connected;
+    const baseInput = formValuesToEventInput({ ...values, syncWithGoogle: true });
+    const canSyncNow = googleSession.connected && Boolean(linkedCalendarId);
+    const shouldQueueForGoogle = !googleSession.connected;
 
     // Case 1: Editing an existing event
     if (editingEvent) {
@@ -1307,27 +1224,6 @@ export function AgendaComsoc() {
     });
   };
 
-  const handleToggleCompleted = async (ev: AgendaEvent) => {
-    if (!account) return;
-    const nextStatus = ev.status === 'realizado' ? 'agendado' : 'realizado';
-    try {
-      await updateAgendaEvent(
-        ev.id,
-        { status: nextStatus },
-        account,
-        nextStatus === 'realizado'
-          ? `Atividade concluída: "${ev.title}"`
-          : `Atividade reaberta: "${ev.title}"`
-      );
-      setNotice(
-        nextStatus === 'realizado'
-          ? `"${ev.title}" marcada como realizada e registrada no Histórico.`
-          : `"${ev.title}" reaberta como agendada.`
-      );
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erro ao atualizar situação.');
-    }
-  };
 
   // Date navigation
   const handleNavigateDate = (direction: -1 | 1) => {
@@ -1366,30 +1262,29 @@ export function AgendaComsoc() {
 
   // Rich Event Card renderer
   const renderEventCard = (ev: AgendaEvent, compact = false) => {
-    const catMeta = AGENDA_CATEGORY_MAP[ev.category] || AGENDA_CATEGORY_MAP.outros;
-    const isCompleted = ev.status === 'realizado';
-    const isCancelled = ev.status === 'cancelado';
     const scope = getEffectiveComsocScope(ev);
     const start = parseEventDate(ev.startAt, ev.allDay, false);
     const end = parseEventDate(ev.endAt, ev.allDay, true);
     const attendees = parseAttendeesJson(ev.attendeesJson);
     const attachments = parseAttachmentsJson(ev.attachmentsJson);
-    const reminders = parseRemindersJson(ev.remindersJson, ev.reminderMinutes);
     const googleColorHex = getGoogleColorHex(ev.colorId);
+    const defaultBorderClass =
+      scope === 'pending'
+        ? 'border-l-[#E5C17B]'
+        : scope === 'general'
+          ? 'border-l-[#93B7D8]'
+          : 'border-l-[#C8A461]';
 
     return (
       <article
         key={ev.id}
-        className={`rounded-xl border border-white/[0.12] border-l-[3px] ${catMeta.borderClass} bg-[#0E1612]/52 backdrop-blur-md p-3.5 sm:p-4 space-y-2.5 transition-colors hover:border-white/22 shadow-[inset_0_1px_0_rgba(255,250,236,0.12)] ${
-          isCancelled ? 'opacity-65' : ''
-        }`}
+        className={`rounded-xl border border-white/[0.12] border-l-[3px] ${defaultBorderClass} bg-[#0E1612]/52 backdrop-blur-md p-3.5 sm:p-4 space-y-2.5 transition-colors hover:border-white/22 shadow-[inset_0_1px_0_rgba(255,250,236,0.12)]`}
         style={googleColorHex ? { borderLeftColor: googleColorHex } : undefined}
       >
         <div className="flex items-start justify-between gap-2.5">
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <ScopeBadge scope={scope} />
-              <CategoryDotLabel category={ev.category} />
 
               {ev.pendingGoogleSync ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#E5C17B]/40 bg-[#2A2210] text-[10px] font-mono text-[#F4E6C4]">
@@ -1421,25 +1316,9 @@ export function AgendaComsoc() {
                   Recorrente
                 </span>
               )}
-
-              {ev.status !== 'agendado' && (
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase tracking-wider ${
-                    isCompleted
-                      ? 'bg-[#2D5A43]/30 text-[#A7D3BA] border border-[#83B499]/30'
-                      : 'bg-red-950/40 text-red-200 border border-red-400/25'
-                  }`}
-                >
-                  {AGENDA_STATUS_LABELS[ev.status]}
-                </span>
-              )}
             </div>
 
-            <h4
-              className={`font-display text-sm sm:text-[15px] font-semibold leading-snug ${
-                isCancelled ? 'line-through text-[#98A89F]' : 'text-[#F4E6C4]'
-              }`}
-            >
+            <h4 className="font-display text-sm sm:text-[15px] font-semibold leading-snug text-[#F4E6C4]">
               {ev.title}
             </h4>
           </div>
@@ -1469,8 +1348,6 @@ export function AgendaComsoc() {
             </a>
           )}
 
-          <ResponsibleInline text={ev.responsibles} />
-
           {attendees.length > 0 && (
             <span
               title={attendees.map((a) => a.displayName || a.email).join(', ')}
@@ -1478,19 +1355,6 @@ export function AgendaComsoc() {
             >
               <Users className="w-3 h-3 text-[#E5C17B]" />
               {attendees.length} convidado{attendees.length === 1 ? '' : 's'}
-            </span>
-          )}
-
-          {reminders.length > 0 && ev.status === 'agendado' && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-[#98A89F]">
-              <Bell className="w-3 h-3 text-[#C8A461]" />
-              {reminders.length === 1
-                ? reminders[0].minutes >= 1440
-                  ? `${Math.round(reminders[0].minutes / 1440)}d antes`
-                  : reminders[0].minutes >= 60
-                    ? `${Math.round(reminders[0].minutes / 60)}h antes`
-                    : `${reminders[0].minutes}min antes`
-                : `${reminders.length} avisos`}
             </span>
           )}
 
@@ -1562,25 +1426,6 @@ export function AgendaComsoc() {
             >
               <Layers className="w-3.5 h-3.5 text-[#E5C17B]" />
               <span>{scope === 'comsoc' ? 'Só Geral' : 'P/ COMSOC'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleToggleCompleted(ev)}
-              title={isCompleted ? 'Reabrir atividade' : 'Marcar como realizada'}
-              className="siscom-btn siscom-btn-secondary !min-h-[32px] !px-2.5 text-[11px]"
-            >
-              {isCompleted ? (
-                <>
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reabrir</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#83B499]" />
-                  <span>Concluir</span>
-                </>
-              )}
             </button>
 
             <button
@@ -1863,7 +1708,7 @@ export function AgendaComsoc() {
             <TabletRibbonDivider />
 
             <TabletRibbonGroup>
-              <div className="relative flex items-center w-[190px] shrink-0">
+              <div className="relative flex items-center w-[210px] shrink-0">
                 <Search className="w-3.5 h-3.5 text-[#7F9187] absolute left-3 pointer-events-none" />
                 <input
                   type="text"
@@ -1874,20 +1719,6 @@ export function AgendaComsoc() {
                   className="siscom-input !min-h-[40px] !pl-8 !pr-3 text-xs"
                 />
               </div>
-
-              <select
-                aria-label="Filtrar por categoria"
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value as 'all' | AgendaCategory)}
-                className="siscom-input !w-[164px] !min-h-[40px] !px-2.5 text-xs shrink-0"
-              >
-                <option value="all">Todas categorias</option>
-                {AGENDA_CATEGORIES.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.shortLabel || cat.label}
-                  </option>
-                ))}
-              </select>
             </TabletRibbonGroup>
 
             <TabletRibbonDivider />
@@ -1998,8 +1829,8 @@ export function AgendaComsoc() {
               </div>
             </div>
 
-            {/* Search & Category Filters */}
-            <div className="siscom-card p-3.5 space-y-2.5">
+            {/* Search Filter */}
+            <div className="siscom-card p-3.5">
               <div className="relative">
                 <Search className="w-4 h-4 text-[#697870] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -2010,20 +1841,6 @@ export function AgendaComsoc() {
                   className="siscom-input !pl-10 !min-h-[40px] text-xs"
                 />
               </div>
-
-              <select
-                aria-label="Filtrar por categoria"
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value as 'all' | AgendaCategory)}
-                className="siscom-input !min-h-[40px] text-xs"
-              >
-                <option value="all">Todas as categorias da COMSOC</option>
-                {AGENDA_CATEGORIES.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.label}
-                  </option>
-                ))}
-              </select>
             </div>
 
             {/* Institutional Google Calendar Strip */}
@@ -2254,47 +2071,6 @@ export function AgendaComsoc() {
             </SiscomAlert>
           )}
 
-          {/* Active Reminders Strip */}
-          {activeReminders.length > 0 && (
-            <div className="rounded-xl border border-[#C29B56]/40 bg-gradient-to-r from-[#221D12] via-[#1A1A14] to-[#121815] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-lg bg-[#C29B56]/20 border border-[#C29B56]/40 flex items-center justify-center text-[#E5C17B] shrink-0">
-                  <BellRing className="w-4 h-4" />
-                </div>
-                <div className="space-y-0.5">
-                  <p className="text-xs font-display font-semibold text-[#F4E6C4]">
-                    {activeReminders.length === 1
-                      ? 'Lembrete ativo da Agenda'
-                      : `${activeReminders.length} lembretes ativos`}
-                  </p>
-                  <p className="text-xs text-[#C6D4CC]">
-                    {activeReminders.slice(0, 2).map((ev, idx) => {
-                      const dt = parseEventDate(ev.startAt, ev.allDay, false);
-                      return (
-                        <span key={ev.id}>
-                          {idx > 0 ? ' · ' : ''}
-                          <strong className="text-[#E5C17B]">{ev.title}</strong> (
-                          {ev.allDay ? 'Dia inteiro' : formatTimeShort(dt)})
-                        </span>
-                      );
-                    })}
-                    {activeReminders.length > 2 ? ` e +${activeReminders.length - 2}` : ''}
-                  </p>
-                </div>
-              </div>
-
-              {notifPermission === 'default' && (
-                <button
-                  type="button"
-                  onClick={() => void handleEnableBrowserNotifications()}
-                  className="siscom-btn siscom-btn-gold !min-h-[36px] text-xs shrink-0"
-                >
-                  <Bell className="w-3.5 h-3.5" />
-                  <span>Ativar alertas do navegador</span>
-                </button>
-              )}
-            </div>
-          )}
 
           {/* View Mode & Date Navigation Header */}
           <section className="siscom-card p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
@@ -2401,9 +2177,14 @@ export function AgendaComsoc() {
 
                     <div className="space-y-1 w-full overflow-hidden">
                       {dayEvents.slice(0, 3).map((ev) => {
-                        const cat = AGENDA_CATEGORY_MAP[ev.category] || AGENDA_CATEGORY_MAP.outros;
                         const customColor = getGoogleColorHex(ev.colorId);
                         const scope = getEffectiveComsocScope(ev);
+                        const defaultDotClass =
+                          scope === 'pending'
+                            ? 'bg-[#E5C17B]'
+                            : scope === 'general'
+                              ? 'bg-[#93B7D8]'
+                              : 'bg-[#C8A461]';
                         return (
                           <div
                             key={ev.id}
@@ -2417,7 +2198,7 @@ export function AgendaComsoc() {
                           >
                             <span
                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                customColor ? '' : cat.dotClass
+                                customColor ? '' : defaultDotClass
                               }`}
                               style={customColor ? { backgroundColor: customColor } : undefined}
                             />
@@ -2484,16 +2265,21 @@ export function AgendaComsoc() {
                 ) : (
                   <div className="space-y-2">
                     {dayEvents.map((ev) => {
-                      const cat = AGENDA_CATEGORY_MAP[ev.category] || AGENDA_CATEGORY_MAP.outros;
                       const start = parseEventDate(ev.startAt, ev.allDay, false);
                       const customColor = getGoogleColorHex(ev.colorId);
                       const scope = getEffectiveComsocScope(ev);
+                      const defaultBorderClass =
+                        scope === 'pending'
+                          ? 'border-l-[#E5C17B]'
+                          : scope === 'general'
+                            ? 'border-l-[#93B7D8]'
+                            : 'border-l-[#C8A461]';
                       return (
                         <button
                           key={ev.id}
                           type="button"
                           onClick={() => openEditModal(ev)}
-                          className={`w-full text-left rounded-lg border border-white/[0.12] border-l-[3px] ${cat.borderClass} bg-black/28 hover:bg-white/[0.06] p-2 space-y-1 hover:border-white/25 cursor-pointer transition-colors`}
+                          className={`w-full text-left rounded-lg border border-white/[0.12] border-l-[3px] ${defaultBorderClass} bg-black/28 hover:bg-white/[0.06] p-2 space-y-1 hover:border-white/25 cursor-pointer transition-colors`}
                           style={customColor ? { borderLeftColor: customColor } : undefined}
                         >
                           <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-[#C8A461]">
@@ -2630,12 +2416,11 @@ export function AgendaComsoc() {
         onClassify={handleClassifyTriage}
       />
 
-      {/* 6-Card Create / Edit Activity Modal */}
+      {/* 3-Step Create / Edit Activity Modal */}
       <AgendaEventModal
         open={modalOpen}
         editingEvent={editingEvent}
         defaultDate={selectedDay}
-        defaultComsocScope={calendarScope}
         googleConnected={googleSession.connected}
         linkedCalendarLabel={linkedCalendarSummary}
         contactSuggestions={contactSuggestions}

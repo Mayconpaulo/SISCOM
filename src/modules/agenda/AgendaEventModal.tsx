@@ -2,12 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
-  Bell,
   Calendar as CalendarIcon,
   Check,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Cloud,
   ExternalLink,
   FileText,
   Image as ImageIcon,
@@ -17,7 +17,6 @@ import {
   Plus,
   RefreshCw,
   Repeat,
-  Shield,
   Trash2,
   Upload,
   UserPlus,
@@ -33,9 +32,6 @@ import {
   useWindowFileDrop,
 } from '../../shared/useWindowFileDrop';
 import {
-  AGENDA_CATEGORIES,
-  AGENDA_CATEGORY_MAP,
-  AGENDA_STATUS_LABELS,
   AgendaCategory,
   AgendaEvent,
   AgendaStatus,
@@ -49,14 +45,12 @@ import {
   GoogleEventVisibility,
   GoogleSendUpdates,
   RECURRENCE_OPTIONS,
-  REMINDER_OPTIONS,
   formatLocalDateKey,
   formatTimeShort,
   getEffectiveComsocScope,
   parseAttachmentsJson,
   parseAttendeesJson,
   parseEventDate,
-  parseRemindersJson,
 } from './agendaTypes';
 import { auth } from '../../core/auth/firebase';
 import { uploadFileToGoogleDriveForEvent } from './googleCalendarService';
@@ -101,7 +95,6 @@ interface AgendaEventModalProps {
   open: boolean;
   editingEvent: AgendaEvent | null;
   defaultDate: Date;
-  defaultComsocScope: 'comsoc' | 'general';
   googleConnected: boolean;
   linkedCalendarLabel: string;
   contactSuggestions: GoogleContactSuggestion[];
@@ -113,57 +106,48 @@ interface AgendaEventModalProps {
   onSubmit: (values: EventFormValues) => void;
 }
 
-interface WizardCardDef {
+interface RegistrationStepDef {
   id: number;
+  stepNum: string;
   short: string;
   title: string;
+  subtitle: string;
 }
 
-const WIZARD_CARDS: readonly WizardCardDef[] = [
+const REGISTRATION_STEPS: readonly RegistrationStepDef[] = [
   {
     id: 0,
-    short: '1. Essencial',
-    title: 'Identificação e Cor',
+    stepNum: '01',
+    short: 'Atividade e Data',
+    title: 'Atividade, Data e Cor',
+    subtitle: 'Defina o nome, o período e a cor de identificação na agenda.',
   },
   {
     id: 1,
-    short: '2. Data',
-    title: 'Data, Horário e Repetição',
+    stepNum: '02',
+    short: 'Local e Convidados',
+    title: 'Localização, Meet e Convidados',
+    subtitle: 'Informe onde será a atividade e adicione quem deve ser convidado.',
   },
   {
     id: 2,
-    short: '3. Local/Meet',
-    title: 'Localização e Google Meet',
-  },
-  {
-    id: 3,
-    short: '4. Pessoas',
-    title: 'Pessoas e Equipe',
-  },
-  {
-    id: 4,
-    short: '5. Anexos',
-    title: 'Descrição e Anexos',
-  },
-  {
-    id: 5,
-    short: '6. Avisos',
-    title: 'Lembretes e Visibilidade',
+    stepNum: '03',
+    short: 'Descrição e Anexos',
+    title: 'Descrição e Documentos',
+    subtitle: 'Acrescente observações, fotos, PDFs ou links úteis.',
   },
 ];
 
 function buildInitialValues(
   editingEvent: AgendaEvent | null,
-  defaultDate: Date,
-  defaultComsocScope: 'comsoc' | 'general',
-  googleConnected: boolean
+  defaultDate: Date
 ): EventFormValues {
   if (!editingEvent) {
     const dayKey = formatLocalDateKey(defaultDate);
     return {
       title: '',
-      comsocScope: defaultComsocScope,
-      category: 'solenidade',
+      comsocScope: 'comsoc',
+      category: 'outros',
       status: 'agendado',
       colorId: '',
       allDay: false,
@@ -183,7 +167,7 @@ function buildInitialValues(
       sendUpdates: 'all',
       description: '',
       attachments: [],
-      reminders: [{ method: 'popup', minutes: 30 }],
+      reminders: [],
       transparency: 'opaque',
       visibility: 'default',
       syncWithGoogle: true,
@@ -197,8 +181,8 @@ function buildInitialValues(
   return {
     title: editingEvent.title,
     comsocScope: scope === 'general' ? 'general' : 'comsoc',
-    category: editingEvent.category,
-    status: editingEvent.status,
+    category: editingEvent.category || 'outros',
+    status: editingEvent.status || 'agendado',
     colorId: editingEvent.colorId || '',
     allDay: editingEvent.allDay,
     startDate: editingEvent.allDay
@@ -213,24 +197,18 @@ function buildInitialValues(
     location: editingEvent.location,
     createMeet: Boolean(editingEvent.createMeet || editingEvent.meetLink),
     meetLink: editingEvent.meetLink || '',
-    responsibles: editingEvent.responsibles,
+    responsibles: '',
     attendees: parseAttendeesJson(editingEvent.attendeesJson),
-    guestsCanModify: Boolean(editingEvent.guestsCanModify),
-    guestsCanInviteOthers: editingEvent.guestsCanInviteOthers !== false,
-    guestsCanSeeOtherGuests: editingEvent.guestsCanSeeOtherGuests !== false,
-    sendUpdates: editingEvent.sendUpdates === 'all' ? 'all' : 'none',
+    guestsCanModify: false,
+    guestsCanInviteOthers: true,
+    guestsCanSeeOtherGuests: true,
+    sendUpdates: 'all',
     description: editingEvent.description,
     attachments: parseAttachmentsJson(editingEvent.attachmentsJson),
-    reminders: parseRemindersJson(editingEvent.remindersJson, editingEvent.reminderMinutes),
-    transparency: editingEvent.transparency === 'transparent' ? 'transparent' : 'opaque',
-    visibility:
-      editingEvent.visibility === 'public' || editingEvent.visibility === 'private'
-        ? editingEvent.visibility
-        : 'default',
-    syncWithGoogle:
-      editingEvent.syncStatus === 'synced' ||
-      Boolean(editingEvent.pendingGoogleSync) ||
-      googleConnected,
+    reminders: [],
+    transparency: 'opaque',
+    visibility: 'default',
+    syncWithGoogle: true,
   };
 }
 
@@ -238,7 +216,6 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
   open,
   editingEvent,
   defaultDate,
-  defaultComsocScope,
   googleConnected,
   linkedCalendarLabel,
   contactSuggestions,
@@ -250,12 +227,12 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
   onSubmit,
 }) => {
   const [form, setForm] = useState<EventFormValues>(() =>
-    buildInitialValues(editingEvent, defaultDate, defaultComsocScope, googleConnected)
+    buildInitialValues(editingEvent, defaultDate)
   );
   const [step, setStep] = useState(0);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // People autocomplete input state
+  // Guest autocomplete input state
   const [guestQuery, setGuestQuery] = useState('');
   const [showGuestDropdown, setShowGuestDropdown] = useState(false);
 
@@ -275,10 +252,12 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
 
   useEffect(() => {
     if (open) {
-      setForm(buildInitialValues(editingEvent, defaultDate, defaultComsocScope, googleConnected));
+      setForm(buildInitialValues(editingEvent, defaultDate));
       setStep(0);
       setValidationError(null);
       setGuestQuery('');
+      setShowGuestDropdown(false);
+      setShowLocationSuggestions(false);
       setUploadError(null);
       setUploadNotice(null);
       setDragOverAttachment(false);
@@ -287,7 +266,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
       setManualLinkUrl('');
       sessionUploadedIdsRef.current = new Set();
     }
-  }, [open, editingEvent, defaultDate, defaultComsocScope, googleConnected]);
+  }, [open, editingEvent, defaultDate]);
 
   const filteredContacts = useMemo(() => {
     const existingEmails = new Set(form.attendees.map((a) => a.email.toLowerCase()));
@@ -373,7 +352,6 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
           } catch (driveErr) {
             driveFallbackReason =
               driveErr instanceof Error ? driveErr.message : 'erro no Google Drive';
-            // Fall back to direct SISCOM Cloud storage so the user never loses the file
             if (resolvedActor) {
               att = await uploadAgendaAttachmentToFirestore(file, resolvedActor);
               if (att.fileId) sessionUploadedIdsRef.current.add(att.fileId);
@@ -430,7 +408,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
     priority: 100,
     onDropFiles: (files) => {
       if (files.length === 0) return;
-      setStep(4);
+      setStep(2);
       void processSelectedAttachmentFiles(files);
     },
   });
@@ -460,47 +438,25 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
     setManualLinkUrl('');
   };
 
-  const addReminder = () => {
-    if (form.reminders.length >= 5) return;
-    setForm((p) => ({
-      ...p,
-      reminders: [...p.reminders, { method: 'popup', minutes: 15 }],
-    }));
-  };
-
-  const updateReminder = (index: number, patch: Partial<GoogleEventReminder>) => {
-    setForm((p) => ({
-      ...p,
-      reminders: p.reminders.map((r, idx) => (idx === index ? { ...r, ...patch } : r)),
-    }));
-  };
-
-  const removeReminder = (index: number) => {
-    setForm((p) => ({
-      ...p,
-      reminders: p.reminders.filter((_, idx) => idx !== index),
-    }));
-  };
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
 
     if (!form.title.trim()) {
       setStep(0);
-      setValidationError('Informe o título da atividade no Card 1.');
+      setValidationError('Informe o título da atividade.');
       return;
     }
 
     if (!form.startDate || !form.endDate) {
-      setStep(1);
-      setValidationError('Informe as datas de início e término no Card 2.');
+      setStep(0);
+      setValidationError('Informe as datas de início e término.');
       return;
     }
 
     if (form.allDay) {
       if (form.endDate < form.startDate) {
-        setStep(1);
+        setStep(0);
         setValidationError('A data de término não pode ser anterior à data de início.');
         return;
       }
@@ -508,37 +464,51 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
       const startIso = new Date(`${form.startDate}T${form.startTime}:00`);
       const endIso = new Date(`${form.endDate}T${form.endTime}:00`);
       if (Number.isNaN(startIso.getTime()) || Number.isNaN(endIso.getTime())) {
-        setStep(1);
+        setStep(0);
         setValidationError('Horário informado é inválido.');
         return;
       }
       if (endIso <= startIso) {
-        setStep(1);
+        setStep(0);
         setValidationError('O horário de término deve ser posterior ao início.');
         return;
       }
     }
 
-    onSubmit(form);
+    // Enforce standard defaults and mandatory Google Calendar sync on every submit
+    onSubmit({
+      ...form,
+      responsibles: '',
+      guestsCanModify: false,
+      guestsCanInviteOthers: true,
+      guestsCanSeeOtherGuests: true,
+      sendUpdates: 'all',
+      reminders: [],
+      transparency: 'opaque',
+      visibility: 'default',
+      syncWithGoogle: true,
+    });
   };
 
-  const currentCard = WIZARD_CARDS[step];
+  const currentStep = REGISTRATION_STEPS[step];
+  const selectedColorMeta = GOOGLE_EVENT_COLORS.find((c) => c.id === form.colorId);
 
-  // Visual filled indicator per card
-  const isCardFilled = (idx: number): boolean => {
+  const getStepBadge = (idx: number): string | null => {
+    if (idx === 1 && form.attendees.length > 0) return String(form.attendees.length);
+    if (idx === 2 && form.attachments.length > 0) return String(form.attachments.length);
+    return null;
+  };
+
+  const isStepFilled = (idx: number): boolean => {
     switch (idx) {
       case 0:
-        return Boolean(form.title.trim());
+        return Boolean(form.title.trim() && form.startDate && form.endDate);
       case 1:
-        return Boolean(form.startDate && form.endDate);
+        return Boolean(
+          form.location.trim() || form.createMeet || form.meetLink || form.attendees.length > 0
+        );
       case 2:
-        return Boolean(form.location.trim() || form.createMeet || form.meetLink);
-      case 3:
-        return Boolean(form.attendees.length > 0 || form.responsibles.trim());
-      case 4:
-        return Boolean(form.attachments.length > 0 || form.description.trim());
-      case 5:
-        return form.reminders.length > 0;
+        return Boolean(form.description.trim() || form.attachments.length > 0);
       default:
         return false;
     }
@@ -546,951 +516,752 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
 
   return (
     <>
-    <SiscomModal
-      open={open}
-      onClose={saving ? undefined : onClose}
-      dismissible={!saving}
-      title={editingEvent ? 'Editar atividade' : 'Nova atividade'}
-      maxWidthClass="max-w-2xl"
-    >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {(validationError || errorMsg) && (
-          <SiscomAlert tone="error" onDismiss={() => setValidationError(null)}>
-            {validationError || errorMsg}
-          </SiscomAlert>
-        )}
+      <SiscomModal
+        open={open}
+        onClose={saving ? undefined : onClose}
+        dismissible={!saving}
+        title={editingEvent ? 'Editar atividade' : 'Nova atividade'}
+        maxWidthClass="max-w-2xl"
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {(validationError || errorMsg) && (
+            <SiscomAlert tone="error" onDismiss={() => setValidationError(null)}>
+              {validationError || errorMsg}
+            </SiscomAlert>
+          )}
 
-        {/* Interactive Card Step Selector */}
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-          {WIZARD_CARDS.map((card, idx) => {
-            const active = idx === step;
-            const filled = isCardFilled(idx);
-            return (
-              <button
-                key={card.id}
-                type="button"
-                onClick={() => setStep(idx)}
-                className={`min-h-[38px] px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                  active
-                    ? 'bg-[#2D5A43]/85 backdrop-blur-md border-[#83B499]/50 text-white shadow-sm'
-                    : filled
-                      ? 'bg-[#15211B]/55 backdrop-blur-md border-[#C9A961]/34 text-[#F4E6C4] hover:border-[#C9A961]/60'
-                      : 'bg-black/30 backdrop-blur-md border-white/12 text-[#B8B3A6] hover:text-[#E8E4D8]'
-                }`}
-              >
-                <span className="truncate">{card.short}</span>
-                {filled && !active && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#E5C17B] shrink-0" />
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Active Card Surface */}
-        <div className="rounded-2xl siscom-liquid-subcard !border-[#C9A961]/28 p-4 sm:p-5 min-h-[300px] flex flex-col justify-between">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={step}
-              initial={{ opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.16 }}
-              className="space-y-4"
-            >
-              <div className="border-b border-white/8 pb-2.5">
-                <h3 className="font-display text-sm sm:text-base font-semibold text-[#F4E6C4]">
-                  {currentCard.title}
-                </h3>
-              </div>
-
-              {/* CARD 1: Identificação, Destino & Cor */}
-              {step === 0 && (
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label htmlFor="agenda-title" className="siscom-field-label">
-                      Título *
-                    </label>
-                    <input
-                      id="agenda-title"
-                      type="text"
-                      required
-                      maxLength={140}
-                      value={form.title}
-                      onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
-                      placeholder="Título da atividade"
-                      className="siscom-input"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="space-y-1.5">
-                      <label htmlFor="agenda-scope" className="siscom-field-label">
-                        Calendário no SISCOM
-                      </label>
-                      <select
-                        id="agenda-scope"
-                        value={form.comsocScope}
-                        onChange={(e) =>
-                          setForm((p) => ({
-                            ...p,
-                            comsocScope: e.target.value as 'comsoc' | 'general',
-                          }))
-                        }
-                        className="siscom-input text-xs"
-                      >
-                        <option value="comsoc">Calendário COMSOC (+ Geral)</option>
-                        <option value="general">Somente Calendário Geral</option>
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="agenda-category" className="siscom-field-label">
-                        Categoria COMSOC
-                      </label>
-                      <select
-                        id="agenda-category"
-                        value={form.category}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, category: e.target.value as AgendaCategory }))
-                        }
-                        className="siscom-input text-xs"
-                      >
-                        {AGENDA_CATEGORIES.map((cat) => (
-                          <option key={cat.id} value={cat.id}>
-                            {cat.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="agenda-status" className="siscom-field-label">
-                        Situação
-                      </label>
-                      <select
-                        id="agenda-status"
-                        value={form.status}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, status: e.target.value as AgendaStatus }))
-                        }
-                        className="siscom-input text-xs"
-                      >
-                        {(['agendado', 'realizado', 'cancelado'] as AgendaStatus[]).map((st) => (
-                          <option key={st} value={st}>
-                            {AGENDA_STATUS_LABELS[st]}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Google Calendar Color Swatches */}
-                  <div className="space-y-2">
-                    <span className="siscom-field-label">Cor</span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {GOOGLE_EVENT_COLORS.map((color) => {
-                        const selected = form.colorId === color.id;
-                        return (
-                          <button
-                            key={color.id || 'default'}
-                            type="button"
-                            title={color.label}
-                            onClick={() => setForm((p) => ({ ...p, colorId: color.id }))}
-                            className={`w-7 h-7 rounded-full flex items-center justify-center transition-transform cursor-pointer ${
-                              selected
-                                ? 'ring-2 ring-white ring-offset-2 ring-offset-[#0E1311] scale-110'
-                                : 'opacity-80 hover:opacity-100 hover:scale-105'
-                            }`}
-                            style={{ backgroundColor: color.hex }}
-                          >
-                            {selected && <Check className="w-3.5 h-3.5 text-white drop-shadow" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* CARD 2: Data, Horário e Recorrência */}
-              {step === 1 && (
-                <div className="space-y-4">
-                  <label className="inline-flex items-center gap-2.5 text-xs text-[#E4EAE6] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={form.allDay}
-                      onChange={(e) => setForm((p) => ({ ...p, allDay: e.target.checked }))}
-                      className="h-4 w-4 accent-[#2D5A43] cursor-pointer"
-                    />
-                    <span>Evento de dia inteiro</span>
-                  </label>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="space-y-1.5">
-                      <label htmlFor="agenda-start-date" className="siscom-field-label">
-                        Data inicial
-                      </label>
-                      <input
-                        id="agenda-start-date"
-                        type="date"
-                        required
-                        value={form.startDate}
-                        onChange={(e) => {
-                          const nextStart = e.target.value;
-                          setForm((p) => ({
-                            ...p,
-                            startDate: nextStart,
-                            endDate: p.endDate < nextStart ? nextStart : p.endDate,
-                          }));
-                        }}
-                        className="siscom-input text-xs"
-                      />
-                    </div>
-
-                    {!form.allDay && (
-                      <div className="space-y-1.5">
-                        <label htmlFor="agenda-start-time" className="siscom-field-label">
-                          Início
-                        </label>
-                        <input
-                          id="agenda-start-time"
-                          type="time"
-                          required
-                          value={form.startTime}
-                          onChange={(e) => setForm((p) => ({ ...p, startTime: e.target.value }))}
-                          className="siscom-input text-xs"
-                        />
-                      </div>
-                    )}
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="agenda-end-date" className="siscom-field-label">
-                        Data final
-                      </label>
-                      <input
-                        id="agenda-end-date"
-                        type="date"
-                        required
-                        value={form.endDate}
-                        onChange={(e) => setForm((p) => ({ ...p, endDate: e.target.value }))}
-                        className="siscom-input text-xs"
-                      />
-                    </div>
-
-                    {!form.allDay && (
-                      <div className="space-y-1.5">
-                        <label htmlFor="agenda-end-time" className="siscom-field-label">
-                          Término
-                        </label>
-                        <input
-                          id="agenda-end-time"
-                          type="time"
-                          required
-                          value={form.endTime}
-                          onChange={(e) => setForm((p) => ({ ...p, endTime: e.target.value }))}
-                          className="siscom-input text-xs"
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label htmlFor="agenda-recurrence" className="siscom-field-label inline-flex items-center gap-1.5">
-                      <Repeat className="w-3.5 h-3.5 text-[#C8A461]" />
-                      <span>Repetição</span>
-                    </label>
-                    <select
-                      id="agenda-recurrence"
-                      value={form.recurrenceRule}
-                      onChange={(e) => setForm((p) => ({ ...p, recurrenceRule: e.target.value }))}
-                      className="siscom-input text-xs"
+          {/* 3-Step Registration Flow Stepper */}
+          <div className="grid grid-cols-3 gap-2">
+            {REGISTRATION_STEPS.map((item, idx) => {
+              const active = idx === step;
+              const filled = isStepFilled(idx);
+              const countBadge = getStepBadge(idx);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setStep(idx)}
+                  className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-left transition-all flex items-center justify-between gap-1.5 cursor-pointer ${
+                    active
+                      ? 'bg-[#2D5A43]/90 backdrop-blur-md border-[#83B499]/55 text-white shadow-sm'
+                      : filled
+                        ? 'bg-[#15211B]/60 backdrop-blur-md border-[#C9A961]/35 text-[#F4E6C4] hover:border-[#C9A961]/60'
+                        : 'bg-black/30 backdrop-blur-md border-white/12 text-[#B8B3A6] hover:text-[#E8E4D8] hover:border-white/20'
+                  }`}
+                >
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 ${
+                        active
+                          ? 'bg-black/25 text-[#F4E6C4]'
+                          : filled
+                            ? 'bg-[#C9A961]/18 text-[#E5C17B]'
+                            : 'bg-white/8 text-[#98A89F]'
+                      }`}
                     >
-                      {RECURRENCE_OPTIONS.map((opt) => (
-                        <option key={opt.value || 'none'} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                      {item.stepNum}
+                    </span>
+                    <span className="text-[11px] sm:text-xs font-medium truncate">
+                      {item.short}
+                    </span>
                   </div>
+                  {countBadge ? (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#C9A961]/25 text-[#F4E6C4] text-[10px] font-mono shrink-0">
+                      {countBadge}
+                    </span>
+                  ) : filled && !active ? (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#E5C17B] shrink-0" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active Step Card Surface */}
+          <div className="rounded-2xl siscom-liquid-subcard !border-[#C9A961]/28 p-4 sm:p-5 min-h-[320px] flex flex-col justify-between">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={step}
+                initial={{ opacity: 0, x: 12 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -12 }}
+                transition={{ duration: 0.16 }}
+                className="space-y-4"
+              >
+                <div className="border-b border-white/8 pb-2.5">
+                  <h3 className="font-display text-sm sm:text-base font-semibold text-[#F4E6C4]">
+                    {currentStep.title}
+                  </h3>
+                  <p className="text-[11px] text-[#98A89F] mt-0.5">{currentStep.subtitle}</p>
                 </div>
-              )}
 
-              {/* CARD 3: Localização & Google Meet */}
-              {step === 2 && (
-                <div className="space-y-4">
-                  <div className="space-y-1.5 relative">
-                    <label htmlFor="agenda-location" className="siscom-field-label inline-flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-[#C8A461]" />
-                      <span>Localização</span>
-                    </label>
-                    <input
-                      id="agenda-location"
-                      type="text"
-                      maxLength={180}
-                      value={form.location}
-                      onFocus={() => setShowLocationSuggestions(true)}
-                      onBlur={() => setTimeout(() => setShowLocationSuggestions(false), 160)}
-                      onChange={(e) => setForm((p) => ({ ...p, location: e.target.value }))}
-                      placeholder="Local ou endereço"
-                      className="siscom-input"
-                    />
-
-                    {showLocationSuggestions && filteredLocations.length > 0 && (
-                      <div className="metal-elevated absolute z-30 left-0 right-0 top-full mt-1 rounded-xl overflow-hidden">
-                        <p className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-[#98A89F] border-b border-white/8">
-                          Locais usados na Agenda
-                        </p>
-                        {filteredLocations.map((loc) => (
-                          <button
-                            key={loc}
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              setForm((p) => ({ ...p, location: loc }));
-                              setShowLocationSuggestions(false);
-                            }}
-                            className="w-full px-3 py-2 text-left text-xs text-[#E4EAE6] hover:bg-[#2D5A43]/30 flex items-center gap-2 cursor-pointer"
-                          >
-                            <MapPin className="w-3.5 h-3.5 text-[#83B499] shrink-0" />
-                            <span className="truncate">{loc}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {form.location.trim() && (
-                      <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(form.location.trim())}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] text-[#E5C17B] hover:underline pt-1"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        <span>Conferir endereço no Google Maps</span>
-                      </a>
-                    )}
-                  </div>
-
-                  {/* Google Meet */}
-                  <div className="siscom-liquid-subcard rounded-xl p-4 space-y-2.5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <Video className="w-4 h-4 text-[#93B7D8] shrink-0" />
-                        <p className="text-xs font-semibold text-[#F4E6C4]">
-                          Google Meet
-                        </p>
-                      </div>
+                {/* STEP 1: Atividade, Data, Horário, Repetição e Cor */}
+                {step === 0 && (
+                  <div className="space-y-4">
+                    <div className="space-y-1.5">
+                      <label htmlFor="agenda-title" className="siscom-field-label">
+                        Título da atividade *
+                      </label>
                       <input
-                        type="checkbox"
-                        checked={form.createMeet}
-                        onChange={(e) => setForm((p) => ({ ...p, createMeet: e.target.checked }))}
-                        aria-label="Adicionar Google Meet"
-                        className="h-4 w-4 accent-[#2D5A43] mt-0.5 cursor-pointer"
+                        id="agenda-title"
+                        type="text"
+                        required
+                        autoFocus={!editingEvent}
+                        maxLength={140}
+                        value={form.title}
+                        onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
+                        placeholder="Ex.: Formatura do Dia do Soldado, Cobertura fotográfica..."
+                        className="siscom-input !min-h-[42px] text-sm"
                       />
                     </div>
 
-                    {form.meetLink && (
-                      <div className="pt-2 border-t border-white/8 flex items-center justify-between gap-2 text-xs">
-                        <span className="font-mono text-[#93B7D8] truncate">{form.meetLink}</span>
+                    {/* Date & Time Block */}
+                    <div className="rounded-xl border border-white/10 bg-black/25 p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E4EAE6]">
+                          <Clock className="w-3.5 h-3.5 text-[#E5C17B]" />
+                          <span>Data e horário</span>
+                        </span>
+                        <label className="inline-flex items-center gap-2 text-xs text-[#E4EAE6] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={form.allDay}
+                            onChange={(e) => setForm((p) => ({ ...p, allDay: e.target.checked }))}
+                            className="h-4 w-4 accent-[#C29B56] cursor-pointer"
+                          />
+                          <span>Dia inteiro</span>
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <label htmlFor="agenda-start-date" className="siscom-field-label">
+                              Início *
+                            </label>
+                            <input
+                              id="agenda-start-date"
+                              type="date"
+                              required
+                              value={form.startDate}
+                              onChange={(e) => {
+                                const nextStart = e.target.value;
+                                setForm((p) => ({
+                                  ...p,
+                                  startDate: nextStart,
+                                  endDate: p.endDate < nextStart ? nextStart : p.endDate,
+                                }));
+                              }}
+                              className="siscom-input !min-h-[38px] text-xs"
+                            />
+                          </div>
+                          {!form.allDay && (
+                            <div className="space-y-1">
+                              <label htmlFor="agenda-start-time" className="siscom-field-label">
+                                Hora
+                              </label>
+                              <input
+                                id="agenda-start-time"
+                                type="time"
+                                value={form.startTime}
+                                onChange={(e) =>
+                                  setForm((p) => ({ ...p, startTime: e.target.value }))
+                                }
+                                className="siscom-input !min-h-[38px] text-xs"
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <label htmlFor="agenda-end-date" className="siscom-field-label">
+                              Término *
+                            </label>
+                            <input
+                              id="agenda-end-date"
+                              type="date"
+                              required
+                              value={form.endDate}
+                              min={form.startDate}
+                              onChange={(e) => setForm((p) => ({ ...p, endDate: e.target.value }))}
+                              className="siscom-input !min-h-[38px] text-xs"
+                            />
+                          </div>
+                          {!form.allDay && (
+                            <div className="space-y-1">
+                              <label htmlFor="agenda-end-time" className="siscom-field-label">
+                                Hora
+                              </label>
+                              <input
+                                id="agenda-end-time"
+                                type="time"
+                                value={form.endTime}
+                                onChange={(e) => setForm((p) => ({ ...p, endTime: e.target.value }))}
+                                className="siscom-input !min-h-[38px] text-xs"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 pt-0.5">
+                        <label
+                          htmlFor="agenda-recurrence"
+                          className="siscom-field-label inline-flex items-center gap-1.5"
+                        >
+                          <Repeat className="w-3.5 h-3.5 text-[#E5C17B]" />
+                          <span>Repetição</span>
+                        </label>
+                        <select
+                          id="agenda-recurrence"
+                          value={form.recurrenceRule}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, recurrenceRule: e.target.value }))
+                          }
+                          className="siscom-input !min-h-[38px] text-xs"
+                        >
+                          {RECURRENCE_OPTIONS.map((opt) => (
+                            <option key={opt.value || 'none'} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Google Event Color Palette */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="siscom-field-label">Cor na agenda</span>
+                        <span className="text-[11px] font-mono text-[#98A89F]">
+                          {selectedColorMeta ? selectedColorMeta.label : 'Padrão'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setForm((p) => ({ ...p, colorId: '' }))}
+                          className={`px-2.5 h-8 rounded-lg border text-[11px] transition-all cursor-pointer ${
+                            !form.colorId
+                              ? 'border-[#E5C17B] bg-[#221D12] text-[#F4E6C4]'
+                              : 'border-white/10 bg-black/25 text-[#98A89F] hover:text-[#E4EAE6]'
+                          }`}
+                        >
+                          Padrão
+                        </button>
+                        {GOOGLE_EVENT_COLORS.map((color) => {
+                          const selected = form.colorId === color.id;
+                          return (
+                            <button
+                              key={color.id}
+                              type="button"
+                              title={color.label}
+                              aria-label={`Cor ${color.label}`}
+                              onClick={() => setForm((p) => ({ ...p, colorId: color.id }))}
+                              className={`w-7 h-7 rounded-full flex items-center justify-center transition-transform cursor-pointer ${
+                                selected
+                                  ? 'scale-110 ring-2 ring-[#F4E6C4] ring-offset-2 ring-offset-[#121815]'
+                                  : 'opacity-80 hover:opacity-100 hover:scale-105'
+                              }`}
+                              style={{ backgroundColor: color.hex }}
+                            >
+                              {selected && <Check className="w-3.5 h-3.5 text-white drop-shadow" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 2: Localização, Google Meet e Convidados */}
+                {step === 1 && (
+                  <div className="space-y-4">
+                    {/* Location */}
+                    <div className="space-y-1.5 relative">
+                      <label htmlFor="agenda-location" className="siscom-field-label">
+                        Localização
+                      </label>
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <MapPin className="w-4 h-4 text-[#C8A461] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="agenda-location"
+                            type="text"
+                            maxLength={180}
+                            value={form.location}
+                            onFocus={() => setShowLocationSuggestions(true)}
+                            onBlur={() => setTimeout(() => setShowLocationSuggestions(false), 180)}
+                            onChange={(e) => setForm((p) => ({ ...p, location: e.target.value }))}
+                            placeholder="Ex.: Pátio de Formaturas, Auditório do 4º BCom..."
+                            className="siscom-input !pl-9 !min-h-[40px] text-xs"
+                          />
+                        </div>
+                        {form.location.trim() && (
+                          <a
+                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                              form.location.trim()
+                            )}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Abrir endereço no Google Maps"
+                            className="siscom-btn siscom-btn-secondary !min-h-[40px] !px-3 text-xs shrink-0"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Maps</span>
+                          </a>
+                        )}
+                      </div>
+
+                      {showLocationSuggestions && filteredLocations.length > 0 && (
+                        <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-xl border border-white/14 bg-[#0D1310]/96 backdrop-blur-xl shadow-2xl overflow-hidden divide-y divide-white/[0.06]">
+                          {filteredLocations.map((loc) => (
+                            <button
+                              key={loc}
+                              type="button"
+                              onMouseDown={() => {
+                                setForm((p) => ({ ...p, location: loc }));
+                                setShowLocationSuggestions(false);
+                              }}
+                              className="w-full px-3 py-2 text-left text-xs text-[#E4EAE6] hover:bg-white/[0.07] flex items-center gap-2 cursor-pointer"
+                            >
+                              <MapPin className="w-3.5 h-3.5 text-[#C8A461] shrink-0" />
+                              <span className="truncate">{loc}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Google Meet Toggle */}
+                    <div className="rounded-xl border border-[#93B7D8]/25 bg-[#101A22]/70 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                      <label className="inline-flex items-center gap-2.5 text-xs text-[#E4EAE6] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={form.createMeet}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, createMeet: e.target.checked }))
+                          }
+                          className="h-4 w-4 accent-[#93B7D8] cursor-pointer"
+                        />
+                        <Video className="w-4 h-4 text-[#93B7D8] shrink-0" />
+                        <span className="font-medium">
+                          {form.meetLink
+                            ? 'Videoconferência do Google Meet ativa'
+                            : 'Adicionar sala do Google Meet'}
+                        </span>
+                      </label>
+
+                      {form.meetLink && (
                         <a
                           href={form.meetLink}
                           target="_blank"
                           rel="noreferrer"
-                          className="siscom-btn siscom-btn-secondary !min-h-[30px] !px-2.5 text-[11px] shrink-0"
+                          className="inline-flex items-center gap-1 text-xs text-[#93B7D8] hover:underline"
                         >
-                          <ExternalLink className="w-3 h-3" />
                           <span>Abrir Meet</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
                         </a>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* CARD 4: Pessoas & Convidados com Autocomplete Google */}
-              {step === 3 && (
-                <div className="space-y-4">
-                  <div className="space-y-1.5 relative">
-                    <label htmlFor="agenda-guest-search" className="siscom-field-label inline-flex items-center gap-1.5">
-                      <UserPlus className="w-3.5 h-3.5 text-[#E5C17B]" />
-                      <span>Convidados</span>
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        id="agenda-guest-search"
-                        type="text"
-                        value={guestQuery}
-                        onFocus={() => setShowGuestDropdown(true)}
-                        onBlur={() => setTimeout(() => setShowGuestDropdown(false), 180)}
-                        onChange={(e) => {
-                          setGuestQuery(e.target.value);
-                          setShowGuestDropdown(true);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && guestQuery.includes('@')) {
-                            e.preventDefault();
-                            addAttendee(guestQuery);
-                          }
-                        }}
-                        placeholder="Nome ou e-mail"
-                        className="siscom-input text-xs"
-                      />
-                      <button
-                        type="button"
-                        disabled={!guestQuery.includes('@')}
-                        onClick={() => addAttendee(guestQuery)}
-                        className="siscom-btn siscom-btn-gold !min-h-[42px] !px-3 text-xs shrink-0"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Adicionar</span>
-                      </button>
+                      )}
                     </div>
 
-                    {/* Autocomplete dropdown */}
-                    {showGuestDropdown && (filteredContacts.length > 0 || guestQuery.includes('@')) && (
-                      <div className="metal-elevated absolute z-30 left-0 right-0 top-full mt-1 rounded-xl overflow-hidden max-h-52 overflow-y-auto">
-                        {filteredContacts.map((c) => (
-                          <button
-                            key={c.email}
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              addAttendee(c.email, c.displayName);
+                    {/* Guests ONLY (no checkboxes, no Responsáveis) */}
+                    <div className="space-y-2 relative">
+                      <label htmlFor="agenda-guest-input" className="siscom-field-label inline-flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-[#E5C17B]" />
+                        <span>Convidados</span>
+                      </label>
+
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <UserPlus className="w-4 h-4 text-[#83B499] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            id="agenda-guest-input"
+                            type="text"
+                            value={guestQuery}
+                            onFocus={() => setShowGuestDropdown(true)}
+                            onBlur={() => setTimeout(() => setShowGuestDropdown(false), 180)}
+                            onChange={(e) => {
+                              setGuestQuery(e.target.value);
+                              setShowGuestDropdown(true);
                             }}
-                            className="w-full px-3 py-2 text-left hover:bg-[#2D5A43]/35 flex items-center justify-between gap-2 border-b border-white/[0.04] last:border-0 cursor-pointer"
-                          >
-                            <div className="min-w-0">
-                              <span className="block text-xs font-medium text-[#F4E6C4] truncate">
-                                {c.displayName}
-                              </span>
-                              <span className="block text-[11px] font-mono text-[#98A89F] truncate">
-                                {c.email}
-                              </span>
-                            </div>
-                            <Plus className="w-3.5 h-3.5 text-[#83B499] shrink-0" />
-                          </button>
-                        ))}
-                        {guestQuery.includes('@') &&
-                          !filteredContacts.some(
-                            (c) => c.email.toLowerCase() === guestQuery.trim().toLowerCase()
-                          ) && (
-                            <button
-                              type="button"
-                              onMouseDown={(e) => {
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
                                 e.preventDefault();
-                                addAttendee(guestQuery);
-                              }}
-                              className="w-full px-3 py-2 text-left text-xs text-[#E5C17B] hover:bg-[#2D5A43]/30 flex items-center gap-2 cursor-pointer"
-                            >
-                              <UserPlus className="w-3.5 h-3.5" />
-                              <span>Convidar “{guestQuery.trim()}”</span>
-                            </button>
-                          )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Added Attendees Chips */}
-                  {form.attendees.length > 0 && (
-                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                      {form.attendees.map((att) => (
-                        <div
-                          key={att.email}
-                          className="siscom-liquid-subcard flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <span className="block font-medium text-[#E4EAE6] truncate">
-                              {att.displayName || att.email}
-                            </span>
-                            {att.displayName && att.displayName !== att.email && (
-                              <span className="block text-[10px] font-mono text-[#98A89F] truncate">
-                                {att.email}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => toggleAttendeeOptional(att.email)}
-                              className={`px-2 py-0.5 rounded text-[10px] border cursor-pointer ${
-                                att.optional
-                                  ? 'border-[#C29B56]/40 bg-[#C29B56]/15 text-[#F0D69A]'
-                                  : 'border-white/12 text-[#98A89F]'
-                              }`}
-                            >
-                              {att.optional ? 'Opcional' : 'Obrigatório'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removeAttendee(att.email)}
-                              aria-label={`Remover ${att.email}`}
-                              className="p-1 text-[#98A89F] hover:text-red-300 cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                                if (guestQuery.includes('@')) {
+                                  addAttendee(guestQuery);
+                                } else if (filteredContacts.length > 0) {
+                                  addAttendee(
+                                    filteredContacts[0].email,
+                                    filteredContacts[0].displayName
+                                  );
+                                }
+                              }
+                            }}
+                            placeholder="Digite o e-mail ou busque um contato..."
+                            className="siscom-input !pl-9 !min-h-[40px] text-xs"
+                          />
                         </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Guest Permissions (exact parity with Google Calendar) */}
-                  <div className="siscom-liquid-subcard grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl p-3 text-xs text-[#C6D4CC]">
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={form.guestsCanModify}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, guestsCanModify: e.target.checked }))
-                        }
-                        className="h-3.5 w-3.5 accent-[#2D5A43]"
-                      />
-                      <span>Convidados podem editar o evento</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={form.guestsCanInviteOthers}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, guestsCanInviteOthers: e.target.checked }))
-                        }
-                        className="h-3.5 w-3.5 accent-[#2D5A43]"
-                      />
-                      <span>Podem convidar outras pessoas</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={form.guestsCanSeeOtherGuests}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, guestsCanSeeOtherGuests: e.target.checked }))
-                        }
-                        className="h-3.5 w-3.5 accent-[#2D5A43]"
-                      />
-                      <span>Podem ver a lista de convidados</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={form.sendUpdates === 'all'}
-                        onChange={(e) =>
-                          setForm((p) => ({
-                            ...p,
-                            sendUpdates: e.target.checked ? 'all' : 'none',
-                          }))
-                        }
-                        className="h-3.5 w-3.5 accent-[#C29B56]"
-                      />
-                      <span>Enviar convite por e-mail</span>
-                    </label>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label htmlFor="agenda-responsibles" className="siscom-field-label">
-                      Responsáveis
-                    </label>
-                    <input
-                      id="agenda-responsibles"
-                      type="text"
-                      maxLength={240}
-                      value={form.responsibles}
-                      onChange={(e) => setForm((p) => ({ ...p, responsibles: e.target.value }))}
-                      placeholder="Responsáveis"
-                      className="siscom-input text-xs"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* CARD 5: Anexos, Imagens & Descrição */}
-              {step === 4 && (
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label htmlFor="agenda-description" className="siscom-field-label">
-                      Descrição
-                    </label>
-                    <textarea
-                      id="agenda-description"
-                      rows={3}
-                      maxLength={2000}
-                      value={form.description}
-                      onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                      placeholder="Descrição"
-                      className="siscom-input !min-h-[82px] text-xs resize-y"
-                    />
-                  </div>
-
-                  {/* Attachments & Images */}
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-                      setDragOverAttachment(true);
-                    }}
-                    onDragLeave={() => setDragOverAttachment(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      markDropEventHandled(e.nativeEvent);
-                      setDragOverAttachment(false);
-                      if (uploadingDrive) return;
-                      const dropped = extractDroppedFiles(e.dataTransfer);
-                      void processSelectedAttachmentFiles(dropped);
-                    }}
-                    className={`siscom-liquid-subcard space-y-2.5 rounded-xl p-3.5 transition-colors ${
-                      dragOverAttachment || isDraggingFiles
-                        ? '!border-[#E5C17B] bg-[#C9A961]/12'
-                        : ''
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#F4E6C4] inline-flex items-center gap-1.5">
-                        <Paperclip className="w-3.5 h-3.5 text-[#E5C17B]" />
-                        Anexos (Fotos, PDFs e Documentos)
-                      </span>
-
-                      <div>
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          multiple
-                          accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
-                          onChange={(e) => void handleDriveFileSelected(e)}
-                          className="hidden"
-                        />
                         <button
                           type="button"
-                          disabled={uploadingDrive}
-                          onClick={() => fileInputRef.current?.click()}
-                          className="siscom-btn siscom-btn-gold !min-h-[34px] !px-3 text-[11px]"
+                          disabled={!guestQuery.includes('@')}
+                          onClick={() => addAttendee(guestQuery)}
+                          className="siscom-btn siscom-btn-gold !min-h-[40px] !px-3 text-xs shrink-0"
                         >
-                          {uploadingDrive ? (
-                            <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-                          ) : (
-                            <Upload className="w-3.5 h-3.5" />
-                          )}
-                          <span>
-                            {uploadingDrive
-                              ? 'Enviando...'
-                              : 'Enviar foto / PDF'}
-                          </span>
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Adicionar</span>
                         </button>
                       </div>
-                    </div>
 
-                    {uploadError && (
-                      <SiscomAlert tone="error" onDismiss={() => setUploadError(null)}>
-                        {uploadError}
-                      </SiscomAlert>
-                    )}
-
-                    {uploadNotice && (
-                      <SiscomAlert tone="warning" onDismiss={() => setUploadNotice(null)}>
-                        {uploadNotice}
-                      </SiscomAlert>
-                    )}
-
-                    {/* Manual Drive/Document Link */}
-                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.4fr_auto] gap-2">
-                      <input
-                        type="text"
-                        value={manualLinkTitle}
-                        onChange={(e) => setManualLinkTitle(e.target.value)}
-                        placeholder="Nome do anexo"
-                        className="siscom-input !min-h-[36px] text-xs"
-                      />
-                      <input
-                        type="url"
-                        value={manualLinkUrl}
-                        onChange={(e) => setManualLinkUrl(e.target.value)}
-                        placeholder="URL"
-                        className="siscom-input !min-h-[36px] text-xs"
-                      />
-                      <button
-                        type="button"
-                        disabled={!manualLinkUrl.trim()}
-                        onClick={handleAddManualLink}
-                        className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-3 text-xs"
-                      >
-                        <Link2 className="w-3.5 h-3.5" />
-                        <span>Anexar link</span>
-                      </button>
-                    </div>
-
-                    {/* Attachment Cards */}
-                    {form.attachments.length > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                        {form.attachments.map((att, idx) => {
-                          const isImg = att.mimeType?.startsWith('image/');
-                          const isSiscomFile = isSiscomAttachmentUrl(att.fileUrl);
-                          const isDriveFile = /^https:\/\/(drive|docs)\.google\.com\//i.test(
-                            att.fileUrl || ''
-                          );
-                          return (
-                            <div
-                              key={`${att.fileUrl}-${idx}`}
-                              className="flex items-center justify-between gap-2 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-2 text-xs"
+                      {showGuestDropdown && filteredContacts.length > 0 && (
+                        <div className="absolute left-0 right-0 z-30 rounded-xl border border-white/14 bg-[#0D1310]/96 backdrop-blur-xl shadow-2xl overflow-hidden divide-y divide-white/[0.06] max-h-48 overflow-y-auto">
+                          {filteredContacts.map((contact) => (
+                            <button
+                              key={contact.email}
+                              type="button"
+                              onMouseDown={() => addAttendee(contact.email, contact.displayName)}
+                              className="w-full px-3 py-2 text-left hover:bg-white/[0.07] flex items-center justify-between gap-2 cursor-pointer"
                             >
-                              {isSiscomFile ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewAttachment(att)}
-                                  className="flex items-center gap-2 min-w-0 text-left text-[#E4EAE6] hover:text-[#F4E6C4] cursor-pointer"
-                                >
-                                  {isImg ? (
-                                    <ImageIcon className="w-4 h-4 text-[#E5C17B] shrink-0" />
-                                  ) : (
-                                    <FileText className="w-4 h-4 text-[#83B499] shrink-0" />
-                                  )}
-                                  <div className="min-w-0">
-                                    <div className="truncate">{att.title}</div>
-                                    <div className="text-[10px] text-[#E5C17B]/85 truncate">
-                                      SISCOM · irá p/ Google ao sincronizar
-                                    </div>
-                                  </div>
-                                </button>
-                              ) : (
-                                <a
-                                  href={att.fileUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="flex items-center gap-2 min-w-0 text-[#E4EAE6] hover:text-[#F4E6C4]"
-                                >
-                                  {isImg ? (
-                                    <ImageIcon className="w-4 h-4 text-[#E5C17B] shrink-0" />
-                                  ) : (
-                                    <FileText className="w-4 h-4 text-[#83B499] shrink-0" />
-                                  )}
-                                  <div className="min-w-0">
-                                    <div className="truncate">{att.title}</div>
-                                    <div className="text-[10px] text-[#83B499] truncate">
-                                      {isDriveFile
-                                        ? 'Google Drive · visível na Agenda Google'
-                                        : 'Link externo · na descrição do Google'}
-                                    </div>
-                                  </div>
-                                </a>
-                              )}
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium text-[#F4E6C4] truncate">
+                                  {contact.displayName}
+                                </p>
+                                <p className="text-[11px] text-[#98A89F] truncate">
+                                  {contact.email}
+                                </p>
+                              </div>
+                              <Plus className="w-3.5 h-3.5 text-[#E5C17B] shrink-0" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Added Guests Chips */}
+                      {form.attendees.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {form.attendees.map((att) => (
+                            <div
+                              key={att.email}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-1 text-xs text-[#E4EAE6]"
+                            >
+                              <span className="truncate max-w-[190px]" title={att.email}>
+                                {att.displayName || att.email}
+                              </span>
                               <button
                                 type="button"
-                                onClick={() => handleRemoveAttachment(idx, att)}
-                                aria-label="Remover anexo"
-                                className="p-1 text-[#98A89F] hover:text-red-300 cursor-pointer shrink-0"
+                                onClick={() => toggleAttendeeOptional(att.email)}
+                                title={
+                                  att.optional
+                                    ? 'Opcional (clique para tornar obrigatório)'
+                                    : 'Obrigatório (clique para tornar opcional)'
+                                }
+                                className={`text-[10px] font-mono px-1.5 py-0.5 rounded cursor-pointer ${
+                                  att.optional
+                                    ? 'bg-white/10 text-[#98A89F]'
+                                    : 'bg-[#2D5A43]/40 text-[#A7D3BA]'
+                                }`}
+                              >
+                                {att.optional ? 'Opcional' : 'Obrig.'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeAttendee(att.email)}
+                                aria-label={`Remover ${att.email}`}
+                                className="text-[#98A89F] hover:text-red-300 cursor-pointer"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
                             </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* CARD 6: Notificações, Disponibilidade, Visibilidade & Sync */}
-              {step === 5 && (
-                <div className="space-y-4">
-                  {/* Multiple Google Reminders */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="siscom-field-label inline-flex items-center gap-1.5">
-                        <Bell className="w-3.5 h-3.5 text-[#E5C17B]" />
-                        Lembretes
-                      </span>
-                      <button
-                        type="button"
-                        disabled={form.reminders.length >= 5}
-                        onClick={addReminder}
-                        className="text-[11px] text-[#E5C17B] hover:underline disabled:opacity-40 cursor-pointer"
-                      >
-                        + Adicionar
-                      </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-[#697870]">
+                          Nenhum convidado adicionado.
+                        </p>
+                      )}
                     </div>
-
-                    {form.reminders.length === 0 ? (
-                      <p className="text-[11px] text-[#697870]">
-                        Nenhum lembrete.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {form.reminders.map((rem, idx) => (
-                          <div key={idx} className="grid grid-cols-[130px_1fr_auto] gap-2">
-                            <select
-                              value={rem.method}
-                              onChange={(e) =>
-                                updateReminder(idx, {
-                                  method: e.target.value as 'popup' | 'email',
-                                })
-                              }
-                              className="siscom-input !min-h-[36px] text-xs"
-                            >
-                              <option value="popup">Notificação</option>
-                              <option value="email">E-mail</option>
-                            </select>
-                            <select
-                              value={rem.minutes}
-                              onChange={(e) =>
-                                updateReminder(idx, { minutes: Number(e.target.value) })
-                              }
-                              className="siscom-input !min-h-[36px] text-xs"
-                            >
-                              {REMINDER_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() => removeReminder(idx)}
-                              aria-label="Remover notificação"
-                              className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-2.5 text-xs"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
+                )}
 
-                  {/* Transparency & Visibility */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* STEP 3: Descrição e Anexos */}
+                {step === 2 && (
+                  <div className="space-y-4">
                     <div className="space-y-1.5">
-                      <label htmlFor="agenda-transparency" className="siscom-field-label">
-                        Disponibilidade
+                      <label htmlFor="agenda-desc" className="siscom-field-label">
+                        Descrição
                       </label>
-                      <select
-                        id="agenda-transparency"
-                        value={form.transparency}
-                        onChange={(e) =>
-                          setForm((p) => ({
-                            ...p,
-                            transparency: e.target.value as GoogleEventTransparency,
-                          }))
-                        }
-                        className="siscom-input !min-h-[38px] text-xs"
-                      >
-                        <option value="opaque">Ocupado</option>
-                        <option value="transparent">Disponível</option>
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="agenda-visibility" className="siscom-field-label inline-flex items-center gap-1">
-                        <Shield className="w-3.5 h-3.5 text-[#83B499]" />
-                        <span>Visibilidade</span>
-                      </label>
-                      <select
-                        id="agenda-visibility"
-                        value={form.visibility}
-                        onChange={(e) =>
-                          setForm((p) => ({
-                            ...p,
-                            visibility: e.target.value as GoogleEventVisibility,
-                          }))
-                        }
-                        className="siscom-input !min-h-[38px] text-xs"
-                      >
-                        <option value="default">Visibilidade padrão</option>
-                        <option value="public">Público</option>
-                        <option value="private">Particular</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Google Sync Status */}
-                  <div className="siscom-liquid-subcard rounded-xl !border-[#C29B56]/30 p-3.5">
-                    <label className="inline-flex items-center gap-2.5 text-xs text-[#E4EAE6] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={form.syncWithGoogle}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, syncWithGoogle: e.target.checked }))
-                        }
-                        className="h-4 w-4 accent-[#C29B56] cursor-pointer"
+                      <textarea
+                        id="agenda-desc"
+                        rows={4}
+                        maxLength={4000}
+                        value={form.description}
+                        onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
+                        placeholder="Detalhes, orientações, uniforme, roteiro ou links da atividade..."
+                        className="siscom-input text-xs resize-y"
                       />
-                      <span className="font-medium">
-                        Sincronizar com Google Calendar ({linkedCalendarLabel})
-                      </span>
-                    </label>
+                    </div>
+
+                    {/* Attachments Dropzone + Upload */}
+                    <div className="space-y-2.5">
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!dragOverAttachment) setDragOverAttachment(true);
+                        }}
+                        onDragLeave={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDragOverAttachment(false);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          markDropEventHandled(e.nativeEvent);
+                          setDragOverAttachment(false);
+                          const dropped = extractDroppedFiles(e.dataTransfer);
+                          if (dropped.length > 0 && !uploadingDrive) {
+                            void processSelectedAttachmentFiles(dropped);
+                          }
+                        }}
+                        className={`rounded-xl border border-dashed p-3.5 transition-colors flex flex-wrap items-center justify-between gap-2.5 ${
+                          dragOverAttachment
+                            ? 'border-[#E5C17B] bg-[#C29B56]/15'
+                            : 'border-white/15 bg-black/25 hover:border-[#C29B56]/45'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Paperclip className="w-4 h-4 text-[#E5C17B] shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-[#F4E6C4]">
+                              Anexos (fotos, PDFs ou documentos)
+                            </p>
+                            <p className="text-[11px] text-[#98A89F]">
+                              Arraste arquivos para cá ou clique para enviar.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div>
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            multiple
+                            accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
+                            onChange={handleDriveFileSelected}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            disabled={uploadingDrive}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="siscom-btn siscom-btn-gold !min-h-[34px] !px-3 text-[11px]"
+                          >
+                            {uploadingDrive ? (
+                              <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                            ) : (
+                              <Upload className="w-3.5 h-3.5" />
+                            )}
+                            <span>{uploadingDrive ? 'Enviando...' : 'Enviar arquivo'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {uploadError && (
+                        <SiscomAlert tone="error" onDismiss={() => setUploadError(null)}>
+                          {uploadError}
+                        </SiscomAlert>
+                      )}
+
+                      {uploadNotice && (
+                        <SiscomAlert tone="warning" onDismiss={() => setUploadNotice(null)}>
+                          {uploadNotice}
+                        </SiscomAlert>
+                      )}
+
+                      {/* Manual Document Link */}
+                      <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.4fr_auto] gap-2">
+                        <input
+                          type="text"
+                          value={manualLinkTitle}
+                          onChange={(e) => setManualLinkTitle(e.target.value)}
+                          placeholder="Nome do anexo"
+                          className="siscom-input !min-h-[36px] text-xs"
+                        />
+                        <input
+                          type="url"
+                          value={manualLinkUrl}
+                          onChange={(e) => setManualLinkUrl(e.target.value)}
+                          placeholder="URL"
+                          className="siscom-input !min-h-[36px] text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={!manualLinkUrl.trim()}
+                          onClick={handleAddManualLink}
+                          className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-3 text-xs"
+                        >
+                          <Link2 className="w-3.5 h-3.5" />
+                          <span>Anexar link</span>
+                        </button>
+                      </div>
+
+                      {/* Attachment Cards */}
+                      {form.attachments.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          {form.attachments.map((att, idx) => {
+                            const isImg = att.mimeType?.startsWith('image/');
+                            const isSiscomFile = isSiscomAttachmentUrl(att.fileUrl);
+                            const isDriveFile = /^https:\/\/(drive|docs)\.google\.com\//i.test(
+                              att.fileUrl || ''
+                            );
+                            return (
+                              <div
+                                key={`${att.fileUrl}-${idx}`}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-2 text-xs"
+                              >
+                                {isSiscomFile ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewAttachment(att)}
+                                    className="flex items-center gap-2 min-w-0 text-left text-[#E4EAE6] hover:text-[#F4E6C4] cursor-pointer"
+                                  >
+                                    {isImg ? (
+                                      <ImageIcon className="w-4 h-4 text-[#E5C17B] shrink-0" />
+                                    ) : (
+                                      <FileText className="w-4 h-4 text-[#83B499] shrink-0" />
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="truncate">{att.title}</div>
+                                      <div className="text-[10px] text-[#E5C17B]/85 truncate">
+                                        SISCOM · irá p/ Google ao sincronizar
+                                      </div>
+                                    </div>
+                                  </button>
+                                ) : (
+                                  <a
+                                    href={att.fileUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="flex items-center gap-2 min-w-0 text-[#E4EAE6] hover:text-[#F4E6C4]"
+                                  >
+                                    {isImg ? (
+                                      <ImageIcon className="w-4 h-4 text-[#E5C17B] shrink-0" />
+                                    ) : (
+                                      <FileText className="w-4 h-4 text-[#83B499] shrink-0" />
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="truncate">{att.title}</div>
+                                      <div className="text-[10px] text-[#83B499] truncate">
+                                        {isDriveFile
+                                          ? 'Google Drive · visível na Agenda Google'
+                                          : 'Link externo · na descrição do Google'}
+                                      </div>
+                                    </div>
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveAttachment(idx, att)}
+                                  aria-label="Remover anexo"
+                                  className="p-1 text-[#98A89F] hover:text-red-300 cursor-pointer shrink-0"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
-            </motion.div>
-          </AnimatePresence>
+                )}
+              </motion.div>
+            </AnimatePresence>
 
-          {/* Card Deck Navigation Footer */}
-          <div className="flex items-center justify-between gap-2 pt-4 mt-4 border-t border-white/8">
-            <button
-              type="button"
-              disabled={step === 0}
-              onClick={() => setStep((s) => Math.max(0, s - 1))}
-              className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-3 text-xs"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              <span>Anterior</span>
-            </button>
-
-            <span className="text-[11px] font-mono text-[#98A89F]">
-              {step + 1} / {WIZARD_CARDS.length}
-            </span>
-
-            {step < WIZARD_CARDS.length - 1 ? (
+            {/* Step Navigation Footer */}
+            <div className="flex items-center justify-between gap-2 pt-4 mt-4 border-t border-white/8">
               <button
                 type="button"
-                onClick={() => setStep((s) => Math.min(WIZARD_CARDS.length - 1, s + 1))}
-                className="siscom-btn siscom-btn-gold !min-h-[36px] !px-3 text-xs"
+                disabled={step === 0}
+                onClick={() => setStep((s) => Math.max(0, s - 1))}
+                className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-3 text-xs"
               >
-                <span>Próximo</span>
-                <ChevronRight className="w-4 h-4" />
+                <ChevronLeft className="w-4 h-4" />
+                <span>Anterior</span>
               </button>
-            ) : (
-              <span />
-            )}
+
+              <span className="text-[11px] font-mono text-[#98A89F]">
+                Etapa {step + 1} de {REGISTRATION_STEPS.length}
+              </span>
+
+              {step < REGISTRATION_STEPS.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() => setStep((s) => Math.min(REGISTRATION_STEPS.length - 1, s + 1))}
+                  className="siscom-btn siscom-btn-gold !min-h-[36px] !px-3 text-xs"
+                >
+                  <span>Próximo</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              ) : (
+                <span className="w-[88px]" />
+              )}
+            </div>
           </div>
-        </div>
 
-        {/* Final Submit Bar (always reachable from any card!) */}
-        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={onClose}
-            className="siscom-btn siscom-btn-secondary text-xs"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="siscom-btn siscom-btn-primary text-xs"
-          >
-            {saving ? <SiscomSpinner className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
-            <span>
-              {saving
-                ? 'Salvando...'
-                : editingEvent
-                  ? 'Salvar alterações'
-                  : 'Cadastrar atividade'}
+          {/* Final Submit Bar (always reachable from any step, with Google Sync permanently enabled) */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-[#98A89F]">
+              <Cloud className="w-3.5 h-3.5 text-[#E5C17B] shrink-0" />
+              <span className="truncate max-w-[260px]">
+                Sync Google ativo ({linkedCalendarLabel})
+              </span>
             </span>
-          </button>
-        </div>
-      </form>
-    </SiscomModal>
 
-    <AgendaAttachmentPreviewModal
-      attachment={previewAttachment}
-      onClose={() => setPreviewAttachment(null)}
-    />
-    <FileDropOverlay
-      visible={isDraggingFiles}
-      title="Solte a foto ou PDF para anexar ao evento"
-      subtitle="Os arquivos serão enviados automaticamente aos anexos desta atividade"
-      zIndexClass="z-[95]"
-    />
+            <div className="flex items-center gap-2 ml-auto">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={onClose}
+                className="siscom-btn siscom-btn-secondary text-xs"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="siscom-btn siscom-btn-primary text-xs"
+              >
+                {saving ? (
+                  <SiscomSpinner className="w-3.5 h-3.5" />
+                ) : (
+                  <Check className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {saving
+                    ? 'Salvando...'
+                    : editingEvent
+                      ? 'Salvar alterações'
+                      : 'Cadastrar atividade'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </SiscomModal>
+
+      <AgendaAttachmentPreviewModal
+        attachment={previewAttachment}
+        onClose={() => setPreviewAttachment(null)}
+      />
+      <FileDropOverlay
+        visible={isDraggingFiles}
+        title="Solte a foto ou PDF para anexar ao evento"
+        subtitle="Os arquivos serão enviados automaticamente aos anexos desta atividade"
+        zIndexClass="z-[95]"
+      />
     </>
   );
 };
@@ -1631,29 +1402,7 @@ export const GoogleActionConfirmModal: React.FC<GoogleActionConfirmModalProps> =
   );
 };
 
-/* ── Compact Badge Helpers ────────────────────────────────────────────────── */
-
-export function CategoryDotLabel({ category }: { category: AgendaCategory }) {
-  const meta = AGENDA_CATEGORY_MAP[category] || AGENDA_CATEGORY_MAP.outros;
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-medium ${meta.chipClass}`}
-    >
-      <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
-      <span>{meta.shortLabel}</span>
-    </span>
-  );
-}
-
-export function ResponsibleInline({ text }: { text: string }) {
-  if (!text.trim()) return null;
-  return (
-    <span className="inline-flex items-center gap-1 text-[11px] text-[#98A89F]">
-      <Users className="w-3 h-3 text-[#83B499] shrink-0" />
-      <span className="truncate">{text}</span>
-    </span>
-  );
-}
+/* ── Compact Badge Helper ─────────────────────────────────────────────────── */
 
 export function ScopeBadge({ scope }: { scope: ComsocScope }) {
   if (scope === 'comsoc') {

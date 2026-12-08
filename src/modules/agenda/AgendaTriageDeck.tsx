@@ -20,8 +20,6 @@ import {
 } from 'lucide-react';
 import { SiscomModal, SiscomSpinner } from '../../shared/ui';
 import {
-  AGENDA_CATEGORIES,
-  AgendaCategory,
   AgendaEvent,
   formatTimeShort,
   parseAttachmentsJson,
@@ -36,8 +34,7 @@ interface AgendaTriageDeckProps {
   onClose: () => void;
   onClassify: (
     event: AgendaEvent,
-    decision: 'comsoc' | 'general',
-    category: AgendaCategory
+    decision: 'comsoc' | 'general'
   ) => Promise<void>;
 }
 
@@ -46,8 +43,6 @@ const SWIPE_VELOCITY_THRESHOLD = 420;
 
 interface SwipeCardProps {
   event: AgendaEvent;
-  selectedCategory: AgendaCategory;
-  onCategoryChange: (cat: AgendaCategory) => void;
   busy: boolean;
   externalTrigger: 'comsoc' | 'general' | null;
   onSwipeCommit: (decision: 'comsoc' | 'general') => void;
@@ -56,8 +51,6 @@ interface SwipeCardProps {
 
 const SwipeCard: React.FC<SwipeCardProps> = ({
   event,
-  selectedCategory,
-  onCategoryChange,
   busy,
   externalTrigger,
   onSwipeCommit,
@@ -249,32 +242,6 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
         )}
       </div>
 
-      {/* Category quick selector for when approving to COMSOC */}
-      <div
-        className="relative z-10 space-y-1.5"
-        onPointerDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <label
-          htmlFor={`triage-cat-${event.id}`}
-          className="siscom-field-label !text-[11px]"
-        >
-          Categoria
-        </label>
-        <select
-          id={`triage-cat-${event.id}`}
-          value={selectedCategory}
-          onChange={(e) => onCategoryChange(e.target.value as AgendaCategory)}
-          className="siscom-input !min-h-[40px] text-xs cursor-pointer"
-        >
-          {AGENDA_CATEGORIES.map((cat) => (
-            <option key={cat.id} value={cat.id}>
-              {cat.label}
-            </option>
-          ))}
-        </select>
-      </div>
     </motion.div>
   );
 };
@@ -288,13 +255,11 @@ export const AgendaTriageDeck: React.FC<AgendaTriageDeckProps> = ({
 }) => {
   const current = pendingEvents[0] || null;
   const nextUp = pendingEvents[1] || null;
-  const [selectedCategory, setSelectedCategory] = useState<AgendaCategory>('solenidade');
   const [externalTrigger, setExternalTrigger] = useState<'comsoc' | 'general' | null>(null);
   const [dragProgress, setDragProgress] = useState(0);
 
   useEffect(() => {
     if (current) {
-      setSelectedCategory(current.category === 'outros' ? 'solenidade' : current.category);
       setExternalTrigger(null);
       setDragProgress(0);
     }
@@ -305,9 +270,9 @@ export const AgendaTriageDeck: React.FC<AgendaTriageDeckProps> = ({
   const handleCommit = useCallback(
     (decision: 'comsoc' | 'general') => {
       if (!current || isBusy) return;
-      void onClassify(current, decision, selectedCategory);
+      void onClassify(current, decision);
     },
-    [current, isBusy, onClassify, selectedCategory]
+    [current, isBusy, onClassify]
   );
 
   const triggerDecision = useCallback(
@@ -387,8 +352,6 @@ export const AgendaTriageDeck: React.FC<AgendaTriageDeckProps> = ({
             <SwipeCard
               key={current.id}
               event={current}
-              selectedCategory={selectedCategory}
-              onCategoryChange={setSelectedCategory}
               busy={isBusy}
               externalTrigger={externalTrigger}
               onSwipeCommit={handleCommit}

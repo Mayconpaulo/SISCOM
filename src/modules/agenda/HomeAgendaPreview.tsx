@@ -4,7 +4,6 @@ import { ArrowRight } from 'lucide-react';
 import { SISCOM_EASE } from '../../shared/motion';
 import { subscribeAgendaEvents } from './agendaStore';
 import {
-  AGENDA_CATEGORY_MAP,
   type AgendaEvent,
   formatTimeShort,
   getEffectiveComsocScope,
@@ -220,7 +219,6 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
         ) : (
           <ul className="divide-y divide-white/[0.06]">
             {preview.items.map(({ event, start }) => {
-              const categoryMeta = AGENDA_CATEGORY_MAP[event.category];
               const timeLabel = event.allDay
                 ? 'Dia inteiro'
                 : preview.mode === 'today' && start < preview.todayStart
@@ -232,9 +230,6 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
                   : timeLabel;
 
               const detailParts: string[] = [];
-              if (categoryMeta?.shortLabel) {
-                detailParts.push(categoryMeta.shortLabel);
-              }
               if (event.location?.trim()) {
                 detailParts.push(event.location.trim());
               }

@@ -9,8 +9,8 @@ import {
   ReferenciaDocumentState,
   SHIELD_WATERMARK_URL,
   escapeHtmlText,
-  formatReferenciaDateLine,
   normalizeReferenciaPageHtml,
+  resolveReferenciaDateLine,
 } from './referenciaTypes';
 
 async function loadImageElement(url: string): Promise<HTMLImageElement | null> {
@@ -51,6 +51,22 @@ export async function exportReferenciaToWordDoc(doc: ReferenciaDocumentState): P
   const safeLH = sanitizeCssLineHeight(doc.lineHeight, '1.42');
   const indentCm = Number.isFinite(doc.paragraphIndentCm) ? doc.paragraphIndentCm : 1.25;
   const spacingPt = Number.isFinite(doc.paragraphSpacingPt) ? doc.paragraphSpacingPt : 10;
+  const padTopMm = Number.isFinite(doc.bodyPaddingTopMm) ? doc.bodyPaddingTopMm : 8;
+  const padBottomMm = Number.isFinite(doc.bodyPaddingBottomMm) ? doc.bodyPaddingBottomMm : 9;
+  const padXMm = Number.isFinite(doc.bodyPaddingXmm) ? doc.bodyPaddingXmm : 9.5;
+  const headingBottomGapPt = Number.isFinite(doc.headingBottomGapPt) ? doc.headingBottomGapPt : 12;
+  const closingTopGapPt = Number.isFinite(doc.closingTopGapPt) ? doc.closingTopGapPt : 22;
+  const mottoBottomGapPt = Number.isFinite(doc.mottoBottomGapPt) ? doc.mottoBottomGapPt : 16;
+  const dateBottomGapPt = Number.isFinite(doc.dateBottomGapPt) ? doc.dateBottomGapPt : 40;
+  const signerBottomGapPt = Number.isFinite(doc.signerBottomGapPt) ? doc.signerBottomGapPt : 26;
+  const dateOffsetXmm = Number.isFinite(doc.dateOffsetXmm) ? doc.dateOffsetXmm : 0;
+
+  const dateAlign = doc.dateAlign || 'center';
+  const closingMottoAlign = doc.closingMottoAlign || 'center';
+  const signerAlign = doc.signerAlign || 'center';
+  const footerAlign = doc.footerAlign || 'center';
+  const bodyHeaderAlign = doc.bodyHeaderAlign || 'center';
+  const elogioHeadingAlign = doc.elogioHeadingAlign || 'left';
 
   const [shieldSolidDataUrl, regimentoCrestDataUrl, watermarkPastelDataUrl] = await Promise.all([
     imageUrlToDataUrl(SHIELD_WATERMARK_URL, 1),
@@ -58,7 +74,13 @@ export async function exportReferenciaToWordDoc(doc: ReferenciaDocumentState): P
     imageUrlToDataUrl(SHIELD_WATERMARK_URL, doc.watermarkOpacity || 0.17),
   ]);
 
-  const dateLine = formatReferenciaDateLine(doc.dateCity, doc.dateIso, doc.dateMonthUppercase);
+  const dateLine = resolveReferenciaDateLine(doc);
+  const dateOffsetStyle =
+    dateOffsetXmm > 0
+      ? `padding-left: ${dateOffsetXmm}mm;`
+      : dateOffsetXmm < 0
+        ? `padding-right: ${Math.abs(dateOffsetXmm)}mm;`
+        : '';
 
   const coverHtml = doc.includeCover
     ? `
@@ -84,16 +106,20 @@ export async function exportReferenciaToWordDoc(doc: ReferenciaDocumentState): P
     : '';
 
   const closingBlockHtml = `
-    <div style="margin-top: 22pt; font-family: '${safeFont}', 'Courier New', monospace; font-size: ${safeSize}; line-height: ${safeLH}; color: #000;">
+    <div style="margin-top: ${closingTopGapPt}pt; font-family: '${safeFont}', 'Courier New', monospace; font-size: ${safeSize}; line-height: ${safeLH}; color: #000;">
       ${
         doc.closingMotto.trim()
-          ? `<p style="text-align: center; text-indent: 0; font-weight: bold; margin: 0 0 18pt 0;">${escapeHtmlText(doc.closingMotto)}</p>`
+          ? `<p style="text-align: ${closingMottoAlign}; text-indent: 0; font-weight: bold; margin: 0 0 ${mottoBottomGapPt}pt 0;">${escapeHtmlText(doc.closingMotto)}</p>`
           : ''
       }
-      <p style="text-align: right; text-indent: 0; margin: 0 0 42pt 0;">${escapeHtmlText(dateLine)}</p>
-      <p style="text-align: center; text-indent: 0; font-weight: bold; margin: 0 0 2pt 0;">${escapeHtmlText(doc.signerName)}</p>
-      <p style="text-align: center; text-indent: 0; margin: 0 0 28pt 0;">${escapeHtmlText(doc.signerRole)}</p>
-      <div style="text-align: center; font-size: 10.5pt; line-height: 1.35; margin-top: 16pt;">
+      ${
+        dateLine.trim()
+          ? `<p style="text-align: ${dateAlign}; text-indent: 0; ${dateOffsetStyle} margin: 0 0 ${dateBottomGapPt}pt 0;">${escapeHtmlText(dateLine)}</p>`
+          : ''
+      }
+      <p style="text-align: ${signerAlign}; text-indent: 0; font-weight: bold; margin: 0 0 2pt 0;">${escapeHtmlText(doc.signerName)}</p>
+      <p style="text-align: ${signerAlign}; text-indent: 0; margin: 0 0 ${signerBottomGapPt}pt 0;">${escapeHtmlText(doc.signerRole)}</p>
+      <div style="text-align: ${footerAlign}; font-size: 10.5pt; line-height: 1.35; margin-top: 10pt;">
         ${doc.footerLine1.trim() ? `<div style="font-weight: bold;">${escapeHtmlText(doc.footerLine1)}</div>` : ''}
         ${doc.footerLine2.trim() ? `<div>${escapeHtmlText(doc.footerLine2)}</div>` : ''}
         ${doc.footerLine3.trim() ? `<div style="font-style: italic;">${escapeHtmlText(doc.footerLine3)}</div>` : ''}
@@ -103,7 +129,7 @@ export async function exportReferenciaToWordDoc(doc: ReferenciaDocumentState): P
 
   const bodyPagesHtml = doc.pagesHtml
     .map((rawPage, idx) => {
-      const cleanBody = sanitizeAlteracaoHtml(normalizeReferenciaPageHtml(rawPage, false));
+      const cleanBody = sanitizeAlteracaoHtml(normalizeReferenciaPageHtml(rawPage, false, true));
       const isFirst = idx === 0;
       const isLast = idx === doc.pagesHtml.length - 1;
       const breakStyle = idx > 0 ? 'page-break-before: always;' : '';
@@ -115,21 +141,21 @@ export async function exportReferenciaToWordDoc(doc: ReferenciaDocumentState): P
         ? `
           ${
             doc.bodyHeaderTitle.trim()
-              ? `<div style="text-align: center; margin-bottom: 14pt;">
+              ? `<div style="text-align: ${bodyHeaderAlign}; margin-bottom: 14pt;">
                    <span style="font-family: '${safeFont}', 'Courier New', monospace; font-size: 13pt; font-weight: bold; text-decoration: underline;">${escapeHtmlText(doc.bodyHeaderTitle)}</span>
                  </div>`
               : ''
           }
           ${
             doc.elogioHeading.trim()
-              ? `<p style="text-align: left; text-indent: 0; font-weight: bold; margin: 0 0 12pt 0;">${escapeHtmlText(doc.elogioHeading)}</p>`
+              ? `<p style="text-align: ${elogioHeadingAlign}; text-indent: 0; font-weight: bold; margin: 0 0 ${headingBottomGapPt}pt 0;">${escapeHtmlText(doc.elogioHeading)}</p>`
               : ''
           }
         `
         : '';
 
       return `
-        <div class="ref-sheet" style="${breakStyle} border: 3pt double #000000; padding: 10mm 11mm; min-height: 256mm; font-family: '${safeFont}', 'Courier New', monospace; font-size: ${safeSize}; line-height: ${safeLH}; color: #000; ${bgStyle}">
+        <div class="ref-sheet" style="${breakStyle} border: 3pt double #000000; padding: ${padTopMm}mm ${padXMm}mm ${padBottomMm}mm ${padXMm}mm; min-height: 256mm; font-family: '${safeFont}', 'Courier New', monospace; font-size: ${safeSize}; line-height: ${safeLH}; color: #000; ${bgStyle}">
           ${headerMarkup}
           <div class="ref-body">${cleanBody}</div>
           ${isLast ? closingBlockHtml : ''}
@@ -160,6 +186,13 @@ export async function exportReferenciaToWordDoc(doc: ReferenciaDocumentState): P
       margin: 0 0 ${spacingPt}pt 0;
       text-indent: ${indentCm}cm;
       text-align: justify;
+    }
+    .ref-body p[data-ref-cont="true"] {
+      text-indent: 0 !important;
+    }
+    .ref-body p[data-ref-split-end="true"] {
+      text-align-last: justify;
+      margin-bottom: 0 !important;
     }
     .ref-body ul, .ref-body ol {
       margin: 0 0 ${spacingPt}pt 0;

@@ -53,6 +53,7 @@ const STRIP_COMPLETELY_TAGS = new Set([
 
 const ALLOWED_CSS_PROPS = new Set([
   'text-align',
+  'text-align-last',
   'font-family',
   'font-size',
   'font-weight',
@@ -170,7 +171,9 @@ function sanitizeDomNode(node: Node, doc: Document): void {
         name === 'data-alt-part2' ||
         name === 'data-alt-month' ||
         name === 'data-alt-sem-alt' ||
-        name === 'data-alt-comportamento'
+        name === 'data-alt-comportamento' ||
+        name === 'data-ref-cont' ||
+        name === 'data-ref-split-end'
       ) {
         if (val.length > 200 || /[<>]/.test(val)) {
           el.removeAttribute(attr.name);
@@ -247,7 +250,7 @@ export function sanitizeCssFontFamily(rawFamily: string, fallback = 'Times New R
 
 export function sanitizeCssLineHeight(rawLineHeight: string, fallback = '1.22'): string {
   const clean = String(rawLineHeight || '').trim();
-  return /^(?:1(?:\.\d{1,2})?|2(?:\.0{1,2})?)$/.test(clean) ? clean : fallback;
+  return /^(?:0\.9\d?|1(?:\.\d{1,2})?|2(?:\.[0-4]\d?|\.50?)?)$/.test(clean) ? clean : fallback;
 }
 
 export function isSafeImageObjectOrDataUrl(url: string): boolean {

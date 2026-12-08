@@ -9,7 +9,6 @@ import {
   signOut,
 } from 'firebase/auth';
 import {
-  AGENDA_CATEGORY_MAP,
   AgendaEvent,
   DEFAULT_INSTITUTIONAL_CALENDAR_EMAIL,
   GoogleCalendarListItem,
@@ -529,7 +528,6 @@ function buildGoogleEventPayload(
   requestNewMeet: boolean,
   isUpdate: boolean
 ) {
-  const categoryLabel = AGENDA_CATEGORY_MAP[event.category]?.label || event.category;
   const localTimeZone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
 
@@ -565,11 +563,7 @@ function buildGoogleEventPayload(
     }
   }
   if (!event.description.includes('Origem: SISCOM')) {
-    descriptionParts.push(`—\nCategoria COMSOC: ${categoryLabel}`);
-    if (event.responsibles.trim()) {
-      descriptionParts.push(`Responsáveis: ${event.responsibles.trim()}`);
-    }
-    descriptionParts.push('Origem: SISCOM — Agenda da Comunicação Social');
+    descriptionParts.push('—\nOrigem: SISCOM — Agenda da Comunicação Social');
   }
 
   const start = event.allDay

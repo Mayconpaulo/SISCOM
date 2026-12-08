@@ -4,6 +4,7 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
+  ArrowUpDown,
   Bold,
   Calendar,
   Check,
@@ -19,11 +20,14 @@ import {
   Italic,
   List,
   ListOrdered,
+  Merge,
+  MoveHorizontal,
   Palette,
   PenTool,
   Printer,
   Redo2,
   RotateCcw,
+  Scissors,
   Search,
   Sparkles,
   SpellCheck2,
@@ -71,6 +75,7 @@ import {
   REGIMENTO_CREST_URL,
   ReferenciaDocumentState,
   ReferenciaSpellIssue,
+  ReferenciaTextAlign,
   SHIELD_WATERMARK_URL,
   SpellcheckCategory,
   buildFormattedElogioHeading,
@@ -79,12 +84,12 @@ import {
   escapeHtmlText,
   extractParagraphTextsFromHtml,
   extractRawTextFromAnyFile,
-  formatReferenciaDateLine,
   getTodayIsoLocal,
   normalizeReferenciaPageHtml,
   paginateReferenciaHtmlInDom,
   parseReferenciaTextLocally,
   replaceTextInPageHtml,
+  resolveReferenciaDateLine,
   runLocalReferenciaSpellcheck,
 } from './referenciaTypes';
 import { exportReferenciaToWordDoc } from './referenciaExport';
@@ -100,8 +105,7 @@ const FONT_OPTIONS = [
   'Georgia',
 ] as const;
 
-const SIZE_OPTIONS = ['10pt', '11pt', '12pt', '13pt', '14pt', '16pt'] as const;
-const LINE_HEIGHT_OPTIONS = ['1.15', '1.25', '1.35', '1.42', '1.5', '1.65'] as const;
+const SIZE_OPTIONS = ['9pt', '10pt', '11pt', '12pt', '13pt', '14pt', '15pt', '16pt'] as const;
 const ZOOM_OPTIONS = [70, 85, 100, 115, 130, 150] as const;
 
 const A4_WIDTH_PX = 794; // 210mm @ 96dpi
@@ -126,6 +130,16 @@ const CATEGORY_LABELS: Record<SpellcheckCategory, { label: string; colorClass: s
   },
 };
 
+function parseSafeAlign(value: unknown, fallback: ReferenciaTextAlign): ReferenciaTextAlign {
+  return value === 'left' || value === 'center' || value === 'right' ? value : fallback;
+}
+
+function clampNum(value: unknown, min: number, max: number, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(min, Math.min(max, value))
+    : fallback;
+}
+
 function loadInitialReferenciaState(): ReferenciaDocumentState {
   const defaults = createDefaultReferenciaState();
   try {
@@ -140,23 +154,146 @@ function loadInitialReferenciaState(): ReferenciaDocumentState {
       ...defaults,
       ...parsed,
       pagesHtml: pages,
-      paragraphIndentCm:
-        typeof parsed.paragraphIndentCm === 'number' && Number.isFinite(parsed.paragraphIndentCm)
-          ? Math.max(0, Math.min(3, parsed.paragraphIndentCm))
-          : defaults.paragraphIndentCm,
-      paragraphSpacingPt:
-        typeof parsed.paragraphSpacingPt === 'number' && Number.isFinite(parsed.paragraphSpacingPt)
-          ? Math.max(0, Math.min(24, parsed.paragraphSpacingPt))
-          : defaults.paragraphSpacingPt,
-      watermarkOpacity:
-        typeof parsed.watermarkOpacity === 'number' && Number.isFinite(parsed.watermarkOpacity)
-          ? Math.max(0.05, Math.min(0.35, parsed.watermarkOpacity))
-          : defaults.watermarkOpacity,
+      bodyHeaderAlign: parseSafeAlign(parsed.bodyHeaderAlign, defaults.bodyHeaderAlign),
+      elogioHeadingAlign: parseSafeAlign(parsed.elogioHeadingAlign, defaults.elogioHeadingAlign),
+      closingMottoAlign: parseSafeAlign(parsed.closingMottoAlign, defaults.closingMottoAlign),
+      signerAlign: parseSafeAlign(parsed.signerAlign, defaults.signerAlign),
+      footerAlign: parseSafeAlign(parsed.footerAlign, defaults.footerAlign),
+      dateAlign: parseSafeAlign(parsed.dateAlign, defaults.dateAlign),
+      dateCustomText: typeof parsed.dateCustomText === 'string' ? parsed.dateCustomText : '',
+      dateOffsetXmm: clampNum(parsed.dateOffsetXmm, -45, 45, defaults.dateOffsetXmm),
+      closingTopGapPt: clampNum(parsed.closingTopGapPt, 0, 160, defaults.closingTopGapPt),
+      mottoBottomGapPt: clampNum(parsed.mottoBottomGapPt, 0, 72, defaults.mottoBottomGapPt),
+      dateBottomGapPt: clampNum(parsed.dateBottomGapPt, 0, 96, defaults.dateBottomGapPt),
+      signerBottomGapPt: clampNum(parsed.signerBottomGapPt, 0, 96, defaults.signerBottomGapPt),
+      bodyPaddingTopMm: clampNum(parsed.bodyPaddingTopMm, 4, 45, defaults.bodyPaddingTopMm),
+      bodyPaddingBottomMm: clampNum(parsed.bodyPaddingBottomMm, 4, 45, defaults.bodyPaddingBottomMm),
+      bodyPaddingXmm: clampNum(parsed.bodyPaddingXmm, 5, 25, defaults.bodyPaddingXmm),
+      headingBottomGapPt: clampNum(parsed.headingBottomGapPt, 0, 48, defaults.headingBottomGapPt),
+      allowParagraphSplit:
+        typeof parsed.allowParagraphSplit === 'boolean'
+          ? parsed.allowParagraphSplit
+          : defaults.allowParagraphSplit,
+      paragraphIndentCm: clampNum(parsed.paragraphIndentCm, 0, 3.5, defaults.paragraphIndentCm),
+      paragraphSpacingPt: clampNum(parsed.paragraphSpacingPt, 0, 48, defaults.paragraphSpacingPt),
+      watermarkOpacity: clampNum(parsed.watermarkOpacity, 0.05, 0.35, defaults.watermarkOpacity),
     };
   } catch {
     return defaults;
   }
 }
+
+interface InlineEditableTextProps {
+  value: string;
+  onCommit: (nextValue: string) => void;
+  placeholder?: string;
+  className?: string;
+  style?: React.CSSProperties;
+  as?: 'div' | 'p' | 'span';
+  ariaLabel?: string;
+}
+
+const InlineEditableText: React.FC<InlineEditableTextProps> = ({
+  value,
+  onCommit,
+  placeholder,
+  className = '',
+  style,
+  as = 'div',
+  ariaLabel,
+}) => {
+  const elRef = useRef<HTMLElement | null>(null);
+  const focusedRef = useRef(false);
+
+  useEffect(() => {
+    const el = elRef.current;
+    if (!el || focusedRef.current) return;
+    if (el.textContent !== value) {
+      el.textContent = value;
+    }
+  }, [value]);
+
+  const handleBlur = () => {
+    focusedRef.current = false;
+    const el = elRef.current;
+    if (!el) return;
+    const next = (el.textContent || '').replace(/\r?\n/g, ' ').trim();
+    if (next !== value) {
+      onCommit(next);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      elRef.current?.blur();
+    }
+  };
+
+  const commonProps = {
+    ref: (node: HTMLElement | null) => {
+      elRef.current = node;
+    },
+    contentEditable: true,
+    suppressContentEditableWarning: true,
+    spellCheck: true,
+    lang: 'pt-BR',
+    'aria-label': ariaLabel || placeholder,
+    title: 'Clique para editar diretamente na folha',
+    onFocus: () => {
+      focusedRef.current = true;
+    },
+    onBlur: handleBlur,
+    onKeyDown: handleKeyDown,
+    style,
+    className: `ref-inline-editable cursor-text outline-none ${className}`,
+  };
+
+  if (as === 'span') {
+    return <span {...commonProps}>{value}</span>;
+  }
+  if (as === 'p') {
+    return <p {...commonProps}>{value}</p>;
+  }
+  return <div {...commonProps}>{value}</div>;
+};
+
+interface AlignButtonsProps {
+  value: ReferenciaTextAlign;
+  onChange: (next: ReferenciaTextAlign) => void;
+  ariaLabel: string;
+}
+
+const AlignButtons: React.FC<AlignButtonsProps> = ({ value, onChange, ariaLabel }) => (
+  <div role="group" aria-label={ariaLabel} className="grid grid-cols-3 gap-1">
+    {(
+      [
+        { id: 'left' as const, label: 'Esquerda', icon: AlignLeft },
+        { id: 'center' as const, label: 'Centro', icon: AlignCenter },
+        { id: 'right' as const, label: 'Direita', icon: AlignRight },
+      ] as const
+    ).map((opt) => {
+      const Icon = opt.icon;
+      const active = value === opt.id;
+      return (
+        <button
+          key={opt.id}
+          type="button"
+          onClick={() => onChange(opt.id)}
+          title={opt.label}
+          className={`h-8 rounded-lg border inline-flex items-center justify-center gap-1 text-[11px] transition-colors cursor-pointer ${
+            active
+              ? 'border-[#C9A961]/60 bg-[#C9A961]/22 text-[#F4E6C4] font-medium'
+              : 'border-white/[0.1] bg-white/[0.04] text-[#B7C2BC] hover:bg-white/[0.1] hover:text-white'
+          }`}
+        >
+          <Icon className="w-3.5 h-3.5" />
+          <span>{opt.label}</span>
+        </button>
+      );
+    })}
+  </div>
+);
 
 interface EditableSheetBodyProps {
   pageIndex: number;
@@ -326,7 +463,13 @@ interface CanvasAreaProps {
   closingOnSeparatePage: boolean;
   onFocusPage: (index: number) => void;
   onChangePageHtml: (index: number, nextHtml: string) => void;
+  onUpdateField: <K extends keyof ReferenciaDocumentState>(
+    key: K,
+    value: ReferenciaDocumentState[K]
+  ) => void;
   registerEditorRef: (index: number, el: HTMLDivElement | null) => void;
+  onSplitAtCursor: (pageIndex: number) => void;
+  onMergeWithPrevious: (pageIndex: number) => void;
   onRemovePage: (index: number) => void;
 }
 
@@ -338,7 +481,10 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
   closingOnSeparatePage,
   onFocusPage,
   onChangePageHtml,
+  onUpdateField,
   registerEditorRef,
+  onSplitAtCursor,
+  onMergeWithPrevious,
   onRemovePage,
 }) => {
   const tabletBounds = useTabletCanvasBounds();
@@ -375,14 +521,19 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
     return Math.max(0.32, Math.min(1.6, fitToContainer * userFactor));
   }, [isTabletPortrait, tabletBounds, viewportWidth, zoomPct]);
 
-  const dateLine = useMemo(
-    () => formatReferenciaDateLine(doc.dateCity, doc.dateIso, doc.dateMonthUppercase),
-    [doc.dateCity, doc.dateIso, doc.dateMonthUppercase]
-  );
+  const dateLine = useMemo(() => resolveReferenciaDateLine(doc), [doc]);
 
   const safeFont = sanitizeCssFontFamily(doc.fontFamily, 'Courier New');
   const safeSize = sanitizeCssFontSizePt(doc.fontSizePt, '12pt');
   const safeLH = sanitizeCssLineHeight(doc.lineHeight, '1.42');
+
+  const dateOffsetStyle: React.CSSProperties = {
+    textAlign: doc.dateAlign,
+    textIndent: 0,
+    marginBottom: `${doc.dateBottomGapPt}pt`,
+    paddingLeft: doc.dateOffsetXmm > 0 ? `${doc.dateOffsetXmm}mm` : undefined,
+    paddingRight: doc.dateOffsetXmm < 0 ? `${Math.abs(doc.dateOffsetXmm)}mm` : undefined,
+  };
 
   const renderClosingBlock = () => (
     <div
@@ -391,33 +542,86 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
         fontSize: safeSize,
         lineHeight: safeLH,
         color: '#000000',
+        marginTop: `${doc.closingTopGapPt}pt`,
       }}
-      className="relative z-10 mt-6 pt-2 select-text"
+      className="relative z-10 pt-1 select-text"
     >
       {doc.closingMotto.trim() && (
-        <p className="text-center font-bold mb-6" style={{ textIndent: 0 }}>
-          {doc.closingMotto}
-        </p>
+        <InlineEditableText
+          as="p"
+          value={doc.closingMotto}
+          onCommit={(val) => onUpdateField('closingMotto', val)}
+          ariaLabel="Frase ou grito de encerramento"
+          className="font-bold"
+          style={{
+            textAlign: doc.closingMottoAlign,
+            textIndent: 0,
+            marginBottom: `${doc.mottoBottomGapPt}pt`,
+          }}
+        />
       )}
-      <p className="text-right mb-14" style={{ textIndent: 0 }}>
-        {dateLine}
-      </p>
-      <div className="text-center mb-10">
-        <p className="font-bold leading-snug" style={{ textIndent: 0 }}>
-          {doc.signerName}
-        </p>
-        <p className="leading-snug" style={{ textIndent: 0 }}>
-          {doc.signerRole}
-        </p>
+      <InlineEditableText
+        as="p"
+        value={dateLine}
+        onCommit={(val) => onUpdateField('dateCustomText', val)}
+        ariaLabel="Data do documento"
+        style={dateOffsetStyle}
+      />
+      <div
+        style={{
+          textAlign: doc.signerAlign,
+          marginBottom: `${doc.signerBottomGapPt}pt`,
+        }}
+      >
+        <InlineEditableText
+          as="p"
+          value={doc.signerName}
+          onCommit={(val) => onUpdateField('signerName', val)}
+          ariaLabel="Quem vai assinar"
+          className="font-bold leading-snug"
+          style={{ textIndent: 0 }}
+        />
+        <InlineEditableText
+          as="p"
+          value={doc.signerRole}
+          onCommit={(val) => onUpdateField('signerRole', val)}
+          ariaLabel="Função de quem assina"
+          className="leading-snug"
+          style={{ textIndent: 0 }}
+        />
       </div>
       {(doc.footerLine1.trim() || doc.footerLine2.trim() || doc.footerLine3.trim()) && (
         <div
-          className="text-center leading-snug pt-3"
-          style={{ fontSize: '10.5pt', textIndent: 0 }}
+          className="leading-snug pt-2"
+          style={{
+            fontSize: '10.5pt',
+            textIndent: 0,
+            textAlign: doc.footerAlign,
+          }}
         >
-          {doc.footerLine1.trim() && <div className="font-bold">{doc.footerLine1}</div>}
-          {doc.footerLine2.trim() && <div>{doc.footerLine2}</div>}
-          {doc.footerLine3.trim() && <div className="italic">{doc.footerLine3}</div>}
+          {doc.footerLine1.trim() && (
+            <InlineEditableText
+              value={doc.footerLine1}
+              onCommit={(val) => onUpdateField('footerLine1', val)}
+              ariaLabel="Rodapé linha 1"
+              className="font-bold"
+            />
+          )}
+          {doc.footerLine2.trim() && (
+            <InlineEditableText
+              value={doc.footerLine2}
+              onCommit={(val) => onUpdateField('footerLine2', val)}
+              ariaLabel="Rodapé linha 2"
+            />
+          )}
+          {doc.footerLine3.trim() && (
+            <InlineEditableText
+              value={doc.footerLine3}
+              onCommit={(val) => onUpdateField('footerLine3', val)}
+              ariaLabel="Rodapé linha 3"
+              className="italic"
+            />
+          )}
         </div>
       )}
     </div>
@@ -435,7 +639,7 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
         return (
           <div key="cover-sheet" className="print-page-item flex flex-col items-center">
             <div className="no-print w-full flex items-center justify-between mb-1.5 px-1 text-[11px] font-mono text-[#9BA9A1]">
-              <span>Folha {String(sheetNumber).padStart(2, '0')} · Capa</span>
+              <span>Folha {String(sheetNumber).padStart(2, '0')} · Capa (clique nos textos para editar)</span>
             </div>
             <div
               className="print-zoom-reset"
@@ -473,15 +677,20 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
                     }}
                   >
                     <div className="w-full">
-                      <div className="font-bold" style={{ fontSize: '13.5pt', lineHeight: 1.3 }}>
-                        {doc.coverOmTop}
-                      </div>
-                      <div
+                      <InlineEditableText
+                        value={doc.coverOmTop}
+                        onCommit={(val) => onUpdateField('coverOmTop', val)}
+                        ariaLabel="Organização Militar"
+                        className="font-bold"
+                        style={{ fontSize: '13.5pt', lineHeight: 1.3 }}
+                      />
+                      <InlineEditableText
+                        value={doc.coverRegiment}
+                        onCommit={(val) => onUpdateField('coverRegiment', val)}
+                        ariaLabel="Regimento"
                         className="font-bold tracking-wide mt-2"
                         style={{ fontSize: '20pt', lineHeight: 1.2 }}
-                      >
-                        {doc.coverRegiment}
-                      </div>
+                      />
                     </div>
 
                     <img
@@ -492,27 +701,37 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
                     />
 
                     <div className="w-full">
-                      <div
+                      <InlineEditableText
+                        value={doc.coverTitleLine1}
+                        onCommit={(val) => onUpdateField('coverTitleLine1', val)}
+                        ariaLabel="Título linha 1"
                         className="font-bold tracking-wide"
                         style={{ fontSize: '25pt', lineHeight: 1.2 }}
-                      >
-                        {doc.coverTitleLine1}
-                      </div>
-                      <div
+                      />
+                      <InlineEditableText
+                        value={doc.coverTitleLine2}
+                        onCommit={(val) => onUpdateField('coverTitleLine2', val)}
+                        ariaLabel="Título linha 2"
                         className="font-bold tracking-wide"
                         style={{ fontSize: '25pt', lineHeight: 1.2 }}
-                      >
-                        {doc.coverTitleLine2}
-                      </div>
+                      />
                     </div>
 
                     <div className="w-full">
-                      <div className="font-bold" style={{ fontSize: '15pt', lineHeight: 1.3 }}>
-                        {doc.coverMottoLine1}
-                      </div>
-                      <div className="font-bold" style={{ fontSize: '15pt', lineHeight: 1.3 }}>
-                        {doc.coverMottoLine2}
-                      </div>
+                      <InlineEditableText
+                        value={doc.coverMottoLine1}
+                        onCommit={(val) => onUpdateField('coverMottoLine1', val)}
+                        ariaLabel="Lema linha 1"
+                        className="font-bold"
+                        style={{ fontSize: '15pt', lineHeight: 1.3 }}
+                      />
+                      <InlineEditableText
+                        value={doc.coverMottoLine2}
+                        onCommit={(val) => onUpdateField('coverMottoLine2', val)}
+                        ariaLabel="Lema linha 2"
+                        className="font-bold"
+                        style={{ fontSize: '15pt', lineHeight: 1.3 }}
+                      />
                     </div>
 
                     <img
@@ -522,12 +741,13 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
                       draggable={false}
                     />
 
-                    <div
+                    <InlineEditableText
+                      value={doc.honoreeName}
+                      onCommit={(val) => onUpdateField('honoreeName', val)}
+                      ariaLabel="Nome do militar homenageado"
                       className="w-full font-bold uppercase tracking-wide"
                       style={{ fontSize: '13.5pt', lineHeight: 1.3 }}
-                    >
-                      {doc.honoreeName}
-                    </div>
+                    />
                   </div>
                 </div>
               </div>
@@ -544,21 +764,45 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
         const isActive = activePageIndex === pageIdx;
         return (
           <div key={`body-sheet-${pageIdx}`} className="print-page-item flex flex-col items-center">
-            <div className="no-print w-full flex items-center justify-between mb-1.5 px-1 text-[11px] font-mono text-[#9BA9A1]">
+            <div className="no-print w-full flex flex-wrap items-center justify-between gap-2 mb-1.5 px-1 text-[11px] font-mono text-[#9BA9A1]">
               <span className={isActive ? 'text-[#E7C580]' : ''}>
                 Folha {String(sheetNumber).padStart(2, '0')} · Texto
                 {isActive ? ' (ativa)' : ''}
               </span>
-              {doc.pagesHtml.length > 1 && (
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => onRemovePage(pageIdx)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-red-300 hover:bg-red-500/15 transition-colors cursor-pointer"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onSplitAtCursor(pageIdx)}
+                  title="Corta o texto exatamente onde está o cursor e envia o restante para a próxima folha (inclusive no meio de um parágrafo)"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[#E7C580] bg-[#C9A961]/12 hover:bg-[#C9A961]/22 border border-[#C9A961]/28 transition-colors cursor-pointer"
                 >
-                  <Trash2 className="w-3 h-3" />
-                  <span>Remover folha</span>
+                  <Scissors className="w-3 h-3" />
+                  <span>Cortar p/ próx. folha</span>
                 </button>
-              )}
+                {pageIdx > 0 && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onMergeWithPrevious(pageIdx)}
+                    title="Unir o conteúdo desta folha ao final da folha anterior"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[#C6D4CC] bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.1] transition-colors cursor-pointer"
+                  >
+                    <Merge className="w-3 h-3" />
+                    <span>Unir anterior</span>
+                  </button>
+                )}
+                {doc.pagesHtml.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onRemovePage(pageIdx)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-red-300 hover:bg-red-500/15 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Remover</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div
@@ -594,7 +838,7 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
                     className="relative w-full h-full flex flex-col overflow-hidden"
                     style={{
                       border: '1.25px solid #000000',
-                      padding: '8mm 9.5mm 9mm 9.5mm',
+                      padding: `${doc.bodyPaddingTopMm}mm ${doc.bodyPaddingXmm}mm ${doc.bodyPaddingBottomMm}mm ${doc.bodyPaddingXmm}mm`,
                       boxSizing: 'border-box',
                     }}
                   >
@@ -620,31 +864,36 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
                     {isFirstBody && (
                       <div className="relative z-10 shrink-0">
                         {doc.bodyHeaderTitle.trim() && (
-                          <div className="text-center mb-5">
-                            <span
+                          <div className="mb-4" style={{ textAlign: doc.bodyHeaderAlign }}>
+                            <InlineEditableText
+                              as="span"
+                              value={doc.bodyHeaderTitle}
+                              onCommit={(val) => onUpdateField('bodyHeaderTitle', val)}
+                              ariaLabel="Cabeçalho da folha"
                               className="font-bold underline decoration-black underline-offset-4 tracking-wide"
                               style={{
                                 fontFamily: `'${safeFont}', 'Courier New', monospace`,
                                 fontSize: '13.5pt',
                                 color: '#000000',
                               }}
-                            >
-                              {doc.bodyHeaderTitle}
-                            </span>
+                            />
                           </div>
                         )}
                         {doc.elogioHeading.trim() && (
-                          <div
-                            className="font-bold mb-3.5 text-left"
+                          <InlineEditableText
+                            value={doc.elogioHeading}
+                            onCommit={(val) => onUpdateField('elogioHeading', val)}
+                            ariaLabel="Título do elogio"
+                            className="font-bold"
                             style={{
                               fontFamily: `'${safeFont}', 'Courier New', monospace`,
                               fontSize: safeSize,
                               lineHeight: safeLH,
                               color: '#000000',
+                              textAlign: doc.elogioHeadingAlign,
+                              marginBottom: `${doc.headingBottomGapPt}pt`,
                             }}
-                          >
-                            {doc.elogioHeading}
-                          </div>
+                          />
                         )}
                       </div>
                     )}
@@ -710,7 +959,7 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
                     className="relative w-full h-full flex flex-col justify-between overflow-hidden"
                     style={{
                       border: '1.25px solid #000000',
-                      padding: '14mm 11mm 12mm 11mm',
+                      padding: `${doc.bodyPaddingTopMm + 4}mm ${doc.bodyPaddingXmm}mm ${doc.bodyPaddingBottomMm + 3}mm ${doc.bodyPaddingXmm}mm`,
                       boxSizing: 'border-box',
                     }}
                   >
@@ -752,6 +1001,8 @@ export function ReferenciaElogiosaGenerator() {
   const [zoomPct, setZoomPct] = useState<number>(100);
   const [closingOnSeparatePage, setClosingOnSeparatePage] = useState<boolean>(false);
   const [showCoverExtras, setShowCoverExtras] = useState<boolean>(false);
+  const [showClosingLayoutExtras, setShowClosingLayoutExtras] = useState<boolean>(false);
+  const [showSheetMargins, setShowSheetMargins] = useState<boolean>(false);
 
   // Word Formatting Controls
   const [textColor, setTextColor] = useState<string>('#000000');
@@ -879,9 +1130,202 @@ export function ReferenciaElogiosaGenerator() {
     }
   };
 
+  const findActiveParagraphInEditor = (editorEl: HTMLDivElement): HTMLElement | null => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return null;
+    let node: Node | null = sel.anchorNode;
+    if (!node || !editorEl.contains(node)) return null;
+    while (node && node.parentNode !== editorEl) {
+      node = node.parentNode;
+    }
+    if (node && node.nodeType === Node.ELEMENT_NODE) {
+      return node as HTMLElement;
+    }
+    return null;
+  };
+
+  // Per-paragraph fine spacing adjustment (marginTop or marginBottom)
+  const adjustActiveParagraphSpacing = (side: 'top' | 'bottom', deltaPt: number) => {
+    const targetEl = editorRefs.current[activePageIndex] || editorRefs.current[0];
+    if (!targetEl) return;
+    const block = findActiveParagraphInEditor(targetEl);
+    if (!block) {
+      setNotice('Clique dentro do parágrafo que deseja ajustar.');
+      return;
+    }
+    const prop = side === 'top' ? 'marginTop' : 'marginBottom';
+    const currentStr = block.style[prop];
+    const currentVal = currentStr ? parseFloat(currentStr) : side === 'bottom' ? doc.paragraphSpacingPt : 0;
+    const nextVal = Math.max(0, Math.min(84, Math.round((Number.isFinite(currentVal) ? currentVal : 0) + deltaPt)));
+    block.style[prop] = `${nextVal}pt`;
+    handleChangePageHtml(activePageIndex, targetEl.innerHTML || '<p><br></p>');
+  };
+
+  // Toggle continuation style (no first-line indent) on the currently focused paragraph
+  const toggleActiveParagraphContinuation = () => {
+    const targetEl = editorRefs.current[activePageIndex] || editorRefs.current[0];
+    if (!targetEl) return;
+    const block = findActiveParagraphInEditor(targetEl);
+    if (!block) {
+      setNotice('Clique dentro do parágrafo que deseja alternar o recuo.');
+      return;
+    }
+    if (block.getAttribute('data-ref-cont') === 'true') {
+      block.removeAttribute('data-ref-cont');
+    } else {
+      block.setAttribute('data-ref-cont', 'true');
+    }
+    handleChangePageHtml(activePageIndex, targetEl.innerHTML || '<p><br></p>');
+  };
+
+  // Split text (even right in the middle of a paragraph!) at the current caret and push the rest to the next sheet
+  const handleSplitAtCursor = (pageIdx: number) => {
+    const editorEl = editorRefs.current[pageIdx];
+    if (!editorEl) return;
+
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !sel.anchorNode || !editorEl.contains(sel.anchorNode)) {
+      setNotice('Clique no ponto exato do texto onde deseja cortar para a próxima folha.');
+      return;
+    }
+
+    const range = sel.getRangeAt(0);
+    const block = findActiveParagraphInEditor(editorEl);
+    if (!block) {
+      setNotice('Posicione o cursor dentro de um parágrafo para cortar para a próxima folha.');
+      return;
+    }
+
+    const siblings = Array.from(editorEl.children) as HTMLElement[];
+    const blockIndex = siblings.indexOf(block);
+    if (blockIndex === -1) return;
+
+    const beforeRange = document.createRange();
+    beforeRange.selectNodeContents(block);
+    beforeRange.setEnd(range.startContainer, range.startOffset);
+
+    const afterRange = document.createRange();
+    afterRange.selectNodeContents(block);
+    afterRange.setStart(range.endContainer, range.endOffset);
+
+    const beforeFrag = beforeRange.cloneContents();
+    const afterFrag = afterRange.cloneContents();
+
+    const tmpBefore = document.createElement('p');
+    tmpBefore.appendChild(beforeFrag);
+    const tmpAfter = document.createElement('p');
+    tmpAfter.appendChild(afterFrag);
+
+    const beforeText = (tmpBefore.textContent || '').replace(/\u00a0/g, ' ').trim();
+    const afterText = (tmpAfter.textContent || '').replace(/\u00a0/g, ' ').trim();
+
+    const stayEls: HTMLElement[] = siblings.slice(0, blockIndex).map((el) => el.cloneNode(true) as HTMLElement);
+    const moveEls: HTMLElement[] = [];
+
+    if (beforeText && afterText && block.tagName.toUpperCase() === 'P') {
+      // Mid-paragraph split!
+      const styleAttr = block.getAttribute('style');
+      if (styleAttr) {
+        tmpBefore.setAttribute('style', styleAttr);
+        tmpAfter.setAttribute('style', styleAttr);
+      }
+      if (block.getAttribute('data-ref-cont') === 'true') {
+        tmpBefore.setAttribute('data-ref-cont', 'true');
+      }
+      tmpBefore.setAttribute('data-ref-split-end', 'true');
+      tmpAfter.setAttribute('data-ref-cont', 'true');
+      tmpAfter.style.marginTop = '';
+      tmpBefore.innerHTML = tmpBefore.innerHTML.replace(/\s+$/, '');
+      tmpAfter.innerHTML = tmpAfter.innerHTML.replace(/^\s+/, '');
+
+      stayEls.push(tmpBefore);
+      moveEls.push(tmpAfter);
+    } else if (!beforeText) {
+      // Cursor at start of block -> move this block and everything after it
+      moveEls.push(block.cloneNode(true) as HTMLElement);
+    } else {
+      // Cursor at end of block -> keep this block and move everything after it
+      stayEls.push(block.cloneNode(true) as HTMLElement);
+    }
+
+    for (let i = blockIndex + 1; i < siblings.length; i++) {
+      moveEls.push(siblings[i].cloneNode(true) as HTMLElement);
+    }
+
+    if (moveEls.length === 0) {
+      setNotice('Não há texto depois do cursor para enviar à próxima folha.');
+      return;
+    }
+
+    const nextCurrentHtml =
+      stayEls.length > 0 ? stayEls.map((el) => el.outerHTML).join('') : '<p><br></p>';
+    const movedHtml = moveEls.map((el) => el.outerHTML).join('');
+
+    setDoc((prev) => {
+      const nextPages = [...prev.pagesHtml];
+      nextPages[pageIdx] = nextCurrentHtml;
+      if (pageIdx + 1 < nextPages.length) {
+        const existingNext = nextPages[pageIdx + 1] || '';
+        const strippedNext = existingNext.replace(/<p>\s*<br\s*\/?>\s*<\/p>/gi, '').trim();
+        nextPages[pageIdx + 1] = strippedNext ? `${movedHtml}${existingNext}` : movedHtml;
+      } else {
+        nextPages.push(movedHtml);
+      }
+      return { ...prev, pagesHtml: nextPages };
+    });
+
+    setActivePageIndex(pageIdx + 1);
+    setSyncVersion((v) => v + 1);
+    setNotice('Trecho enviado para a próxima folha.');
+  };
+
+  // Merge sheet `pageIdx` back into the end of `pageIdx - 1` (rejoining split paragraphs seamlessly)
+  const handleMergeWithPrevious = (pageIdx: number) => {
+    if (pageIdx <= 0) return;
+    setDoc((prev) => {
+      const nextPages = [...prev.pagesHtml];
+      const prevDoc = new DOMParser().parseFromString(nextPages[pageIdx - 1] || '', 'text/html');
+      const currDoc = new DOMParser().parseFromString(nextPages[pageIdx] || '', 'text/html');
+
+      const prevChildren = Array.from(prevDoc.body.children) as HTMLElement[];
+      const currChildren = Array.from(currDoc.body.children) as HTMLElement[];
+
+      const lastPrev = prevChildren[prevChildren.length - 1];
+      const firstCurr = currChildren[0];
+
+      if (
+        lastPrev &&
+        firstCurr &&
+        lastPrev.tagName === 'P' &&
+        firstCurr.tagName === 'P' &&
+        lastPrev.getAttribute('data-ref-split-end') === 'true' &&
+        firstCurr.getAttribute('data-ref-cont') === 'true'
+      ) {
+        lastPrev.innerHTML = `${lastPrev.innerHTML.replace(/\s+$/, '')} ${firstCurr.innerHTML.replace(/^\s+/, '')}`;
+        lastPrev.removeAttribute('data-ref-split-end');
+        if (firstCurr.getAttribute('data-ref-split-end') === 'true') {
+          lastPrev.setAttribute('data-ref-split-end', 'true');
+        }
+        currChildren.shift();
+      }
+
+      for (const ch of currChildren) {
+        prevDoc.body.appendChild(ch);
+      }
+
+      nextPages[pageIdx - 1] = prevDoc.body.innerHTML || '<p><br></p>';
+      nextPages.splice(pageIdx, 1);
+      return { ...prev, pagesHtml: nextPages };
+    });
+
+    setActivePageIndex(Math.max(0, pageIdx - 1));
+    setSyncVersion((v) => v + 1);
+    setNotice('Folha unida com a anterior.');
+  };
+
   // Normalize paragraphs & punctuation spacing across all pages
   const handleNormalizeAndReflow = () => {
-    const normalizedPages = doc.pagesHtml.map((html) => normalizeReferenciaPageHtml(html, true));
+    const normalizedPages = doc.pagesHtml.map((html) => normalizeReferenciaPageHtml(html, true, false));
     const repaginated = paginateReferenciaHtmlInDom(normalizedPages, {
       fontFamily: doc.fontFamily,
       fontSizePt: doc.fontSizePt,
@@ -890,6 +1334,11 @@ export function ReferenciaElogiosaGenerator() {
       paragraphSpacingPt: doc.paragraphSpacingPt,
       hasBodyHeader: Boolean(doc.bodyHeaderTitle.trim()),
       hasElogioHeading: Boolean(doc.elogioHeading.trim()),
+      allowParagraphSplit: doc.allowParagraphSplit,
+      bodyPaddingTopMm: doc.bodyPaddingTopMm,
+      bodyPaddingBottomMm: doc.bodyPaddingBottomMm,
+      bodyPaddingXmm: doc.bodyPaddingXmm,
+      headingBottomGapPt: doc.headingBottomGapPt,
     });
     setDoc((prev) => ({
       ...prev,
@@ -1015,6 +1464,11 @@ export function ReferenciaElogiosaGenerator() {
         paragraphSpacingPt: doc.paragraphSpacingPt,
         hasBodyHeader: Boolean(doc.bodyHeaderTitle.trim()),
         hasElogioHeading: Boolean((formattedHeading || doc.elogioHeading).trim()),
+        allowParagraphSplit: doc.allowParagraphSplit,
+        bodyPaddingTopMm: doc.bodyPaddingTopMm,
+        bodyPaddingBottomMm: doc.bodyPaddingBottomMm,
+        bodyPaddingXmm: doc.bodyPaddingXmm,
+        headingBottomGapPt: doc.headingBottomGapPt,
       });
 
       setDoc((prev) => ({
@@ -1030,6 +1484,7 @@ export function ReferenciaElogiosaGenerator() {
         signerRole: signerRole || prev.signerRole,
         dateCity: dateCity || prev.dateCity,
         dateIso: /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? dateIso : prev.dateIso,
+        dateCustomText: dateCity || dateIso ? '' : prev.dateCustomText,
       }));
 
       setLastImportSummary({
@@ -1358,10 +1813,7 @@ export function ReferenciaElogiosaGenerator() {
     }
   };
 
-  const formattedDatePreview = useMemo(
-    () => formatReferenciaDateLine(doc.dateCity, doc.dateIso, doc.dateMonthUppercase),
-    [doc.dateCity, doc.dateIso, doc.dateMonthUppercase]
-  );
+  const formattedDatePreview = useMemo(() => resolveReferenciaDateLine(doc), [doc]);
 
   // ── SECTION 1: DOCUMENTO / CAPA ─────────────────────────────────────────
   const renderDocumentoSection = () => (
@@ -1452,6 +1904,11 @@ export function ReferenciaElogiosaGenerator() {
           placeholder="Ex.: ELOGIO DE SARGENTO – ..."
           className="siscom-input text-xs"
         />
+        <AlignButtons
+          value={doc.elogioHeadingAlign}
+          onChange={(next) => updateField('elogioHeadingAlign', next)}
+          ariaLabel="Alinhamento do título do elogio"
+        />
       </div>
 
       <div className="space-y-1.5">
@@ -1461,6 +1918,11 @@ export function ReferenciaElogiosaGenerator() {
           value={doc.bodyHeaderTitle}
           onChange={(e) => updateField('bodyHeaderTitle', e.target.value)}
           className="siscom-input text-xs"
+        />
+        <AlignButtons
+          value={doc.bodyHeaderAlign}
+          onChange={(next) => updateField('bodyHeaderAlign', next)}
+          ariaLabel="Alinhamento do cabeçalho da folha"
         />
       </div>
 
@@ -1497,6 +1959,26 @@ export function ReferenciaElogiosaGenerator() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
+                <label className="siscom-field-label">Título (linha 1)</label>
+                <input
+                  type="text"
+                  value={doc.coverTitleLine1}
+                  onChange={(e) => updateField('coverTitleLine1', e.target.value)}
+                  className="siscom-input text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="siscom-field-label">Título (linha 2)</label>
+                <input
+                  type="text"
+                  value={doc.coverTitleLine2}
+                  onChange={(e) => updateField('coverTitleLine2', e.target.value)}
+                  className="siscom-input text-xs"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
                 <label className="siscom-field-label">Lema (linha 1)</label>
                 <input
                   type="text"
@@ -1518,6 +2000,18 @@ export function ReferenciaElogiosaGenerator() {
           </div>
         )}
       </div>
+
+      <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.09] cursor-pointer">
+        <span className="text-xs font-medium text-[#E5ECE8]">
+          Permitir cortar parágrafo entre folhas
+        </span>
+        <input
+          type="checkbox"
+          checked={doc.allowParagraphSplit}
+          onChange={(e) => updateField('allowParagraphSplit', e.target.checked)}
+          className="w-4 h-4 accent-[#3A7859] cursor-pointer"
+        />
+      </label>
 
       <div className="grid grid-cols-2 gap-2 pt-1">
         <button
@@ -1616,16 +2110,22 @@ export function ReferenciaElogiosaGenerator() {
         </div>
       </div>
 
-      {/* 4. A DATA */}
+      {/* 4. A DATA + POSICIONAMENTO */}
       <div className="p-3 rounded-xl siscom-liquid-subcard space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#E7C580]">
             <Calendar className="w-3.5 h-3.5" />
-            <span>A data</span>
+            <span>A data e posição</span>
           </div>
           <button
             type="button"
-            onClick={() => updateField('dateIso', getTodayIsoLocal())}
+            onClick={() =>
+              setDoc((prev) => ({
+                ...prev,
+                dateIso: getTodayIsoLocal(),
+                dateCustomText: '',
+              }))
+            }
             className="px-2 py-1 rounded-lg text-[11px] font-medium bg-white/[0.06] hover:bg-white/[0.12] text-[#E8EEEA] border border-white/[0.12] cursor-pointer"
           >
             Hoje
@@ -1637,7 +2137,13 @@ export function ReferenciaElogiosaGenerator() {
           <input
             type="text"
             value={doc.dateCity}
-            onChange={(e) => updateField('dateCity', e.target.value)}
+            onChange={(e) =>
+              setDoc((prev) => ({
+                ...prev,
+                dateCity: e.target.value,
+                dateCustomText: '',
+              }))
+            }
             placeholder="Rio de Janeiro"
             className="siscom-input text-xs"
           />
@@ -1648,7 +2154,13 @@ export function ReferenciaElogiosaGenerator() {
           <input
             type="date"
             value={doc.dateIso}
-            onChange={(e) => updateField('dateIso', e.target.value)}
+            onChange={(e) =>
+              setDoc((prev) => ({
+                ...prev,
+                dateIso: e.target.value,
+                dateCustomText: '',
+              }))
+            }
             className="siscom-input text-xs"
           />
         </div>
@@ -1658,14 +2170,182 @@ export function ReferenciaElogiosaGenerator() {
           <input
             type="checkbox"
             checked={doc.dateMonthUppercase}
-            onChange={(e) => updateField('dateMonthUppercase', e.target.checked)}
+            onChange={(e) =>
+              setDoc((prev) => ({
+                ...prev,
+                dateMonthUppercase: e.target.checked,
+                dateCustomText: '',
+              }))
+            }
             className="w-4 h-4 accent-[#3A7859] cursor-pointer"
           />
         </label>
 
-        <div className="px-2.5 py-2 rounded-lg bg-black/35 border border-white/[0.08] text-xs font-mono text-[#E7C580] text-right">
+        {/* Posicionamento da data */}
+        <div className="space-y-1.5 pt-1 border-t border-white/[0.07]">
+          <label className="siscom-field-label">Alinhamento da data</label>
+          <AlignButtons
+            value={doc.dateAlign}
+            onChange={(next) => updateField('dateAlign', next)}
+            ariaLabel="Alinhamento da data"
+          />
+        </div>
+
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
+            <span className="inline-flex items-center gap-1">
+              <MoveHorizontal className="w-3 h-3 text-[#E7C580]" />
+              <span>Ajuste lateral da data</span>
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono text-[#E7C580]">
+                {doc.dateOffsetXmm > 0 ? `+${doc.dateOffsetXmm}` : doc.dateOffsetXmm} mm
+              </span>
+              {doc.dateOffsetXmm !== 0 && (
+                <button
+                  type="button"
+                  onClick={() => updateField('dateOffsetXmm', 0)}
+                  className="text-[10px] text-[#B7C2BC] hover:text-white underline cursor-pointer"
+                >
+                  zerar
+                </button>
+              )}
+            </div>
+          </div>
+          <input
+            type="range"
+            min={-45}
+            max={45}
+            step={1}
+            value={doc.dateOffsetXmm}
+            onChange={(e) => updateField('dateOffsetXmm', Number(e.target.value))}
+            className="w-full accent-[#C9A660] cursor-pointer"
+          />
+        </div>
+
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
+            <span>Espaço abaixo da data</span>
+            <span className="font-mono text-[#E7C580]">{doc.dateBottomGapPt} pt</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={96}
+            step={2}
+            value={doc.dateBottomGapPt}
+            onChange={(e) => updateField('dateBottomGapPt', Number(e.target.value))}
+            className="w-full accent-[#C9A660] cursor-pointer"
+          />
+        </div>
+
+        <div
+          className="px-2.5 py-2 rounded-lg bg-black/35 border border-white/[0.08] text-xs font-mono text-[#E7C580]"
+          style={{ textAlign: doc.dateAlign }}
+        >
           {formattedDatePreview}
         </div>
+        {doc.dateCustomText.trim() && (
+          <button
+            type="button"
+            onClick={() => updateField('dateCustomText', '')}
+            className="text-[11px] text-[#B7C2BC] hover:text-[#F4E6C4] underline cursor-pointer"
+          >
+            Voltar para a data automática
+          </button>
+        )}
+      </div>
+
+      {/* Posicionamento fino do bloco de fecho */}
+      <div className="rounded-xl border border-white/[0.09] bg-white/[0.02] overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowClosingLayoutExtras((v) => !v)}
+          className="w-full px-3 py-2.5 flex items-center justify-between text-xs font-medium text-[#D6C39A] hover:bg-white/[0.03] cursor-pointer"
+        >
+          <span>Posicionamento do fecho</span>
+          <ChevronDown
+            className={`w-4 h-4 transition-transform ${showClosingLayoutExtras ? 'rotate-180' : ''}`}
+          />
+        </button>
+        {showClosingLayoutExtras && (
+          <div className="px-3 pb-3 pt-2 space-y-2.5 border-t border-white/[0.07]">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
+                <span>Distância acima do fecho</span>
+                <span className="font-mono text-[#E7C580]">{doc.closingTopGapPt} pt</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={160}
+                step={2}
+                value={doc.closingTopGapPt}
+                onChange={(e) => updateField('closingTopGapPt', Number(e.target.value))}
+                className="w-full accent-[#C9A660] cursor-pointer"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
+                <span>Espaço abaixo do grito</span>
+                <span className="font-mono text-[#E7C580]">{doc.mottoBottomGapPt} pt</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={72}
+                step={2}
+                value={doc.mottoBottomGapPt}
+                onChange={(e) => updateField('mottoBottomGapPt', Number(e.target.value))}
+                className="w-full accent-[#C9A660] cursor-pointer"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
+                <span>Espaço abaixo da assinatura</span>
+                <span className="font-mono text-[#E7C580]">{doc.signerBottomGapPt} pt</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={96}
+                step={2}
+                value={doc.signerBottomGapPt}
+                onChange={(e) => updateField('signerBottomGapPt', Number(e.target.value))}
+                className="w-full accent-[#C9A660] cursor-pointer"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="siscom-field-label">Alinhamento do grito</label>
+              <AlignButtons
+                value={doc.closingMottoAlign}
+                onChange={(next) => updateField('closingMottoAlign', next)}
+                ariaLabel="Alinhamento do grito"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="siscom-field-label">Alinhamento da assinatura</label>
+              <AlignButtons
+                value={doc.signerAlign}
+                onChange={(next) => updateField('signerAlign', next)}
+                ariaLabel="Alinhamento da assinatura"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="siscom-field-label">Alinhamento do rodapé</label>
+              <AlignButtons
+                value={doc.footerAlign}
+                onChange={(next) => updateField('footerAlign', next)}
+                ariaLabel="Alinhamento do rodapé"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.09] cursor-pointer">
@@ -1832,25 +2512,29 @@ export function ReferenciaElogiosaGenerator() {
             </select>
           </div>
           <div className="space-y-1">
-            <label className="siscom-field-label">Entrelinhas</label>
-            <select
-              value={doc.lineHeight}
-              onChange={(e) => updateField('lineHeight', e.target.value)}
-              className="siscom-select text-xs"
-            >
-              {LINE_HEIGHT_OPTIONS.map((lh) => (
-                <option key={lh} value={lh}>
-                  {lh}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center justify-between">
+              <label className="siscom-field-label">Entrelinhas</label>
+              <span className="text-[11px] font-mono text-[#E7C580]">
+                {Number(doc.lineHeight || 1.42).toFixed(2)}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={1.0}
+              max={2.2}
+              step={0.05}
+              value={Number(doc.lineHeight || 1.42)}
+              onChange={(e) => updateField('lineHeight', Number(e.target.value).toFixed(2))}
+              className="w-full mt-2 accent-[#C9A660] cursor-pointer"
+            />
           </div>
         </div>
       </div>
 
-      {/* Parágrafo: Recuo e Espaço */}
+      {/* Parágrafo: Recuo, Distância & Quebra entre folhas */}
       <div className="p-3 rounded-xl siscom-liquid-subcard space-y-2.5">
-        <div className="text-xs font-semibold text-[#D6C39A]">Parágrafo</div>
+        <div className="text-xs font-semibold text-[#D6C39A]">Parágrafos e Quebra</div>
+
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
             <span>Recuo da 1ª linha</span>
@@ -1859,27 +2543,178 @@ export function ReferenciaElogiosaGenerator() {
           <input
             type="range"
             min={0}
-            max={2.5}
-            step={0.25}
+            max={3.5}
+            step={0.05}
             value={doc.paragraphIndentCm}
             onChange={(e) => updateField('paragraphIndentCm', Number(e.target.value))}
             className="w-full accent-[#C9A660] cursor-pointer"
           />
         </div>
+
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
-            <span>Espaço entre parágrafos</span>
+            <span>Distância entre parágrafos</span>
             <span className="font-mono text-[#E7C580]">{doc.paragraphSpacingPt} pt</span>
           </div>
           <input
             type="range"
             min={0}
-            max={18}
-            step={2}
+            max={48}
+            step={1}
             value={doc.paragraphSpacingPt}
             onChange={(e) => updateField('paragraphSpacingPt', Number(e.target.value))}
             className="w-full accent-[#C9A660] cursor-pointer"
           />
+        </div>
+
+        {/* Fine controls for the selected paragraph */}
+        <div className="pt-1.5 border-t border-white/[0.07] space-y-1.5">
+          <span className="block text-[10px] font-mono uppercase tracking-wider text-[#98A89F]">
+            Parágrafo selecionado
+          </span>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => adjustActiveParagraphSpacing('top', 4)}
+              title="Aumentar distância acima deste parágrafo"
+              className="h-8 px-2 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <ArrowUpDown className="w-3 h-3 text-[#E7C580]" />
+              <span>+ Acima</span>
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => adjustActiveParagraphSpacing('top', -4)}
+              title="Diminuir distância acima deste parágrafo"
+              className="h-8 px-2 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <ArrowUpDown className="w-3 h-3 text-[#98A89F]" />
+              <span>- Acima</span>
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => adjustActiveParagraphSpacing('bottom', 4)}
+              title="Aumentar distância abaixo deste parágrafo"
+              className="h-8 px-2 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <ArrowUpDown className="w-3 h-3 text-[#E7C580]" />
+              <span>+ Abaixo</span>
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => adjustActiveParagraphSpacing('bottom', -4)}
+              title="Diminuir distância abaixo deste parágrafo"
+              className="h-8 px-2 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <ArrowUpDown className="w-3 h-3 text-[#98A89F]" />
+              <span>- Abaixo</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-1.5 pt-0.5">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => handleSplitAtCursor(activePageIndex)}
+              title="Corta no cursor (inclusive no meio do parágrafo) e joga o resto para a próxima folha"
+              className="siscom-btn siscom-btn-gold !min-h-[34px] text-[11px] px-2.5 w-full"
+            >
+              <Scissors className="w-3.5 h-3.5" />
+              <span>Cortar no cursor p/ próx. folha</span>
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={toggleActiveParagraphContinuation}
+              title="Alterna o recuo da 1ª linha neste parágrafo (ideal para continuação de parágrafo cortado)"
+              className="siscom-btn siscom-btn-secondary !min-h-[32px] text-[11px] px-2.5 w-full"
+            >
+              <IndentDecrease className="w-3.5 h-3.5" />
+              <span>Alternar recuo (continuação)</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible sheet margins */}
+        <div className="pt-1.5 border-t border-white/[0.07]">
+          <button
+            type="button"
+            onClick={() => setShowSheetMargins((v) => !v)}
+            className="w-full py-1 flex items-center justify-between text-[11px] font-medium text-[#D6C39A] hover:text-[#F4E6C4] cursor-pointer"
+          >
+            <span>Posição do texto na folha</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform ${showSheetMargins ? 'rotate-180' : ''}`}
+            />
+          </button>
+          {showSheetMargins && (
+            <div className="pt-2 space-y-2">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
+                  <span>Margem superior</span>
+                  <span className="font-mono text-[#E7C580]">{doc.bodyPaddingTopMm} mm</span>
+                </div>
+                <input
+                  type="range"
+                  min={4}
+                  max={45}
+                  step={1}
+                  value={doc.bodyPaddingTopMm}
+                  onChange={(e) => updateField('bodyPaddingTopMm', Number(e.target.value))}
+                  className="w-full accent-[#C9A660] cursor-pointer"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
+                  <span>Margem inferior</span>
+                  <span className="font-mono text-[#E7C580]">{doc.bodyPaddingBottomMm} mm</span>
+                </div>
+                <input
+                  type="range"
+                  min={4}
+                  max={45}
+                  step={1}
+                  value={doc.bodyPaddingBottomMm}
+                  onChange={(e) => updateField('bodyPaddingBottomMm', Number(e.target.value))}
+                  className="w-full accent-[#C9A660] cursor-pointer"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
+                  <span>Margens laterais</span>
+                  <span className="font-mono text-[#E7C580]">{doc.bodyPaddingXmm} mm</span>
+                </div>
+                <input
+                  type="range"
+                  min={5}
+                  max={25}
+                  step={0.5}
+                  value={doc.bodyPaddingXmm}
+                  onChange={(e) => updateField('bodyPaddingXmm', Number(e.target.value))}
+                  className="w-full accent-[#C9A660] cursor-pointer"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
+                  <span>Espaço após título</span>
+                  <span className="font-mono text-[#E7C580]">{doc.headingBottomGapPt} pt</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={48}
+                  step={1}
+                  value={doc.headingBottomGapPt}
+                  onChange={(e) => updateField('headingBottomGapPt', Number(e.target.value))}
+                  className="w-full accent-[#C9A660] cursor-pointer"
+                />
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -2386,6 +3221,14 @@ export function ReferenciaElogiosaGenerator() {
       <TabletRibbonDivider />
 
       <TabletRibbonGroup>
+        <TabletRibbonIconButton
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => handleSplitAtCursor(activePageIndex)}
+          aria-label="Cortar no cursor para próxima folha"
+          title="Cortar no cursor para próxima folha"
+        >
+          <Scissors className="w-4 h-4" />
+        </TabletRibbonIconButton>
         <TabletRibbonButton
           icon={<Type className="w-4 h-4" />}
           chevron
@@ -2466,6 +3309,8 @@ export function ReferenciaElogiosaGenerator() {
     spellcheckMessage,
     closingOnSeparatePage,
     showCoverExtras,
+    showClosingLayoutExtras,
+    showSheetMargins,
     findQuery,
     replaceQuery,
     textColor,
@@ -2498,7 +3343,10 @@ export function ReferenciaElogiosaGenerator() {
           closingOnSeparatePage={closingOnSeparatePage}
           onFocusPage={setActivePageIndex}
           onChangePageHtml={handleChangePageHtml}
+          onUpdateField={updateField}
           registerEditorRef={registerEditorRef}
+          onSplitAtCursor={handleSplitAtCursor}
+          onMergeWithPrevious={handleMergeWithPrevious}
           onRemovePage={handleRemovePage}
         />
       </WorkspaceSplitLayout>
