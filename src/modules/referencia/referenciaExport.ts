@@ -10,6 +10,7 @@ import {
   SHIELD_WATERMARK_URL,
   escapeHtmlText,
   normalizeReferenciaPageHtml,
+  pagesContainClosingRoles,
   resolveReferenciaDateLine,
 } from './referenciaTypes';
 
@@ -134,40 +135,43 @@ export async function exportReferenciaToWordDoc(
     ? `background-image: url('${watermarkPastelDataUrl}'); background-repeat: no-repeat; background-position: center center; background-size: 74% auto;`
     : '';
 
-  const bodyPagesHtml = doc.pagesHtml
-    .map((rawPage, idx) => {
-      const cleanBody = sanitizeAlteracaoHtml(normalizeReferenciaPageHtml(rawPage, false, true));
-      const isFirst = idx === 0;
-      const isLast = idx === doc.pagesHtml.length - 1;
-      const breakStyle = idx > 0 ? 'page-break-before: always;' : '';
+  const hasInlineClosing = doc.closingInBody || pagesContainClosingRoles(doc.pagesHtml);
 
-      const headerMarkup = isFirst
-        ? `
-          ${
-            doc.bodyHeaderTitle.trim()
-              ? `<div style="text-align: ${bodyHeaderAlign}; margin-bottom: 14pt;">
-                   <span style="font-family: '${safeFont}', 'Courier New', monospace; font-size: 13pt; font-weight: bold; text-decoration: underline;">${escapeHtmlText(doc.bodyHeaderTitle)}</span>
-                 </div>`
-              : ''
-          }
-          ${
-            doc.elogioHeading.trim()
-              ? `<p style="text-align: ${elogioHeadingAlign}; text-indent: 0; font-weight: bold; margin: 0 0 ${headingBottomGapPt}pt 0;">${escapeHtmlText(doc.elogioHeading)}</p>`
-              : ''
-          }
-        `
-        : '';
+  const bodyPagesHtml =
+    doc.pagesHtml
+      .map((rawPage, idx) => {
+        const cleanBody = sanitizeAlteracaoHtml(normalizeReferenciaPageHtml(rawPage, false, true));
+        const isFirst = idx === 0;
+        const isLast = idx === doc.pagesHtml.length - 1;
+        const breakStyle = idx > 0 ? 'page-break-before: always;' : '';
 
-      return `
-        <div class="ref-sheet" style="${breakStyle} border: 3pt double #000000; padding: ${padTopMm}mm ${padXMm}mm ${padBottomMm}mm ${padXMm}mm; min-height: 256mm; font-family: '${safeFont}', 'Courier New', monospace; font-size: ${safeSize}; line-height: ${safeLH}; color: #000; ${bgStyleGlobal}">
-          ${headerMarkup}
-          <div class="ref-body">${cleanBody}</div>
-          ${isLast && !closingOnSeparatePage ? closingBlockHtml : ''}
-        </div>
-      `;
-    })
-    .join('\n') +
-    (closingOnSeparatePage
+        const headerMarkup = isFirst
+          ? `
+            ${
+              doc.bodyHeaderTitle.trim()
+                ? `<div style="text-align: ${bodyHeaderAlign}; margin-bottom: 14pt;">
+                     <span style="font-family: '${safeFont}', 'Courier New', monospace; font-size: 13pt; font-weight: bold; text-decoration: underline;">${escapeHtmlText(doc.bodyHeaderTitle)}</span>
+                   </div>`
+                : ''
+            }
+            ${
+              doc.elogioHeading.trim()
+                ? `<p style="text-align: ${elogioHeadingAlign}; text-indent: 0; font-weight: bold; margin: 0 0 ${headingBottomGapPt}pt 0;">${escapeHtmlText(doc.elogioHeading)}</p>`
+                : ''
+            }
+          `
+          : '';
+
+        return `
+          <div class="ref-sheet" style="${breakStyle} border: 3pt double #000000; padding: ${padTopMm}mm ${padXMm}mm ${padBottomMm}mm ${padXMm}mm; min-height: 256mm; font-family: '${safeFont}', 'Courier New', monospace; font-size: ${safeSize}; line-height: ${safeLH}; color: #000; ${bgStyleGlobal}">
+            ${headerMarkup}
+            <div class="ref-body">${cleanBody}</div>
+            ${!hasInlineClosing && isLast && !closingOnSeparatePage ? closingBlockHtml : ''}
+          </div>
+        `;
+      })
+      .join('\n') +
+    (!hasInlineClosing && closingOnSeparatePage
       ? `\n<div class="ref-sheet" style="page-break-before: always; border: 3pt double #000000; padding: ${padTopMm + 4}mm ${padXMm}mm ${padBottomMm + 3}mm ${padXMm}mm; min-height: 256mm; font-family: '${safeFont}', 'Courier New', monospace; font-size: ${safeSize}; line-height: ${safeLH}; color: #000; ${bgStyleGlobal}">${closingBlockHtml}</div>`
       : '');
 
@@ -194,11 +198,15 @@ export async function exportReferenciaToWordDoc(
       text-indent: ${indentCm}cm;
       text-align: justify;
     }
-    .ref-body p[data-ref-cont="true"] {
+    .ref-body p[data-ref-cont="true"],
+    .ref-body p[data-ref-role] {
       text-indent: 0 !important;
     }
     .ref-body p[data-ref-split-end="true"] {
       text-align-last: justify;
+      margin-bottom: 0 !important;
+    }
+    .ref-body > p:last-child {
       margin-bottom: 0 !important;
     }
     .ref-body ul, .ref-body ol {

@@ -779,7 +779,9 @@
 }
 
 .referencia-editor p[data-ref-cont="true"],
-.referencia-editor div[data-ref-cont="true"] {
+.referencia-editor div[data-ref-cont="true"],
+.referencia-editor p[data-ref-role],
+.referencia-editor div[data-ref-role] {
   text-indent: 0 !important;
 }
 
@@ -789,9 +791,9 @@
   margin-bottom: 0 !important;
 }
 
-.referencia-editor p:last-child,
-.referencia-editor div:last-child {
-  margin-bottom: 0;
+.referencia-editor > p:last-child,
+.referencia-editor > div:last-child {
+  margin-bottom: 0 !important;
 }
 
 .referencia-editor ul {

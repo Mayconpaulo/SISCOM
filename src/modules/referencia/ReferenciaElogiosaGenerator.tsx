@@ -74,16 +74,20 @@ import {
   ParsedReferenciaFileOutput,
   REFERENCIA_STORAGE_KEY,
   REGIMENTO_CREST_URL,
+  ReferenciaClosingRole,
   ReferenciaDocumentState,
   ReferenciaSheetMetrics,
   ReferenciaSpellIssue,
   ReferenciaTextAlign,
   SHIELD_WATERMARK_URL,
   SpellcheckCategory,
+  buildClosingBlocksHtml,
   buildFormattedElogioHeading,
   buildFormattedHonoreeLine,
   createDefaultReferenciaState,
+  ensureClosingBlocksInPagesHtml,
   escapeHtmlText,
+  extractClosingSyncFromPagesHtml,
   extractParagraphTextsFromHtml,
   extractRawTextFromAnyFile,
   getElementPlainTextLength,
@@ -98,6 +102,7 @@ import {
   resolveReferenciaDateLine,
   runLocalReferenciaSpellcheck,
   setCaretAtTextOffsetInElement,
+  syncClosingRolesInPagesHtml,
 } from './referenciaTypes';
 import { exportReferenciaToWordDoc } from './referenciaExport';
 
@@ -151,13 +156,13 @@ function loadInitialReferenciaState(): ReferenciaDocumentState {
   const defaults = createDefaultReferenciaState();
   try {
     const raw = getSecureVaultItem(REFERENCIA_STORAGE_KEY);
-    if (!raw) return defaults;
+    if (!raw) return ensureClosingBlocksInPagesHtml(defaults);
     const parsed = JSON.parse(raw) as Partial<ReferenciaDocumentState>;
     const pages =
       Array.isArray(parsed.pagesHtml) && parsed.pagesHtml.length > 0
         ? parsed.pagesHtml.map((p) => sanitizeAlteracaoHtml(String(p || '<p><br></p>')))
         : defaults.pagesHtml;
-    return {
+    return ensureClosingBlocksInPagesHtml({
       ...defaults,
       ...parsed,
       pagesHtml: pages,
@@ -184,9 +189,9 @@ function loadInitialReferenciaState(): ReferenciaDocumentState {
       paragraphIndentCm: clampNum(parsed.paragraphIndentCm, 0, 3.5, defaults.paragraphIndentCm),
       paragraphSpacingPt: clampNum(parsed.paragraphSpacingPt, 0, 48, defaults.paragraphSpacingPt),
       watermarkOpacity: clampNum(parsed.watermarkOpacity, 0.05, 0.35, defaults.watermarkOpacity),
-    };
+    });
   } catch {
-    return defaults;
+    return ensureClosingBlocksInPagesHtml(defaults);
   }
 }
 
@@ -573,9 +578,40 @@ const EditableSheetBody: React.FC<EditableSheetBodyProps> = ({
           }
         }
 
-        // A new paragraph created by Enter must start as a normal indented paragraph
+        // Deduplicate data-ref-role if the browser cloned it onto a newly created Enter spacer
+        const seenRoles = new Map<string, HTMLElement>();
+        for (const child of Array.from(node.children) as HTMLElement[]) {
+          const role = child.getAttribute('data-ref-role');
+          if (!role) continue;
+          const prevWithRole = seenRoles.get(role);
+          if (!prevWithRole) {
+            seenRoles.set(role, child);
+          } else {
+            const prevEmpty = isEmptyParagraphBlock(prevWithRole);
+            const currEmpty = isEmptyParagraphBlock(child);
+            if (prevEmpty && !currEmpty) {
+              prevWithRole.removeAttribute('data-ref-role');
+              prevWithRole.removeAttribute('data-ref-cont');
+              prevWithRole.removeAttribute('data-ref-break-before');
+              prevWithRole.removeAttribute('style');
+              seenRoles.set(role, child);
+            } else {
+              child.removeAttribute('data-ref-role');
+              child.removeAttribute('data-ref-break-before');
+              child.removeAttribute('data-ref-split-end');
+              if (currEmpty) {
+                child.removeAttribute('data-ref-cont');
+                child.removeAttribute('style');
+              }
+            }
+          }
+        }
+
+        // A new normal paragraph created by Enter starts indented, while closing-role lines keep their style
         if (caretBlock && caretBlock !== node.firstElementChild) {
-          caretBlock.removeAttribute('data-ref-cont');
+          if (!caretBlock.getAttribute('data-ref-role')) {
+            caretBlock.removeAttribute('data-ref-cont');
+          }
           caretBlock.removeAttribute('data-ref-break-before');
           caretBlock.removeAttribute('data-ref-split-end');
           const prevSib = caretBlock.previousElementSibling;
@@ -650,7 +686,6 @@ interface CanvasAreaProps {
   syncVersion: number;
   zoomPct: number;
   activePageIndex: number;
-  closingOnSeparatePage: boolean;
   onFocusPage: (index: number) => void;
   onChangePageHtml: (index: number, nextHtml: string) => void;
   onLiveInput: (index: number) => void;
@@ -664,7 +699,6 @@ interface CanvasAreaProps {
   registerEditorRef: (index: number, el: HTMLDivElement | null) => void;
   firstBodyInnerRef: React.MutableRefObject<HTMLDivElement | null>;
   firstBodyHeaderRef: React.MutableRefObject<HTMLDivElement | null>;
-  closingBlockRef: React.MutableRefObject<HTMLDivElement | null>;
   onSplitAtCursor: (pageIndex: number) => void;
   onMergeWithPrevious: (pageIndex: number) => void;
   onRemovePage: (index: number) => void;
@@ -675,7 +709,6 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
   syncVersion,
   zoomPct,
   activePageIndex,
-  closingOnSeparatePage,
   onFocusPage,
   onChangePageHtml,
   onLiveInput,
@@ -686,7 +719,6 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
   registerEditorRef,
   firstBodyInnerRef,
   firstBodyHeaderRef,
-  closingBlockRef,
   onSplitAtCursor,
   onMergeWithPrevious,
   onRemovePage,
@@ -725,112 +757,9 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
     return Math.max(0.32, Math.min(1.6, fitToContainer * userFactor));
   }, [isTabletPortrait, tabletBounds, viewportWidth, zoomPct]);
 
-  const dateLine = useMemo(() => resolveReferenciaDateLine(doc), [doc]);
-
   const safeFont = sanitizeCssFontFamily(doc.fontFamily, 'Courier New');
   const safeSize = sanitizeCssFontSizePt(doc.fontSizePt, '12pt');
   const safeLH = sanitizeCssLineHeight(doc.lineHeight, '1.42');
-
-  const dateOffsetStyle: React.CSSProperties = {
-    textAlign: doc.dateAlign,
-    textIndent: 0,
-    marginBottom: `${doc.dateBottomGapPt}pt`,
-    paddingLeft: doc.dateOffsetXmm > 0 ? `${doc.dateOffsetXmm}mm` : undefined,
-    paddingRight: doc.dateOffsetXmm < 0 ? `${Math.abs(doc.dateOffsetXmm)}mm` : undefined,
-  };
-
-  const renderClosingBlock = () => (
-    <div
-      ref={closingBlockRef}
-      style={{
-        fontFamily: `'${safeFont}', 'Courier New', monospace`,
-        fontSize: safeSize,
-        lineHeight: safeLH,
-        color: '#000000',
-        marginTop: `${doc.closingTopGapPt}pt`,
-      }}
-      className="relative z-10 pt-1 select-text shrink-0"
-    >
-      {doc.closingMotto.trim() && (
-        <InlineEditableText
-          as="p"
-          value={doc.closingMotto}
-          onCommit={(val) => onUpdateField('closingMotto', val)}
-          ariaLabel="Frase ou grito de encerramento"
-          className="font-bold"
-          style={{
-            textAlign: doc.closingMottoAlign,
-            textIndent: 0,
-            marginBottom: `${doc.mottoBottomGapPt}pt`,
-          }}
-        />
-      )}
-      <InlineEditableText
-        as="p"
-        value={dateLine}
-        onCommit={(val) => onUpdateField('dateCustomText', val)}
-        ariaLabel="Data do documento"
-        style={dateOffsetStyle}
-      />
-      <div
-        style={{
-          textAlign: doc.signerAlign,
-          marginBottom: `${doc.signerBottomGapPt}pt`,
-        }}
-      >
-        <InlineEditableText
-          as="p"
-          value={doc.signerName}
-          onCommit={(val) => onUpdateField('signerName', val)}
-          ariaLabel="Quem vai assinar"
-          className="font-bold leading-snug"
-          style={{ textIndent: 0 }}
-        />
-        <InlineEditableText
-          as="p"
-          value={doc.signerRole}
-          onCommit={(val) => onUpdateField('signerRole', val)}
-          ariaLabel="Função de quem assina"
-          className="leading-snug"
-          style={{ textIndent: 0 }}
-        />
-      </div>
-      {(doc.footerLine1.trim() || doc.footerLine2.trim() || doc.footerLine3.trim()) && (
-        <div
-          className="leading-snug pt-2"
-          style={{
-            fontSize: '10.5pt',
-            textIndent: 0,
-            textAlign: doc.footerAlign,
-          }}
-        >
-          {doc.footerLine1.trim() && (
-            <InlineEditableText
-              value={doc.footerLine1}
-              onCommit={(val) => onUpdateField('footerLine1', val)}
-              ariaLabel="Rodapé linha 1"
-              className="font-bold"
-            />
-          )}
-          {doc.footerLine2.trim() && (
-            <InlineEditableText
-              value={doc.footerLine2}
-              onCommit={(val) => onUpdateField('footerLine2', val)}
-              ariaLabel="Rodapé linha 2"
-            />
-          )}
-          {doc.footerLine3.trim() && (
-            <InlineEditableText
-              value={doc.footerLine3}
-              onCommit={(val) => onUpdateField('footerLine3', val)}
-              ariaLabel="Rodapé linha 3"
-              className="italic"
-            />
-          )}
-        </div>
-      )}
-    </div>
-  );
 
   const scaledW = Math.round(A4_WIDTH_PX * scale);
   const scaledH = Math.round(A4_HEIGHT_PX * scale);
@@ -961,11 +890,10 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
         );
       })()}
 
-      {/* BODY SHEETS */}
+      {/* BODY SHEETS (continuous flow including closing & signature lines) */}
       {doc.pagesHtml.map((pageHtml, pageIdx) => {
         sheetNumber += 1;
         const isFirstBody = pageIdx === 0;
-        const isLastBody = pageIdx === doc.pagesHtml.length - 1;
         const isActive = activePageIndex === pageIdx;
         return (
           <div key={`body-sheet-${pageIdx}`} className="print-page-item flex flex-col items-center">
@@ -1128,9 +1056,6 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
                       onNavigatePage={onNavigatePage}
                       registerRef={registerEditorRef}
                     />
-
-                    {/* Closing block at bottom of last body page when not placed on separate sheet */}
-                    {isLastBody && !closingOnSeparatePage && renderClosingBlock()}
                   </div>
                 </div>
               </div>
@@ -1138,71 +1063,6 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
           </div>
         );
       })}
-
-      {/* DEDICATED CLOSING SHEET (optional when text fills the last body page) */}
-      {closingOnSeparatePage && (() => {
-        sheetNumber += 1;
-        return (
-          <div key="closing-sheet" className="print-page-item flex flex-col items-center">
-            <div className="no-print w-full flex items-center justify-between mb-1.5 px-1 text-[11px] font-mono text-[#9BA9A1]">
-              <span>Folha {String(sheetNumber).padStart(2, '0')} · Fecho e Assinatura</span>
-            </div>
-            <div
-              className="print-zoom-reset"
-              style={{ width: `${scaledW}px`, height: `${scaledH}px` }}
-            >
-              <div
-                className="print-a4-sheet bg-white text-black shadow-[0_24px_56px_-18px_rgba(0,0,0,0.85)] origin-top-left"
-                style={{
-                  width: '210mm',
-                  height: '297mm',
-                  padding: '10mm',
-                  boxSizing: 'border-box',
-                  transform: `scale(${scale})`,
-                  WebkitPrintColorAdjust: 'exact',
-                  printColorAdjust: 'exact',
-                }}
-              >
-                <div
-                  className="w-full h-full flex flex-col"
-                  style={{
-                    border: '2.5px solid #000000',
-                    padding: '2.5px',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <div
-                    className="relative w-full h-full flex flex-col justify-between overflow-hidden"
-                    style={{
-                      border: '1.25px solid #000000',
-                      padding: `${doc.bodyPaddingTopMm + 4}mm ${doc.bodyPaddingXmm}mm ${doc.bodyPaddingBottomMm + 3}mm ${doc.bodyPaddingXmm}mm`,
-                      boxSizing: 'border-box',
-                    }}
-                  >
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none select-none absolute inset-[5mm] flex items-center justify-center z-0"
-                    >
-                      <img
-                        src={SHIELD_WATERMARK_URL}
-                        alt=""
-                        draggable={false}
-                        className="w-[88%] max-h-[94%] object-contain"
-                        style={{
-                          opacity: doc.watermarkOpacity,
-                          WebkitPrintColorAdjust: 'exact',
-                          printColorAdjust: 'exact',
-                        }}
-                      />
-                    </div>
-                    <div className="relative z-10">{renderClosingBlock()}</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
     </div>
   );
 };
@@ -1215,9 +1075,6 @@ export function ReferenciaElogiosaGenerator() {
   const [activePageIndex, setActivePageIndex] = useState<number>(0);
   const [syncVersion, setSyncVersion] = useState<number>(0);
   const [zoomPct, setZoomPct] = useState<number>(100);
-  const [closingOnSeparatePage, setClosingOnSeparatePage] = useState<boolean>(false);
-  const [autoClosingOnSeparatePage, setAutoClosingOnSeparatePage] = useState<boolean>(false);
-  const effectiveClosingOnSeparatePage = closingOnSeparatePage || autoClosingOnSeparatePage;
   const [showCoverExtras, setShowCoverExtras] = useState<boolean>(false);
   const [showClosingLayoutExtras, setShowClosingLayoutExtras] = useState<boolean>(false);
   const [showSheetMargins, setShowSheetMargins] = useState<boolean>(false);
@@ -1249,7 +1106,6 @@ export function ReferenciaElogiosaGenerator() {
   const editorRefs = useRef<(HTMLDivElement | null)[]>([]);
   const firstBodyInnerRef = useRef<HTMLDivElement | null>(null);
   const firstBodyHeaderRef = useRef<HTMLDivElement | null>(null);
-  const closingBlockRef = useRef<HTMLDivElement | null>(null);
   const pendingCaretRef = useRef<PageCaretAddress | null>(null);
   const liveReflowRafRef = useRef<number | null>(null);
   const docRef = useRef<ReferenciaDocumentState>(doc);
@@ -1303,20 +1159,11 @@ export function ReferenciaElogiosaGenerator() {
     const usableHeightPx = Math.max(400, innerEl.clientHeight - padTop - padBottom);
     const headerHeightPx = firstBodyHeaderRef.current ? firstBodyHeaderRef.current.offsetHeight : 0;
 
-    let closingBlockHeightPx = 245;
-    const closingEl = closingBlockRef.current;
-    if (closingEl && closingEl.offsetHeight > 20) {
-      const ccs = window.getComputedStyle(closingEl);
-      const mt = parseFloat(ccs.marginTop) || 0;
-      const mb = parseFloat(ccs.marginBottom) || 0;
-      closingBlockHeightPx = closingEl.offsetHeight + mt + mb;
-    }
-
     return {
       usableWidthPx,
       firstPageMaxPx: Math.max(260, usableHeightPx - headerHeightPx - 2),
       nextPageMaxPx: Math.max(260, usableHeightPx - 2),
-      closingBlockHeightPx,
+      closingBlockHeightPx: 0,
     };
   }, []);
 
@@ -1395,17 +1242,11 @@ export function ReferenciaElogiosaGenerator() {
       const livePages = options?.overridePages || collectLivePagesHtml();
       const preserveFocus = options?.preserveFocus !== false;
 
-      // Fast path: 1 page that fits comfortably without overflowing -> only check closing block fit
+      // Fast path: 1 page that fits completely without overflowing
       if (!options?.force && livePages.length === 1 && !options?.overridePages) {
         const ed0 = editorRefs.current[0];
-        if (ed0 && metrics.firstPageMaxPx) {
-          const usedH = ed0.scrollHeight;
-          const closingH = metrics.closingBlockHeightPx || 245;
-          const needsSep = usedH + closingH > metrics.firstPageMaxPx;
-          setAutoClosingOnSeparatePage((prev) => (prev === needsSep ? prev : needsSep));
-          if (usedH <= metrics.firstPageMaxPx) {
-            return;
-          }
+        if (ed0 && metrics.firstPageMaxPx && ed0.scrollHeight <= metrics.firstPageMaxPx) {
+          return;
         }
       }
 
@@ -1435,10 +1276,6 @@ export function ReferenciaElogiosaGenerator() {
         metrics,
       });
 
-      setAutoClosingOnSeparatePage((prev) =>
-        prev === result.closingNeedsSeparatePage ? prev : result.closingNeedsSeparatePage
-      );
-
       const changed =
         Boolean(options?.force) ||
         result.pagesHtml.length !== livePages.length ||
@@ -1456,6 +1293,7 @@ export function ReferenciaElogiosaGenerator() {
       setDoc((prev) => ({
         ...prev,
         pagesHtml: result.pagesHtml,
+        closingInBody: true,
       }));
       setSyncVersion((v) => v + 1);
     },
@@ -1572,6 +1410,18 @@ export function ReferenciaElogiosaGenerator() {
           blockIndexInPage: Math.max(0, prevChildren.length - 1),
           charOffset: joinPos,
         };
+      } else if (
+        firstCurr &&
+        firstCurr.hasAttribute('data-ref-role') &&
+        parseFloat(firstCurr.style.marginTop || '0') > 0
+      ) {
+        // Pull closing line up by zeroing its top margin before merging with the previous paragraph
+        firstCurr.style.marginTop = '0pt';
+        targetCaret = {
+          pageIndex: pageIdx,
+          blockIndexInPage: 0,
+          charOffset: 0,
+        };
       } else if (lastPrev && firstCurr) {
         // Two separate paragraphs across the page boundary -> merge firstCurr into lastPrev (or delete empty firstCurr)
         const joinPos = getElementPlainTextLength(lastPrev);
@@ -1670,7 +1520,7 @@ export function ReferenciaElogiosaGenerator() {
     [collectLivePagesHtml, runLiveReflow]
   );
 
-  // Automatically re-measure & reflow when typography, margins, header, or closing spacing change
+  // Automatically re-measure & reflow when typography, margins, or header change
   useEffect(() => {
     const timer = window.setTimeout(() => {
       runLiveReflow({ preserveFocus: true });
@@ -1689,10 +1539,6 @@ export function ReferenciaElogiosaGenerator() {
     doc.allowParagraphSplit,
     doc.bodyHeaderTitle,
     doc.elogioHeading,
-    doc.closingTopGapPt,
-    doc.mottoBottomGapPt,
-    doc.dateBottomGapPt,
-    doc.signerBottomGapPt,
     runLiveReflow,
   ]);
 
@@ -1701,6 +1547,73 @@ export function ReferenciaElogiosaGenerator() {
       setDoc((prev) => ({ ...prev, [key]: value }));
     },
     []
+  );
+
+  // Two-way sync: updates Fecho sidebar fields AND updates the corresponding live paragraphs inside pagesHtml
+  const updateClosingFields = useCallback(
+    (
+      patch: Partial<ReferenciaDocumentState>,
+      roles: ReadonlyArray<ReferenciaClosingRole>,
+      options?: { updateText?: boolean; updateStyle?: boolean }
+    ) => {
+      const nextDoc: ReferenciaDocumentState = { ...docRef.current, ...patch, closingInBody: true };
+      const syncedPages = syncClosingRolesInPagesHtml(
+        collectLivePagesHtml(),
+        nextDoc,
+        roles,
+        options
+      );
+      docRef.current = { ...nextDoc, pagesHtml: syncedPages };
+      setDoc((prev) => ({ ...prev, ...patch, closingInBody: true, pagesHtml: syncedPages }));
+      runLiveReflow({
+        force: true,
+        overridePages: syncedPages,
+        preserveFocus: false,
+      });
+    },
+    [collectLivePagesHtml, runLiveReflow]
+  );
+
+  // Derived checkbox state: true when the first closing-role line has a manual page break before it
+  const closingStartsOnNewSheet = useMemo(() => {
+    for (const html of doc.pagesHtml) {
+      const m = html.match(/<p[^>]*data-ref-role\s*=\s*["']closing-[^"']+["'][^>]*>/i);
+      if (m) {
+        return /data-ref-break-before\s*=\s*["']true["']/i.test(m[0]);
+      }
+    }
+    return false;
+  }, [doc.pagesHtml]);
+
+  const handleToggleClosingSeparatePage = useCallback(
+    (separate: boolean) => {
+      if (typeof DOMParser === 'undefined') return;
+      const livePages = collectLivePagesHtml();
+      const docs = livePages.map((html) =>
+        new DOMParser().parseFromString(html || '<p><br></p>', 'text/html')
+      );
+      let appliedFirst = false;
+      for (const parsed of docs) {
+        const roleEls = Array.from(
+          parsed.body.querySelectorAll('[data-ref-role^="closing-"]')
+        ) as HTMLElement[];
+        for (const el of roleEls) {
+          if (separate && !appliedFirst) {
+            el.setAttribute('data-ref-break-before', 'true');
+            appliedFirst = true;
+          } else {
+            el.removeAttribute('data-ref-break-before');
+          }
+        }
+      }
+      const nextPages = docs.map((d) => d.body.innerHTML.trim() || '<p><br></p>');
+      runLiveReflow({
+        force: true,
+        overridePages: nextPages,
+        preserveFocus: false,
+      });
+    },
+    [collectLivePagesHtml, runLiveReflow]
   );
 
   const updateHonoreeParts = useCallback(
@@ -1731,7 +1644,10 @@ export function ReferenciaElogiosaGenerator() {
     setDoc((prev) => {
       const nextPages = [...prev.pagesHtml];
       nextPages[pageIdx] = nextHtml;
-      return { ...prev, pagesHtml: nextPages };
+      const closingPatch = extractClosingSyncFromPagesHtml(nextPages, prev);
+      return closingPatch
+        ? { ...prev, ...closingPatch, pagesHtml: nextPages }
+        : { ...prev, pagesHtml: nextPages };
     });
   }, []);
 
@@ -1801,6 +1717,36 @@ export function ReferenciaElogiosaGenerator() {
     const currentVal = currentStr ? parseFloat(currentStr) : side === 'bottom' ? doc.paragraphSpacingPt : 0;
     const nextVal = Math.max(0, Math.min(84, Math.round((Number.isFinite(currentVal) ? currentVal : 0) + deltaPt)));
     block.style[prop] = `${nextVal}pt`;
+    handleChangePageHtml(activePageIndex, targetEl.innerHTML || '<p><br></p>');
+    scheduleLiveReflow(activePageIndex);
+  };
+
+  // Per-paragraph fine horizontal offset (left/right nudge in mm, or reset to 0)
+  const adjustActiveParagraphOffsetX = (deltaMm: number, reset = false) => {
+    const targetEl = editorRefs.current[activePageIndex] || editorRefs.current[0];
+    if (!targetEl) return;
+    const block = findActiveParagraphInEditor(targetEl);
+    if (!block) {
+      setNotice('Clique na linha ou parágrafo que deseja mover lateralmente.');
+      return;
+    }
+    const parseMm = (raw: string): number => {
+      if (!raw) return 0;
+      const num = parseFloat(raw);
+      if (!Number.isFinite(num)) return 0;
+      if (raw.endsWith('mm')) return num;
+      if (raw.endsWith('cm')) return num * 10;
+      if (raw.endsWith('px')) return num / 3.7795;
+      return num;
+    };
+    const currentMm = parseMm(block.style.paddingLeft) - parseMm(block.style.paddingRight);
+    const nextMm = reset ? 0 : Math.max(-55, Math.min(55, Math.round(currentMm + deltaMm)));
+    block.style.paddingLeft = nextMm > 0 ? `${nextMm}mm` : '';
+    block.style.paddingRight = nextMm < 0 ? `${Math.abs(nextMm)}mm` : '';
+
+    if (block.getAttribute('data-ref-role') === 'closing-date') {
+      updateField('dateOffsetXmm', Math.max(-45, Math.min(45, nextMm)));
+    }
     handleChangePageHtml(activePageIndex, targetEl.innerHTML || '<p><br></p>');
     scheduleLiveReflow(activePageIndex);
   };
@@ -1995,10 +1941,10 @@ export function ReferenciaElogiosaGenerator() {
       clearManualBreaks: true,
       metrics: measureSheetMetrics(),
     });
-    setAutoClosingOnSeparatePage(result.closingNeedsSeparatePage);
     setDoc((prev) => ({
       ...prev,
       pagesHtml: result.pagesHtml,
+      closingInBody: true,
     }));
     setSyncVersion((v) => v + 1);
     setNotice(
@@ -2028,13 +1974,11 @@ export function ReferenciaElogiosaGenerator() {
   };
 
   const handleResetTemplate = () => {
-    const fresh = createDefaultReferenciaState();
+    const fresh = ensureClosingBlocksInPagesHtml(createDefaultReferenciaState());
     setDoc(fresh);
     setAiIssues([]);
     setSpellcheckMessage(null);
     setLastImportSummary(null);
-    setClosingOnSeparatePage(false);
-    setAutoClosingOnSeparatePage(false);
     setActivePageIndex(0);
     setSyncVersion((v) => v + 1);
     setNotice('Modelo padrão restaurado.');
@@ -2115,41 +2059,48 @@ export function ReferenciaElogiosaGenerator() {
           : '<p><br></p>';
       const normalizedHtml = normalizeReferenciaPageHtml(rawParagraphsHtml, true);
 
-      const repaginatedResult = reflowReferenciaPagesWithCaret([normalizedHtml], {
-        fontFamily: doc.fontFamily,
-        fontSizePt: doc.fontSizePt,
-        lineHeight: doc.lineHeight,
-        paragraphIndentCm: doc.paragraphIndentCm,
-        paragraphSpacingPt: doc.paragraphSpacingPt,
-        hasBodyHeader: Boolean(doc.bodyHeaderTitle.trim()),
-        hasElogioHeading: Boolean((formattedHeading || doc.elogioHeading).trim()),
-        allowParagraphSplit: doc.allowParagraphSplit,
-        bodyPaddingTopMm: doc.bodyPaddingTopMm,
-        bodyPaddingBottomMm: doc.bodyPaddingBottomMm,
-        bodyPaddingXmm: doc.bodyPaddingXmm,
-        headingBottomGapPt: doc.headingBottomGapPt,
+      const nextDocDraft: ReferenciaDocumentState = {
+        ...doc,
+        honoreeRank: postoGrad || doc.honoreeRank,
+        honoreeQm: qm || doc.honoreeQm,
+        honoreeFullName: nomeCompleto || doc.honoreeFullName,
+        honoreeName: formattedHonoree || doc.honoreeName,
+        elogioHeading: formattedHeading || doc.elogioHeading,
+        closingMotto: closingMotto || doc.closingMotto,
+        signerName: signerName || doc.signerName,
+        signerRole: signerRole || doc.signerRole,
+        dateCity: dateCity || doc.dateCity,
+        dateIso: /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? dateIso : doc.dateIso,
+        dateCustomText: dateCity || dateIso ? '' : doc.dateCustomText,
+        closingInBody: true,
+      };
+
+      const closingHtml = buildClosingBlocksHtml(nextDocDraft);
+      const combinedHtml = `${normalizedHtml}${closingHtml}`;
+
+      const repaginatedResult = reflowReferenciaPagesWithCaret([combinedHtml], {
+        fontFamily: nextDocDraft.fontFamily,
+        fontSizePt: nextDocDraft.fontSizePt,
+        lineHeight: nextDocDraft.lineHeight,
+        paragraphIndentCm: nextDocDraft.paragraphIndentCm,
+        paragraphSpacingPt: nextDocDraft.paragraphSpacingPt,
+        hasBodyHeader: Boolean(nextDocDraft.bodyHeaderTitle.trim()),
+        hasElogioHeading: Boolean(nextDocDraft.elogioHeading.trim()),
+        allowParagraphSplit: nextDocDraft.allowParagraphSplit,
+        bodyPaddingTopMm: nextDocDraft.bodyPaddingTopMm,
+        bodyPaddingBottomMm: nextDocDraft.bodyPaddingBottomMm,
+        bodyPaddingXmm: nextDocDraft.bodyPaddingXmm,
+        headingBottomGapPt: nextDocDraft.headingBottomGapPt,
         preserveEmptySpacers: false,
         clearManualBreaks: true,
         metrics: measureSheetMetrics(),
       });
       const repaginated = repaginatedResult.pagesHtml;
-      setAutoClosingOnSeparatePage(repaginatedResult.closingNeedsSeparatePage);
 
-      setDoc((prev) => ({
-        ...prev,
-        honoreeRank: postoGrad || prev.honoreeRank,
-        honoreeQm: qm || prev.honoreeQm,
-        honoreeFullName: nomeCompleto || prev.honoreeFullName,
-        honoreeName: formattedHonoree || prev.honoreeName,
-        elogioHeading: formattedHeading || prev.elogioHeading,
+      setDoc({
+        ...nextDocDraft,
         pagesHtml: repaginated,
-        closingMotto: closingMotto || prev.closingMotto,
-        signerName: signerName || prev.signerName,
-        signerRole: signerRole || prev.signerRole,
-        dateCity: dateCity || prev.dateCity,
-        dateIso: /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? dateIso : prev.dateIso,
-        dateCustomText: dateCity || dateIso ? '' : prev.dateCustomText,
-      }));
+      });
 
       setLastImportSummary({
         fileName: file.name,
@@ -2229,7 +2180,10 @@ export function ReferenciaElogiosaGenerator() {
         );
         if (!result.replaced) return prev;
         nextPages[issue.pageIndex] = result.html;
-        return { ...prev, pagesHtml: nextPages };
+        const closingPatch = extractClosingSyncFromPagesHtml(nextPages, prev);
+        return closingPatch
+          ? { ...prev, ...closingPatch, pagesHtml: nextPages }
+          : { ...prev, pagesHtml: nextPages };
       });
       setSyncVersion((v) => v + 1);
     }
@@ -2271,7 +2225,7 @@ export function ReferenciaElogiosaGenerator() {
         }
       }
 
-      return {
+      const nextDoc: ReferenciaDocumentState = {
         ...prev,
         elogioHeading: nextElogioHeading,
         closingMotto: nextClosingMotto,
@@ -2279,6 +2233,8 @@ export function ReferenciaElogiosaGenerator() {
         signerRole: nextSignerRole,
         pagesHtml: nextPages,
       };
+      const closingPatch = extractClosingSyncFromPagesHtml(nextPages, nextDoc);
+      return closingPatch ? { ...nextDoc, ...closingPatch } : nextDoc;
     });
 
     const fixedCount = allSpellIssues.length;
@@ -2326,21 +2282,23 @@ export function ReferenciaElogiosaGenerator() {
         });
       });
 
-      const closingPairs: Array<{ key: 'closingMotto' | 'signerName' | 'signerRole'; val: string }> = [
-        { key: 'closingMotto', val: doc.closingMotto },
-        { key: 'signerName', val: doc.signerName },
-        { key: 'signerRole', val: doc.signerRole },
-      ];
-      for (const pair of closingPairs) {
-        if (pair.val.trim()) {
-          indexedEntries.push({
-            index: nextIdx++,
-            text: pair.val.trim(),
-            scope: 'closing',
-            pageIndex: -1,
-            paragraphIndex: 0,
-            fieldKey: pair.key,
-          });
+      if (!doc.closingInBody) {
+        const closingPairs: Array<{ key: 'closingMotto' | 'signerName' | 'signerRole'; val: string }> = [
+          { key: 'closingMotto', val: doc.closingMotto },
+          { key: 'signerName', val: doc.signerName },
+          { key: 'signerRole', val: doc.signerRole },
+        ];
+        for (const pair of closingPairs) {
+          if (pair.val.trim()) {
+            indexedEntries.push({
+              index: nextIdx++,
+              text: pair.val.trim(),
+              scope: 'closing',
+              pageIndex: -1,
+              paragraphIndex: 0,
+              fieldKey: pair.key,
+            });
+          }
         }
       }
 
@@ -2462,7 +2420,7 @@ export function ReferenciaElogiosaGenerator() {
   const handleExportWord = async () => {
     setExportingWord(true);
     try {
-      await exportReferenciaToWordDoc(doc, effectiveClosingOnSeparatePage);
+      await exportReferenciaToWordDoc(doc, false);
       setNotice('Word (.doc) exportado.');
       void logActivity({
         module: 'referencia',
@@ -2712,7 +2670,12 @@ export function ReferenciaElogiosaGenerator() {
           <input
             type="text"
             value={doc.closingMotto}
-            onChange={(e) => updateField('closingMotto', e.target.value)}
+            onChange={(e) =>
+              updateClosingFields({ closingMotto: e.target.value }, ['closing-motto'], {
+                updateText: true,
+                updateStyle: false,
+              })
+            }
             placeholder="Leões de Guerra! Aço – SAMPAIO!"
             className="siscom-input text-xs"
           />
@@ -2722,7 +2685,12 @@ export function ReferenciaElogiosaGenerator() {
           <input
             type="text"
             value={doc.footerLine1}
-            onChange={(e) => updateField('footerLine1', e.target.value)}
+            onChange={(e) =>
+              updateClosingFields({ footerLine1: e.target.value }, ['closing-footer-1'], {
+                updateText: true,
+                updateStyle: false,
+              })
+            }
             className="siscom-input text-xs"
           />
         </div>
@@ -2731,7 +2699,12 @@ export function ReferenciaElogiosaGenerator() {
           <input
             type="text"
             value={doc.footerLine2}
-            onChange={(e) => updateField('footerLine2', e.target.value)}
+            onChange={(e) =>
+              updateClosingFields({ footerLine2: e.target.value }, ['closing-footer-2'], {
+                updateText: true,
+                updateStyle: false,
+              })
+            }
             className="siscom-input text-xs"
           />
         </div>
@@ -2740,7 +2713,12 @@ export function ReferenciaElogiosaGenerator() {
           <input
             type="text"
             value={doc.footerLine3}
-            onChange={(e) => updateField('footerLine3', e.target.value)}
+            onChange={(e) =>
+              updateClosingFields({ footerLine3: e.target.value }, ['closing-footer-3'], {
+                updateText: true,
+                updateStyle: false,
+              })
+            }
             className="siscom-input text-xs"
           />
         </div>
@@ -2757,7 +2735,12 @@ export function ReferenciaElogiosaGenerator() {
           <input
             type="text"
             value={doc.signerName}
-            onChange={(e) => updateField('signerName', e.target.value)}
+            onChange={(e) =>
+              updateClosingFields({ signerName: e.target.value }, ['closing-signer-name'], {
+                updateText: true,
+                updateStyle: false,
+              })
+            }
             placeholder="Ex.: ALEX FERREIRA GOMES JÚNIOR – TC"
             className="siscom-input text-xs"
           />
@@ -2767,7 +2750,12 @@ export function ReferenciaElogiosaGenerator() {
           <input
             type="text"
             value={doc.signerRole}
-            onChange={(e) => updateField('signerRole', e.target.value)}
+            onChange={(e) =>
+              updateClosingFields({ signerRole: e.target.value }, ['closing-signer-role'], {
+                updateText: true,
+                updateStyle: false,
+              })
+            }
             placeholder="Ex.: Comandante do 1º BI Mec (Es)"
             className="siscom-input text-xs"
           />
@@ -2784,11 +2772,11 @@ export function ReferenciaElogiosaGenerator() {
           <button
             type="button"
             onClick={() =>
-              setDoc((prev) => ({
-                ...prev,
-                dateIso: getTodayIsoLocal(),
-                dateCustomText: '',
-              }))
+              updateClosingFields(
+                { dateIso: getTodayIsoLocal(), dateCustomText: '' },
+                ['closing-date'],
+                { updateText: true, updateStyle: false }
+              )
             }
             className="px-2 py-1 rounded-lg text-[11px] font-medium bg-white/[0.06] hover:bg-white/[0.12] text-[#E8EEEA] border border-white/[0.12] cursor-pointer"
           >
@@ -2802,11 +2790,11 @@ export function ReferenciaElogiosaGenerator() {
             type="text"
             value={doc.dateCity}
             onChange={(e) =>
-              setDoc((prev) => ({
-                ...prev,
-                dateCity: e.target.value,
-                dateCustomText: '',
-              }))
+              updateClosingFields(
+                { dateCity: e.target.value, dateCustomText: '' },
+                ['closing-date'],
+                { updateText: true, updateStyle: false }
+              )
             }
             placeholder="Rio de Janeiro"
             className="siscom-input text-xs"
@@ -2819,11 +2807,11 @@ export function ReferenciaElogiosaGenerator() {
             type="date"
             value={doc.dateIso}
             onChange={(e) =>
-              setDoc((prev) => ({
-                ...prev,
-                dateIso: e.target.value,
-                dateCustomText: '',
-              }))
+              updateClosingFields(
+                { dateIso: e.target.value, dateCustomText: '' },
+                ['closing-date'],
+                { updateText: true, updateStyle: false }
+              )
             }
             className="siscom-input text-xs"
           />
@@ -2835,11 +2823,11 @@ export function ReferenciaElogiosaGenerator() {
             type="checkbox"
             checked={doc.dateMonthUppercase}
             onChange={(e) =>
-              setDoc((prev) => ({
-                ...prev,
-                dateMonthUppercase: e.target.checked,
-                dateCustomText: '',
-              }))
+              updateClosingFields(
+                { dateMonthUppercase: e.target.checked, dateCustomText: '' },
+                ['closing-date'],
+                { updateText: true, updateStyle: false }
+              )
             }
             className="w-4 h-4 accent-[#3A7859] cursor-pointer"
           />
@@ -2850,7 +2838,12 @@ export function ReferenciaElogiosaGenerator() {
           <label className="siscom-field-label">Alinhamento da data</label>
           <AlignButtons
             value={doc.dateAlign}
-            onChange={(next) => updateField('dateAlign', next)}
+            onChange={(next) =>
+              updateClosingFields({ dateAlign: next }, ['closing-date'], {
+                updateText: false,
+                updateStyle: true,
+              })
+            }
             ariaLabel="Alinhamento da data"
           />
         </div>
@@ -2868,7 +2861,12 @@ export function ReferenciaElogiosaGenerator() {
               {doc.dateOffsetXmm !== 0 && (
                 <button
                   type="button"
-                  onClick={() => updateField('dateOffsetXmm', 0)}
+                  onClick={() =>
+                    updateClosingFields({ dateOffsetXmm: 0 }, ['closing-date'], {
+                      updateText: false,
+                      updateStyle: true,
+                    })
+                  }
                   className="text-[10px] text-[#B7C2BC] hover:text-white underline cursor-pointer"
                 >
                   zerar
@@ -2882,7 +2880,12 @@ export function ReferenciaElogiosaGenerator() {
             max={45}
             step={1}
             value={doc.dateOffsetXmm}
-            onChange={(e) => updateField('dateOffsetXmm', Number(e.target.value))}
+            onChange={(e) =>
+              updateClosingFields({ dateOffsetXmm: Number(e.target.value) }, ['closing-date'], {
+                updateText: false,
+                updateStyle: true,
+              })
+            }
             className="w-full accent-[#C9A660] cursor-pointer"
           />
         </div>
@@ -2898,7 +2901,12 @@ export function ReferenciaElogiosaGenerator() {
             max={96}
             step={2}
             value={doc.dateBottomGapPt}
-            onChange={(e) => updateField('dateBottomGapPt', Number(e.target.value))}
+            onChange={(e) =>
+              updateClosingFields({ dateBottomGapPt: Number(e.target.value) }, ['closing-date'], {
+                updateText: false,
+                updateStyle: true,
+              })
+            }
             className="w-full accent-[#C9A660] cursor-pointer"
           />
         </div>
@@ -2912,7 +2920,12 @@ export function ReferenciaElogiosaGenerator() {
         {doc.dateCustomText.trim() && (
           <button
             type="button"
-            onClick={() => updateField('dateCustomText', '')}
+            onClick={() =>
+              updateClosingFields({ dateCustomText: '' }, ['closing-date'], {
+                updateText: true,
+                updateStyle: false,
+              })
+            }
             className="text-[11px] text-[#B7C2BC] hover:text-[#F4E6C4] underline cursor-pointer"
           >
             Voltar para a data automática
@@ -2920,7 +2933,7 @@ export function ReferenciaElogiosaGenerator() {
         )}
       </div>
 
-      {/* Posicionamento fino do bloco de fecho */}
+      {/* Posicionamento fino de cada parte do fecho */}
       <div className="rounded-xl border border-white/[0.09] bg-white/[0.02] overflow-hidden">
         <button
           type="button"
@@ -2936,7 +2949,7 @@ export function ReferenciaElogiosaGenerator() {
           <div className="px-3 pb-3 pt-2 space-y-2.5 border-t border-white/[0.07]">
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
-                <span>Distância acima do fecho</span>
+                <span>Distância acima do grito</span>
                 <span className="font-mono text-[#E7C580]">{doc.closingTopGapPt} pt</span>
               </div>
               <input
@@ -2945,7 +2958,13 @@ export function ReferenciaElogiosaGenerator() {
                 max={160}
                 step={2}
                 value={doc.closingTopGapPt}
-                onChange={(e) => updateField('closingTopGapPt', Number(e.target.value))}
+                onChange={(e) =>
+                  updateClosingFields(
+                    { closingTopGapPt: Number(e.target.value) },
+                    ['closing-motto'],
+                    { updateText: false, updateStyle: true }
+                  )
+                }
                 className="w-full accent-[#C9A660] cursor-pointer"
               />
             </div>
@@ -2961,7 +2980,13 @@ export function ReferenciaElogiosaGenerator() {
                 max={72}
                 step={2}
                 value={doc.mottoBottomGapPt}
-                onChange={(e) => updateField('mottoBottomGapPt', Number(e.target.value))}
+                onChange={(e) =>
+                  updateClosingFields(
+                    { mottoBottomGapPt: Number(e.target.value) },
+                    ['closing-motto'],
+                    { updateText: false, updateStyle: true }
+                  )
+                }
                 className="w-full accent-[#C9A660] cursor-pointer"
               />
             </div>
@@ -2977,7 +3002,13 @@ export function ReferenciaElogiosaGenerator() {
                 max={96}
                 step={2}
                 value={doc.signerBottomGapPt}
-                onChange={(e) => updateField('signerBottomGapPt', Number(e.target.value))}
+                onChange={(e) =>
+                  updateClosingFields(
+                    { signerBottomGapPt: Number(e.target.value) },
+                    ['closing-signer-role'],
+                    { updateText: false, updateStyle: true }
+                  )
+                }
                 className="w-full accent-[#C9A660] cursor-pointer"
               />
             </div>
@@ -2986,7 +3017,12 @@ export function ReferenciaElogiosaGenerator() {
               <label className="siscom-field-label">Alinhamento do grito</label>
               <AlignButtons
                 value={doc.closingMottoAlign}
-                onChange={(next) => updateField('closingMottoAlign', next)}
+                onChange={(next) =>
+                  updateClosingFields({ closingMottoAlign: next }, ['closing-motto'], {
+                    updateText: false,
+                    updateStyle: true,
+                  })
+                }
                 ariaLabel="Alinhamento do grito"
               />
             </div>
@@ -2995,7 +3031,13 @@ export function ReferenciaElogiosaGenerator() {
               <label className="siscom-field-label">Alinhamento da assinatura</label>
               <AlignButtons
                 value={doc.signerAlign}
-                onChange={(next) => updateField('signerAlign', next)}
+                onChange={(next) =>
+                  updateClosingFields(
+                    { signerAlign: next },
+                    ['closing-signer-name', 'closing-signer-role'],
+                    { updateText: false, updateStyle: true }
+                  )
+                }
                 ariaLabel="Alinhamento da assinatura"
               />
             </div>
@@ -3004,7 +3046,13 @@ export function ReferenciaElogiosaGenerator() {
               <label className="siscom-field-label">Alinhamento do rodapé</label>
               <AlignButtons
                 value={doc.footerAlign}
-                onChange={(next) => updateField('footerAlign', next)}
+                onChange={(next) =>
+                  updateClosingFields(
+                    { footerAlign: next },
+                    ['closing-footer-1', 'closing-footer-2', 'closing-footer-3'],
+                    { updateText: false, updateStyle: true }
+                  )
+                }
                 ariaLabel="Alinhamento do rodapé"
               />
             </div>
@@ -3013,11 +3061,11 @@ export function ReferenciaElogiosaGenerator() {
       </div>
 
       <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.09] cursor-pointer">
-        <span className="text-xs font-medium text-[#E5ECE8]">Fecho em folha separada</span>
+        <span className="text-xs font-medium text-[#E5ECE8]">Iniciar fecho na próxima folha</span>
         <input
           type="checkbox"
-          checked={closingOnSeparatePage}
-          onChange={(e) => setClosingOnSeparatePage(e.target.checked)}
+          checked={closingStartsOnNewSheet}
+          onChange={(e) => handleToggleClosingSeparatePage(e.target.checked)}
           className="w-4 h-4 accent-[#3A7859] cursor-pointer"
         />
       </label>
@@ -3276,6 +3324,38 @@ export function ReferenciaElogiosaGenerator() {
             >
               <ArrowUpDown className="w-3 h-3 text-[#98A89F]" />
               <span>- Abaixo</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => adjustActiveParagraphOffsetX(-3)}
+              title="Mover esta linha ou parágrafo para a esquerda"
+              className="h-8 px-1.5 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <MoveHorizontal className="w-3 h-3 text-[#98A89F]" />
+              <span>← Esq</span>
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => adjustActiveParagraphOffsetX(0, true)}
+              title="Zerar deslocamento lateral desta linha"
+              className="h-8 px-1.5 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[10px] text-[#C6D2CB] inline-flex items-center justify-center cursor-pointer"
+            >
+              Zerar X
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => adjustActiveParagraphOffsetX(3)}
+              title="Mover esta linha ou parágrafo para a direita"
+              className="h-8 px-1.5 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <span>Dir →</span>
+              <MoveHorizontal className="w-3 h-3 text-[#E7C580]" />
             </button>
           </div>
 
@@ -3971,7 +4051,7 @@ export function ReferenciaElogiosaGenerator() {
     allSpellIssues,
     reviewingSpellcheck,
     spellcheckMessage,
-    closingOnSeparatePage,
+    closingStartsOnNewSheet,
     showCoverExtras,
     showClosingLayoutExtras,
     showSheetMargins,
@@ -4004,7 +4084,6 @@ export function ReferenciaElogiosaGenerator() {
           syncVersion={syncVersion}
           zoomPct={zoomPct}
           activePageIndex={activePageIndex}
-          closingOnSeparatePage={effectiveClosingOnSeparatePage}
           onFocusPage={setActivePageIndex}
           onChangePageHtml={handleChangePageHtml}
           onLiveInput={scheduleLiveReflow}
@@ -4015,7 +4094,6 @@ export function ReferenciaElogiosaGenerator() {
           registerEditorRef={registerEditorRef}
           firstBodyInnerRef={firstBodyInnerRef}
           firstBodyHeaderRef={firstBodyHeaderRef}
-          closingBlockRef={closingBlockRef}
           onSplitAtCursor={handleSplitAtCursor}
           onMergeWithPrevious={handleMergeWithPrevious}
           onRemovePage={handleRemovePage}

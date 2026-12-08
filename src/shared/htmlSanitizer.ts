@@ -174,7 +174,8 @@ function sanitizeDomNode(node: Node, doc: Document): void {
         name === 'data-alt-comportamento' ||
         name === 'data-ref-cont' ||
         name === 'data-ref-split-end' ||
-        name === 'data-ref-break-before'
+        name === 'data-ref-break-before' ||
+        name === 'data-ref-role'
       ) {
         if (val.length > 200 || /[<>]/.test(val)) {
           el.removeAttribute(attr.name);

@@ -56,7 +56,27 @@ export interface ReferenciaDocumentState {
   paragraphIndentCm: number;
   paragraphSpacingPt: number;
   watermarkOpacity: number;
+  closingInBody?: boolean;
 }
+
+export type ReferenciaClosingRole =
+  | 'closing-motto'
+  | 'closing-date'
+  | 'closing-signer-name'
+  | 'closing-signer-role'
+  | 'closing-footer-1'
+  | 'closing-footer-2'
+  | 'closing-footer-3';
+
+export const CLOSING_ROLE_ORDER: readonly ReferenciaClosingRole[] = [
+  'closing-motto',
+  'closing-date',
+  'closing-signer-name',
+  'closing-signer-role',
+  'closing-footer-1',
+  'closing-footer-2',
+  'closing-footer-3',
+];
 
 export type SpellcheckCategory = 'ortografia' | 'pontuacao' | 'concordancia' | 'espacamento';
 
@@ -130,8 +150,227 @@ export function resolveReferenciaDateLine(
   return formatReferenciaDateLine(doc.dateCity, doc.dateIso, doc.dateMonthUppercase);
 }
 
-export function createDefaultReferenciaState(): ReferenciaDocumentState {
+export function buildSingleClosingRoleStyle(
+  role: ReferenciaClosingRole,
+  doc: ReferenciaDocumentState
+): string {
+  const dateOffsetXmm = Number.isFinite(doc.dateOffsetXmm) ? doc.dateOffsetXmm : 0;
+  const padLeft = dateOffsetXmm > 0 ? `padding-left:${dateOffsetXmm}mm;` : '';
+  const padRight = dateOffsetXmm < 0 ? `padding-right:${Math.abs(dateOffsetXmm)}mm;` : '';
+
+  switch (role) {
+    case 'closing-motto':
+      return `text-align:${doc.closingMottoAlign || 'center'};font-weight:bold;margin-top:${doc.closingTopGapPt ?? 8}pt;margin-bottom:${doc.mottoBottomGapPt ?? 16}pt`;
+    case 'closing-date':
+      return `text-align:${doc.dateAlign || 'center'};${padLeft}${padRight}margin-bottom:${doc.dateBottomGapPt ?? 40}pt`;
+    case 'closing-signer-name':
+      return `text-align:${doc.signerAlign || 'center'};font-weight:bold;margin-bottom:2pt`;
+    case 'closing-signer-role':
+      return `text-align:${doc.signerAlign || 'center'};margin-bottom:${doc.signerBottomGapPt ?? 26}pt`;
+    case 'closing-footer-1':
+      return `text-align:${doc.footerAlign || 'center'};font-size:10.5pt;font-weight:bold;margin-bottom:0pt`;
+    case 'closing-footer-2':
+      return `text-align:${doc.footerAlign || 'center'};font-size:10.5pt;margin-bottom:0pt`;
+    case 'closing-footer-3':
+      return `text-align:${doc.footerAlign || 'center'};font-size:10.5pt;font-style:italic;margin-bottom:0pt`;
+  }
+}
+
+export function getClosingRoleTextFromDoc(
+  role: ReferenciaClosingRole,
+  doc: ReferenciaDocumentState
+): string {
+  switch (role) {
+    case 'closing-motto':
+      return doc.closingMotto.trim();
+    case 'closing-date':
+      return resolveReferenciaDateLine(doc).trim();
+    case 'closing-signer-name':
+      return doc.signerName.trim();
+    case 'closing-signer-role':
+      return doc.signerRole.trim();
+    case 'closing-footer-1':
+      return doc.footerLine1.trim();
+    case 'closing-footer-2':
+      return doc.footerLine2.trim();
+    case 'closing-footer-3':
+      return doc.footerLine3.trim();
+  }
+}
+
+export function buildClosingBlocksHtml(doc: ReferenciaDocumentState): string {
+  const blocks: string[] = [];
+  for (const role of CLOSING_ROLE_ORDER) {
+    const text = getClosingRoleTextFromDoc(role, doc);
+    if (!text) continue;
+    const style = buildSingleClosingRoleStyle(role, doc);
+    blocks.push(
+      `<p data-ref-role="${role}" data-ref-cont="true" style="${style}">${escapeHtmlText(text)}</p>`
+    );
+  }
+  return blocks.join('');
+}
+
+export function pagesContainClosingRoles(pagesHtml: string[]): boolean {
+  return pagesHtml.some((html) => /data-ref-role\s*=\s*["']closing-/i.test(html || ''));
+}
+
+export function ensureClosingBlocksInPagesHtml(
+  doc: ReferenciaDocumentState
+): ReferenciaDocumentState {
+  if (doc.closingInBody || pagesContainClosingRoles(doc.pagesHtml)) {
+    return doc.closingInBody ? doc : { ...doc, closingInBody: true };
+  }
+  const closingHtml = buildClosingBlocksHtml(doc);
+  if (!closingHtml) {
+    return { ...doc, closingInBody: true };
+  }
+  const nextPages =
+    doc.pagesHtml.length > 0 ? [...doc.pagesHtml] : ['<p><br></p>'];
+  const lastIdx = nextPages.length - 1;
+  const existingLast = nextPages[lastIdx] || '';
+  const stripped = existingLast.replace(/<p[^>]*>\s*<br\s*\/?>\s*<\/p>/gi, '').trim();
+  nextPages[lastIdx] = stripped ? `${existingLast}${closingHtml}` : closingHtml;
   return {
+    ...doc,
+    pagesHtml: nextPages,
+    closingInBody: true,
+  };
+}
+
+/**
+ * Updates specific closing role paragraphs inside `pagesHtml` when the user changes
+ * Fecho text, alignment, horizontal offset, or spacing sliders in the sidebar.
+ */
+export function syncClosingRolesInPagesHtml(
+  pagesHtml: string[],
+  doc: ReferenciaDocumentState,
+  roles: ReadonlyArray<ReferenciaClosingRole>,
+  options?: { updateText?: boolean; updateStyle?: boolean }
+): string[] {
+  if (typeof DOMParser === 'undefined' || roles.length === 0) return pagesHtml;
+  const updateText = options?.updateText !== false;
+  const updateStyle = options?.updateStyle !== false;
+
+  const docs = pagesHtml.map((html) =>
+    new DOMParser().parseFromString(html || '<p><br></p>', 'text/html')
+  );
+
+  const findRoleEl = (role: ReferenciaClosingRole): { docIdx: number; el: HTMLElement } | null => {
+    for (let i = 0; i < docs.length; i++) {
+      const found = docs[i].body.querySelector(`[data-ref-role="${role}"]`) as HTMLElement | null;
+      if (found) return { docIdx: i, el: found };
+    }
+    return null;
+  };
+
+  for (const role of roles) {
+    const nextText = getClosingRoleTextFromDoc(role, doc);
+    const nextStyle = buildSingleClosingRoleStyle(role, doc);
+    const existing = findRoleEl(role);
+
+    if (existing) {
+      if (updateText && !nextText) {
+        existing.el.remove();
+        continue;
+      }
+      if (updateText) {
+        existing.el.textContent = nextText;
+      }
+      if (updateStyle) {
+        existing.el.setAttribute('style', nextStyle);
+      }
+    } else if (updateText && nextText) {
+      // Re-insert in natural closing order right before the next existing closing role, or at the end
+      const roleOrderIdx = CLOSING_ROLE_ORDER.indexOf(role);
+      let inserted = false;
+      for (let afterIdx = roleOrderIdx + 1; afterIdx < CLOSING_ROLE_ORDER.length; afterIdx++) {
+        const nextAnchor = findRoleEl(CLOSING_ROLE_ORDER[afterIdx]);
+        if (nextAnchor) {
+          const p = docs[nextAnchor.docIdx].createElement('p');
+          p.setAttribute('data-ref-role', role);
+          p.setAttribute('data-ref-cont', 'true');
+          p.setAttribute('style', nextStyle);
+          p.textContent = nextText;
+          nextAnchor.el.parentNode?.insertBefore(p, nextAnchor.el);
+          inserted = true;
+          break;
+        }
+      }
+      if (!inserted) {
+        const targetDoc = docs[docs.length - 1];
+        const p = targetDoc.createElement('p');
+        p.setAttribute('data-ref-role', role);
+        p.setAttribute('data-ref-cont', 'true');
+        p.setAttribute('style', nextStyle);
+        p.textContent = nextText;
+        targetDoc.body.appendChild(p);
+      }
+    }
+  }
+
+  return docs.map((d) => d.body.innerHTML.trim() || '<p><br></p>');
+}
+
+/**
+ * Reads any direct inline edits the user made on closing-role paragraphs on the A4 sheets
+ * back into the matching sidebar document fields so both stay in sync.
+ */
+export function extractClosingSyncFromPagesHtml(
+  pagesHtml: string[],
+  currentDoc: ReferenciaDocumentState
+): Partial<ReferenciaDocumentState> | null {
+  if (typeof DOMParser === 'undefined') return null;
+  const foundText = new Map<ReferenciaClosingRole, string>();
+  for (const html of pagesHtml) {
+    if (!html || !html.includes('data-ref-role')) continue;
+    const parsed = new DOMParser().parseFromString(html, 'text/html');
+    for (const role of CLOSING_ROLE_ORDER) {
+      if (foundText.has(role)) continue;
+      const el = parsed.body.querySelector(`[data-ref-role="${role}"]`);
+      if (el) {
+        foundText.set(role, (el.textContent || '').replace(/\u00a0/g, ' ').trim());
+      }
+    }
+  }
+
+  const patch: Partial<ReferenciaDocumentState> = {};
+  let hasChange = false;
+
+  const maybeSet = <K extends keyof ReferenciaDocumentState>(
+    role: ReferenciaClosingRole,
+    key: K,
+    currentVal: string
+  ) => {
+    if (!foundText.has(role)) return;
+    const val = foundText.get(role) || '';
+    if (val !== currentVal) {
+      patch[key] = val as ReferenciaDocumentState[K];
+      hasChange = true;
+    }
+  };
+
+  maybeSet('closing-motto', 'closingMotto', currentDoc.closingMotto);
+  maybeSet('closing-signer-name', 'signerName', currentDoc.signerName);
+  maybeSet('closing-signer-role', 'signerRole', currentDoc.signerRole);
+  maybeSet('closing-footer-1', 'footerLine1', currentDoc.footerLine1);
+  maybeSet('closing-footer-2', 'footerLine2', currentDoc.footerLine2);
+  maybeSet('closing-footer-3', 'footerLine3', currentDoc.footerLine3);
+
+  if (foundText.has('closing-date')) {
+    const editedDate = foundText.get('closing-date') || '';
+    const expectedDate = resolveReferenciaDateLine(currentDoc).trim();
+    if (editedDate && editedDate !== expectedDate) {
+      patch.dateCustomText = editedDate;
+      hasChange = true;
+    }
+  }
+
+  return hasChange ? patch : null;
+}
+
+export function createDefaultReferenciaState(): ReferenciaDocumentState {
+  const base: ReferenciaDocumentState = {
     includeCover: true,
     coverOmTop: '1º Batalhão de Infantaria Mecanizado (Escola)',
     coverRegiment: 'REGIMENTO SAMPAIO',
@@ -170,7 +409,7 @@ export function createDefaultReferenciaState(): ReferenciaDocumentState {
     dateCustomText: '',
     dateAlign: 'center',
     dateOffsetXmm: 0,
-    closingTopGapPt: 22,
+    closingTopGapPt: 8,
     mottoBottomGapPt: 16,
     dateBottomGapPt: 40,
     signerBottomGapPt: 26,
@@ -185,7 +424,9 @@ export function createDefaultReferenciaState(): ReferenciaDocumentState {
     paragraphIndentCm: 1.25,
     paragraphSpacingPt: 10,
     watermarkOpacity: 0.17,
+    closingInBody: false,
   };
+  return ensureClosingBlocksInPagesHtml(base);
 }
 
 export function escapeHtmlText(text: string): string {
@@ -224,6 +465,10 @@ export function normalizeReferenciaPageHtml(
     if (source.getAttribute('data-ref-break-before') === 'true') {
       target.setAttribute('data-ref-break-before', 'true');
     }
+    const roleAttr = source.getAttribute('data-ref-role');
+    if (roleAttr) {
+      target.setAttribute('data-ref-role', roleAttr);
+    }
   };
 
   const pushTextParagraph = (
@@ -231,13 +476,15 @@ export function normalizeReferenciaPageHtml(
     styleAttr?: string | null,
     isCont = false,
     isSplitEnd = false,
-    isBreakBefore = false
+    isBreakBefore = false,
+    roleAttr?: string | null
   ) => {
     const p = doc.createElement('p');
     if (styleAttr) p.setAttribute('style', styleAttr);
     if (isCont) p.setAttribute('data-ref-cont', 'true');
     if (isSplitEnd) p.setAttribute('data-ref-split-end', 'true');
     if (isBreakBefore) p.setAttribute('data-ref-break-before', 'true');
+    if (roleAttr) p.setAttribute('data-ref-role', roleAttr);
     p.innerHTML = (fixPunctuationSpacing ? htmlStr.trim() : htmlStr) || '<br>';
     outBlocks.push(p);
   };
@@ -254,6 +501,7 @@ export function normalizeReferenciaPageHtml(
     const isCont = el.getAttribute('data-ref-cont') === 'true';
     const isSplitEnd = el.getAttribute('data-ref-split-end') === 'true';
     const isBreakBefore = el.getAttribute('data-ref-break-before') === 'true';
+    const roleAttr = el.getAttribute('data-ref-role');
 
     if (/<br\s*\/?>/i.test(inner)) {
       const parts = inner.split(/<br\s*\/?>/i);
@@ -263,7 +511,7 @@ export function normalizeReferenciaPageHtml(
         return (tmp.textContent || '').replace(/\u00a0/g, '').trim().length > 0;
       });
       if (nonEmpty.length === 0) {
-        pushTextParagraph('<br>', styleAttr, isCont, isSplitEnd, isBreakBefore);
+        pushTextParagraph('<br>', styleAttr, isCont, isSplitEnd, isBreakBefore, roleAttr);
       } else {
         nonEmpty.forEach((part, idx) => {
           pushTextParagraph(
@@ -271,7 +519,8 @@ export function normalizeReferenciaPageHtml(
             styleAttr,
             idx === 0 ? isCont : false,
             idx === nonEmpty.length - 1 ? isSplitEnd : false,
-            idx === 0 ? isBreakBefore : false
+            idx === 0 ? isBreakBefore : false,
+            idx === 0 ? roleAttr : null
           );
         });
       }
@@ -585,36 +834,46 @@ export function runLocalReferenciaSpellcheck(docState: ReferenciaDocumentState):
     });
   }
 
-  // Check all body paragraphs
+  // Check all body & inline closing paragraphs (avoiding terminal-punctuation alerts on closing role lines)
+  const hasInlineClosing = docState.closingInBody || pagesContainClosingRoles(docState.pagesHtml);
   docState.pagesHtml.forEach((pageHtml, pageIndex) => {
-    const paras = extractParagraphTextsFromHtml(pageHtml);
-    paras.forEach((paraText, paragraphIndex) => {
+    if (typeof DOMParser === 'undefined') return;
+    const parsed = new DOMParser().parseFromString(pageHtml || '<p><br></p>', 'text/html');
+    let paragraphIndex = 0;
+    for (const child of Array.from(parsed.body.children)) {
+      const el = child as HTMLElement;
+      const paraText = (el.textContent || '').replace(/\u00a0/g, ' ').trim();
+      if (!paraText) continue;
+      const isClosingRole = Boolean(el.getAttribute('data-ref-role'));
       inspectText(paraText, {
         scope: 'body',
         pageIndex,
         paragraphIndex,
         globalParagraphIndex: globalIdx++,
-        requireTerminalPunctuation: true,
+        requireTerminalPunctuation: !isClosingRole,
       });
-    });
+      paragraphIndex += 1;
+    }
   });
 
-  // Check closing / signer fields
-  const closingFields: Array<{ key: 'closingMotto' | 'signerName' | 'signerRole'; value: string }> = [
-    { key: 'closingMotto', value: docState.closingMotto },
-    { key: 'signerName', value: docState.signerName },
-    { key: 'signerRole', value: docState.signerRole },
-  ];
-  for (const cf of closingFields) {
-    if (cf.value.trim()) {
-      inspectText(cf.value, {
-        scope: 'closing',
-        pageIndex: -1,
-        paragraphIndex: 0,
-        globalParagraphIndex: globalIdx++,
-        fieldKey: cf.key,
-        requireTerminalPunctuation: false,
-      });
+  // Legacy fallback: check separate closing fields only if not already inline inside pagesHtml
+  if (!hasInlineClosing) {
+    const closingFields: Array<{ key: 'closingMotto' | 'signerName' | 'signerRole'; value: string }> = [
+      { key: 'closingMotto', value: docState.closingMotto },
+      { key: 'signerName', value: docState.signerName },
+      { key: 'signerRole', value: docState.signerRole },
+    ];
+    for (const cf of closingFields) {
+      if (cf.value.trim()) {
+        inspectText(cf.value, {
+          scope: 'closing',
+          pageIndex: -1,
+          paragraphIndex: 0,
+          globalParagraphIndex: globalIdx++,
+          fieldKey: cf.key,
+          requireTerminalPunctuation: false,
+        });
+      }
     }
   }
 
@@ -1151,7 +1410,9 @@ export function reflowReferenciaPagesWithCaret(
 
       if (clearManualBreaks) {
         el.removeAttribute('data-ref-break-before');
-        el.removeAttribute('data-ref-cont');
+        if (!el.getAttribute('data-ref-role')) {
+          el.removeAttribute('data-ref-cont');
+        }
       }
       // Keep data-ref-split-end only temporarily if the next page's first child needs to rejoin with it;
       // otherwise clear any stale split-end attribute once moved past.
@@ -1322,7 +1583,12 @@ export function reflowReferenciaPagesWithCaret(
       if (host.scrollHeight > maxH) {
         host.removeChild(clone);
 
-        if (allowSplit && block.tagName.toUpperCase() === 'P' && !isEmptyParagraphBlock(block)) {
+        if (
+          allowSplit &&
+          block.tagName.toUpperCase() === 'P' &&
+          !isEmptyParagraphBlock(block) &&
+          !block.getAttribute('data-ref-role')
+        ) {
           const splitResult = trySplitParagraphToFit(block, host, maxH);
           if (splitResult) {
             const pageIndex = pages.length;
