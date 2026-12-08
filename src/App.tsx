@@ -6,7 +6,13 @@ import { HomeDashboard } from './core/HomeDashboard';
 import { AuthProvider, useAuth } from './core/auth/AuthContext';
 import { FirstLoginOnboarding } from './core/auth/FirstLoginOnboarding';
 import { LoginScreen } from './core/auth/LoginScreen';
-import { isBootstrappedGoogleUser } from './core/auth/authService';
+import {
+  ALL_MODULE_KEYS,
+  MODULE_LABELS,
+  type ModuleKey,
+  isBootstrappedGoogleUser,
+  resolveModuleAccess,
+} from './core/auth/authService';
 import {
   hydratePrivacyVaultForUser,
   purgeAllSensitiveLocalData,
@@ -76,12 +82,19 @@ function WorkspaceShell() {
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>('home');
   const [moduleResetTick, setModuleResetTick] = useState<number>(0);
   const [greeting, setGreeting] = useState<string>(() => getTimeGreeting());
-  const [accessNotice, setAccessNotice] = useState<string | null>(null);
+  const [accessNotice, setAccessNotice] = useState<{
+    message: string;
+    tone: 'warning' | 'success';
+  } | null>(null);
   const [vaultHydratedUid, setVaultHydratedUid] = useState<string | null>(null);
   const isTabletPortrait = useTabletPortrait();
 
   // Track if the user came directly from Login (to spin the crest only on subsequent logins -> Home)
   const wasOnLoginRef = useRef(false);
+  const prevPermsSnapshotRef = useRef<{
+    uid: string;
+    perms: Record<ModuleKey, boolean>;
+  } | null>(null);
 
   // Prevent browser from opening dropped files in a new tab anywhere in SISCOM
   useEffect(() => {
@@ -130,12 +143,49 @@ function WorkspaceShell() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Real-time access enforcement: immediately revoke open screen if Admin unchecks permission
+  // Real-time access enforcement & instant live permission update notice
   useEffect(() => {
     if (!account) {
+      prevPermsSnapshotRef.current = null;
       setActiveScreen('home');
       return;
     }
+
+    const currentPerms = ALL_MODULE_KEYS.reduce(
+      (acc, mod) => {
+        acc[mod] = resolveModuleAccess(account, mod);
+        return acc;
+      },
+      {} as Record<ModuleKey, boolean>
+    );
+
+    const prev = prevPermsSnapshotRef.current;
+    if (prev && prev.uid === account.uid) {
+      const added = ALL_MODULE_KEYS.filter((mod) => !prev.perms[mod] && currentPerms[mod]);
+      const removed = ALL_MODULE_KEYS.filter((mod) => prev.perms[mod] && !currentPerms[mod]);
+
+      if (removed.length > 0 && activeScreen === 'home') {
+        const names = removed.map((m) => MODULE_LABELS[m]).join(', ');
+        setAccessNotice({
+          message:
+            removed.length === 1
+              ? `Acesso a ${names} removido pelo administrador.`
+              : `Acessos removidos pelo administrador: ${names}.`,
+          tone: 'warning',
+        });
+      } else if (added.length > 0) {
+        const names = added.map((m) => MODULE_LABELS[m]).join(', ');
+        setAccessNotice({
+          message:
+            added.length === 1
+              ? `Função ${names} liberada pelo administrador.`
+              : `Funções liberadas pelo administrador: ${names}.`,
+          tone: 'success',
+        });
+      }
+    }
+    prevPermsSnapshotRef.current = { uid: account.uid, perms: currentPerms };
+
     if (activeScreen === 'admin' && account.role !== 'admin') {
       window.history.replaceState(
         { siscomScreen: 'home', siscomDepth: 0 },
@@ -146,7 +196,10 @@ function WorkspaceShell() {
       return;
     }
     if (activeScreen !== 'home' && activeScreen !== 'admin' && !hasModuleAccess(activeScreen)) {
-      setAccessNotice(`Acesso a ${getScreenTitle(activeScreen)} removido pelo administrador.`);
+      setAccessNotice({
+        message: `Acesso a ${getScreenTitle(activeScreen)} removido pelo administrador.`,
+        tone: 'warning',
+      });
       window.history.replaceState(
         { siscomScreen: 'home', siscomDepth: 0 },
         '',
@@ -155,6 +208,16 @@ function WorkspaceShell() {
       setActiveScreen('home');
     }
   }, [account, activeScreen, hasModuleAccess]);
+
+  // Auto-dismiss transient access change notices after a few seconds
+  useEffect(() => {
+    if (!accessNotice) return;
+    const timeoutMs = accessNotice.tone === 'success' ? 4000 : 6000;
+    const timer = window.setTimeout(() => {
+      setAccessNotice(null);
+    }, timeoutMs);
+    return () => window.clearTimeout(timer);
+  }, [accessNotice]);
 
   const needsFirstLoginSetup = Boolean(
     firebaseUser &&

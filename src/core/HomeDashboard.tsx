@@ -62,7 +62,7 @@ interface HomeDashboardProps {
   shouldSpinCrest: boolean;
   visibleCards: readonly FeatureModuleDefinition[];
   hasAgendaAccess: boolean;
-  accessNotice: string | null;
+  accessNotice: { message: string; tone: 'warning' | 'success' } | null;
   onDismissAccessNotice: () => void;
   onNavigate: (screen: ActiveScreen) => void;
 }
@@ -364,15 +364,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </motion.div>
         </div>
 
-        {/* Access Notice (if admin revoked a module while open) */}
+        {/* Access Notice (live feedback when admin adds or revokes a module) */}
         <AnimatePresence>
           {accessNotice && (
             <SiscomAlert
-              tone="warning"
+              tone={accessNotice.tone}
               onDismiss={onDismissAccessNotice}
               className="w-full"
             >
-              {accessNotice}
+              {accessNotice.message}
             </SiscomAlert>
           )}
         </AnimatePresence>

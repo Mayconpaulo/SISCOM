@@ -119,6 +119,55 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   carometro: 'Carômetro',
 };
 
+export const PROFILE_SYNC_CHANNEL = 'siscom_profile_sync_v1';
+export const PROFILE_SYNC_STORAGE_KEY = 'siscom_profile_sync_ping';
+
+export function resolveModulePermissionFlag(
+  account: UserAccount | null | undefined,
+  moduleKey: ModuleKey
+): boolean {
+  if (!account) return false;
+  const field = MODULE_PERM_FIELD[moduleKey];
+  if (account[field] === undefined) {
+    return (
+      moduleKey === 'relatorio' ||
+      moduleKey === 'arquivo' ||
+      moduleKey === 'referencia' ||
+      moduleKey === 'roteiros' ||
+      moduleKey === 'carometro' ||
+      account.role === 'admin'
+    );
+  }
+  return Boolean(account[field]);
+}
+
+export function resolveModuleAccess(
+  account: UserAccount | null | undefined,
+  moduleKey: ModuleKey
+): boolean {
+  if (!account || !account.active) return false;
+  return resolveModulePermissionFlag(account, moduleKey);
+}
+
+function broadcastProfileSync(targetUid: string): void {
+  if (typeof window === 'undefined') return;
+  const payload = { type: 'profile_updated', targetUid, ts: Date.now() };
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(PROFILE_SYNC_CHANNEL);
+      ch.postMessage(payload);
+      ch.close();
+    }
+  } catch {
+    // Ignore BroadcastChannel errors in restricted contexts
+  }
+  try {
+    window.localStorage.setItem(PROFILE_SYNC_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export const ALL_MODULE_KEYS: ModuleKey[] = [
   'prismas',
   'crachas',
@@ -703,6 +752,7 @@ export async function toggleUserModulePermission(
       [permField]: enabled,
       updatedAt: serverTimestamp(),
     });
+    broadcastProfileSync(targetUser.uid);
     void logActivity({
       module: 'admin',
       action: enabled ? 'grant_permission' : 'revoke_permission',
@@ -724,6 +774,7 @@ export async function toggleUserActiveStatus(
       active,
       updatedAt: serverTimestamp(),
     });
+    broadcastProfileSync(targetUser.uid);
     void logActivity({
       module: 'admin',
       action: active ? 'activate_user' : 'deactivate_user',

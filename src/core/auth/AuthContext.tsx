@@ -1,18 +1,23 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import {
+  DocumentSnapshot,
   collection,
   doc,
+  enableNetwork,
+  getDocFromServer,
   onSnapshot,
   query,
   where,
 } from 'firebase/firestore';
 import {
   ModuleKey,
-  MODULE_PERM_FIELD,
+  PROFILE_SYNC_CHANNEL,
+  PROFILE_SYNC_STORAGE_KEY,
   UserAccount,
   ensureBootstrappedAdminProfile,
   isBootstrappedGoogleUser,
+  resolveModuleAccess,
 } from './authService';
 import {
   OperationType,
@@ -30,6 +35,7 @@ interface AuthContextValue {
   loadingProfile: boolean;
   unauthorizedReason: string | null;
   hasModuleAccess: (moduleKey: ModuleKey) => boolean;
+  refreshProfileNow: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -40,6 +46,7 @@ const AuthContext = createContext<AuthContextValue>({
   loadingProfile: false,
   unauthorizedReason: null,
   hasModuleAccess: () => false,
+  refreshProfileNow: async () => {},
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -50,6 +57,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [initialBootDone, setInitialBootDone] = useState(false);
   const [unauthorizedReason, setUnauthorizedReason] = useState<string | null>(null);
+  const [listenerGeneration, setListenerGeneration] = useState(0);
+
+  const accountRef = useRef<UserAccount | null>(null);
+  const lastServerRefreshAtRef = useRef<number>(0);
+  const refreshInFlightRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    accountRef.current = account;
+  }, [account]);
+
+  const applyUserSnapshot = useCallback(
+    (snap: DocumentSnapshot, currentFirebaseUser: User) => {
+      if (!snap.exists()) {
+        setAccount(null);
+        setUnauthorizedReason(
+          isBootstrappedGoogleUser(currentFirebaseUser)
+            ? null
+            : 'Conta sem cadastro ativo. Solicite acesso ao administrador.'
+        );
+        setProfileLoaded(true);
+        return;
+      }
+      const data = snap.data() as UserAccount;
+      if (!data.active) {
+        setAccount(data);
+        setUnauthorizedReason('Seu acesso foi desativado pelo administrador.');
+      } else {
+        setAccount(data);
+        setUnauthorizedReason(null);
+      }
+      setProfileLoaded(true);
+    },
+    []
+  );
+
+  const refreshProfileFromServer = useCallback(
+    async (force = false) => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) return;
+      const now = Date.now();
+      if (!force && (refreshInFlightRef.current || now - lastServerRefreshAtRef.current < 1200)) {
+        return;
+      }
+      refreshInFlightRef.current = true;
+      lastServerRefreshAtRef.current = now;
+      try {
+        const freshSnap = await getDocFromServer(doc(db, 'users', currentUser.uid));
+        if (auth.currentUser?.uid === currentUser.uid) {
+          applyUserSnapshot(freshSnap, currentUser);
+        }
+      } catch {
+        // Offline or transient network error; live listener will keep retrying
+      } finally {
+        refreshInFlightRef.current = false;
+      }
+    },
+    [applyUserSnapshot]
+  );
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
@@ -86,48 +151,117 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [initialBootDone, authReady, firebaseUser, profileLoaded]);
 
-  // Real-time listener on the logged-in user's own profile & permissions
+  // Self-healing real-time listener on the logged-in user's own profile & permissions
   useEffect(() => {
     if (!firebaseUser) return;
 
+    let cancelled = false;
+    let retryTimer: number | null = null;
     const userDocPath = `users/${firebaseUser.uid}`;
+    const userDocRef = doc(db, 'users', firebaseUser.uid);
+
     const unsub = onSnapshot(
-      doc(db, 'users', firebaseUser.uid),
+      userDocRef,
       (snap) => {
-        if (!snap.exists()) {
-          setAccount(null);
-          setUnauthorizedReason(
-            isBootstrappedGoogleUser(firebaseUser)
-              ? null
-              : 'Conta sem cadastro ativo. Solicite acesso ao administrador.'
-          );
-          setProfileLoaded(true);
-          return;
-        }
-        const data = snap.data() as UserAccount;
-        if (!data.active) {
-          setAccount(data);
-          setUnauthorizedReason('Seu acesso foi desativado pelo administrador.');
-        } else {
-          setAccount(data);
-          setUnauthorizedReason(null);
-        }
-        setProfileLoaded(true);
+        if (cancelled) return;
+        applyUserSnapshot(snap, firebaseUser);
       },
       (err) => {
+        if (cancelled) return;
         try {
           handleFirestoreError(err, OperationType.GET, userDocPath);
         } catch {
           // Structured error logged via handleFirestoreError; recover UI state cleanly
         }
-        setAccount(null);
-        setUnauthorizedReason('Não foi possível carregar seu perfil de acesso. Tente novamente.');
-        setProfileLoaded(true);
+        // If we already have a valid profile loaded, keep the session alive and auto-reattach
+        // the real-time stream instead of dropping the user or leaving permissions stale.
+        if (!accountRef.current) {
+          setAccount(null);
+          setUnauthorizedReason('Não foi possível carregar seu perfil de acesso. Tente novamente.');
+          setProfileLoaded(true);
+        }
+        retryTimer = window.setTimeout(() => {
+          if (!cancelled) {
+            setListenerGeneration((g) => g + 1);
+          }
+        }, 2500);
       }
     );
 
-    return () => unsub();
-  }, [firebaseUser]);
+    return () => {
+      cancelled = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
+      unsub();
+    };
+  }, [firebaseUser, listenerGeneration, applyUserSnapshot]);
+
+  // Instant wake-up & cross-tab sync: ensures mobile/PWA/backgrounded tabs immediately
+  // pull fresh permissions the moment the user returns, reconnects, or another tab updates them.
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const uid = firebaseUser.uid;
+
+    const handleWakeSync = () => {
+      if (document.visibilityState === 'hidden') return;
+      void refreshProfileFromServer(false);
+    };
+
+    const handleOnline = () => {
+      void enableNetwork(db).catch(() => undefined);
+      setListenerGeneration((g) => g + 1);
+      void refreshProfileFromServer(true);
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== PROFILE_SYNC_STORAGE_KEY || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue) as { targetUid?: string };
+        if (!parsed.targetUid || parsed.targetUid === uid) {
+          void refreshProfileFromServer(true);
+        }
+      } catch {
+        // Ignore malformed ping
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleWakeSync);
+    window.addEventListener('focus', handleWakeSync);
+    window.addEventListener('pageshow', handleWakeSync);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('storage', handleStorage);
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel(PROFILE_SYNC_CHANNEL);
+        channel.onmessage = (event) => {
+          const data = event.data as { targetUid?: string } | null;
+          if (!data?.targetUid || data.targetUid === uid) {
+            void refreshProfileFromServer(true);
+          }
+        };
+      }
+    } catch {
+      // Ignore BroadcastChannel errors
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleWakeSync);
+      window.removeEventListener('focus', handleWakeSync);
+      window.removeEventListener('pageshow', handleWakeSync);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('storage', handleStorage);
+      if (channel) {
+        try {
+          channel.close();
+        } catch {
+          // Ignore close errors
+        }
+      }
+    };
+  }, [firebaseUser, refreshProfileFromServer]);
 
   // Keep central activity logger synchronized with active user and log login once per browser session
   useEffect(() => {
@@ -194,21 +328,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, [firebaseUser, account?.role]);
 
-  const hasModuleAccess = (moduleKey: ModuleKey): boolean => {
-    if (!account || !account.active) return false;
-    const field = MODULE_PERM_FIELD[moduleKey];
-    if (account[field] === undefined) {
-      return (
-        moduleKey === 'relatorio' ||
-        moduleKey === 'arquivo' ||
-        moduleKey === 'referencia' ||
-        moduleKey === 'roteiros' ||
-        moduleKey === 'carometro' ||
-        account.role === 'admin'
-      );
-    }
-    return Boolean(account[field]);
-  };
+  const hasModuleAccess = useCallback(
+    (moduleKey: ModuleKey): boolean => resolveModuleAccess(account, moduleKey),
+    [account]
+  );
+
+  const refreshProfileNow = useCallback(async () => {
+    await refreshProfileFromServer(true);
+  }, [refreshProfileFromServer]);
 
   return (
     <AuthContext.Provider
@@ -220,6 +347,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loadingProfile: Boolean(firebaseUser) && !profileLoaded,
         unauthorizedReason,
         hasModuleAccess,
+        refreshProfileNow,
       }}
     >
       {children}

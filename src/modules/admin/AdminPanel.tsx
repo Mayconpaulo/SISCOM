@@ -24,6 +24,7 @@ import {
   formatAuthErrorPtBr,
   isFirebaseAuthOperationNotAllowed,
   removeManagedUser,
+  resolveModulePermissionFlag,
   toggleUserActiveStatus,
   toggleUserModulePermission,
   updateOwnAdminProfile,
@@ -128,6 +129,8 @@ export function AdminPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsEmailSetup, setNeedsEmailSetup] = useState(false);
+  const [pendingPerms, setPendingPerms] = useState<Record<string, boolean>>({});
+  const [pendingActive, setPendingActive] = useState<Record<string, boolean>>({});
 
   // Admin main tab & real-time activity history
   const [activeTab, setActiveTab] = useState<AdminMainTab>('contas');
@@ -293,20 +296,38 @@ export function AdminPanel() {
   };
 
   const handleTogglePerm = async (target: UserAccount, mod: ModuleKey, checked: boolean) => {
+    const key = `${target.uid}:${mod}`;
     setErrorMsg(null);
+    setPendingPerms((prev) => ({ ...prev, [key]: checked }));
     try {
       await toggleUserModulePermission(target, mod, checked);
     } catch (err) {
       setErrorMsg(formatAuthErrorPtBr(err));
+    } finally {
+      setPendingPerms((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
     }
   };
 
   const handleToggleActive = async (target: UserAccount) => {
+    const nextActive = !target.active;
     setErrorMsg(null);
+    setPendingActive((prev) => ({ ...prev, [target.uid]: nextActive }));
     try {
-      await toggleUserActiveStatus(target, !target.active);
+      await toggleUserActiveStatus(target, nextActive);
     } catch (err) {
       setErrorMsg(formatAuthErrorPtBr(err));
+    } finally {
+      setPendingActive((prev) => {
+        if (!(target.uid in prev)) return prev;
+        const next = { ...prev };
+        delete next[target.uid];
+        return next;
+      });
     }
   };
 
@@ -688,7 +709,9 @@ export function AdminPanel() {
                         <label className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center cursor-pointer">
                           <input
                             type="checkbox"
-                            checked={u.active}
+                            checked={
+                              u.uid in pendingActive ? pendingActive[u.uid] : u.active
+                            }
                             disabled={isSelf}
                             aria-label={`Ativo para ${u.username}`}
                             onChange={() => handleToggleActive(u)}
@@ -698,15 +721,11 @@ export function AdminPanel() {
                       </td>
 
                       {ALL_MODULE_KEYS.map((mod) => {
-                        const field = MODULE_PERM_FIELD[mod];
+                        const permKey = `${u.uid}:${mod}`;
                         const checked =
-                          u[field] === undefined
-                            ? mod === 'relatorio' ||
-                              mod === 'arquivo' ||
-                              mod === 'referencia' ||
-                              mod === 'roteiros' ||
-                              u.role === 'admin'
-                            : Boolean(u[field]);
+                          permKey in pendingPerms
+                            ? pendingPerms[permKey]
+                            : resolveModulePermissionFlag(u, mod);
                         return (
                           <td key={mod} className="py-2 px-2 text-center">
                             <label className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center cursor-pointer">
