@@ -7,6 +7,7 @@ import {
   AlignRight,
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   Bold,
   BookOpen,
   Check,
@@ -90,6 +91,11 @@ import {
   ROTEIRO_PROMOCAO_IMPORT_ACCEPT,
   extractRoteiroPromocaoFromFile,
 } from './roteiroPromocaoImporter';
+import {
+  ROTEIRO_ANIVERSARIANTES_IMPORT_ACCEPT,
+  extractAniversariantesFromFile,
+  sortAniversariantesByHierarchy,
+} from './roteiroAniversariantesImporter';
 
 type LeftTab = 'abertura' | 'solenidades' | 'fecho';
 type TabletDrawerKind = 'abertura' | 'solenidades' | 'fecho' | 'estilo' | null;
@@ -249,11 +255,20 @@ export const RoteirosGenerator: React.FC = () => {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  // Quick-add state for Aniversariantes
+  // Quick-add & file import state for Aniversariantes
   const [newAnivRank, setNewAnivRank] = useState('');
   const [newAnivName, setNewAnivName] = useState('');
   const [showBulkPaste, setShowBulkPaste] = useState(false);
   const [bulkPasteText, setBulkPasteText] = useState('');
+  const [anivImporting, setAnivImporting] = useState(false);
+  const [anivImportProgress, setAnivImportProgress] = useState<{
+    percent: number;
+    label: string;
+  } | null>(null);
+  const [anivImportError, setAnivImportError] = useState<string | null>(null);
+  const [anivImportMode, setAnivImportMode] = useState<'replace' | 'append'>('replace');
+  const [anivDragOver, setAnivDragOver] = useState(false);
+  const anivFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Saved template name input
   const [saveTemplateName, setSaveTemplateName] = useState('');
@@ -552,6 +567,100 @@ export const RoteirosGenerator: React.FC = () => {
     showStatus(
       `${parsed.length} ${parsed.length === 1 ? 'aniversariante importado' : 'aniversariantes importados'}.`
     );
+  };
+
+  const handleImportAniversariantesFiles = async (files: FileList | File[]) => {
+    const fileArr = Array.from(files).filter((f) => f && f.size > 0);
+    if (fileArr.length === 0 || anivImporting) return;
+
+    setAnivImporting(true);
+    setAnivImportError(null);
+
+    const extractedEntries: AniversarianteEntry[] = [];
+    let detectedMonth: string | null = null;
+    const errors: string[] = [];
+
+    try {
+      for (let i = 0; i < fileArr.length; i++) {
+        const file = fileArr[i];
+        const filePrefix = fileArr.length > 1 ? `(${i + 1}/${fileArr.length}) ` : '';
+        try {
+          const result = await extractAniversariantesFromFile(file, (percent, label) => {
+            const overall = Math.round(((i + percent / 100) / fileArr.length) * 100);
+            setAnivImportProgress({
+              percent: overall,
+              label: `${filePrefix}${file.name}: ${label}`,
+            });
+          });
+          extractedEntries.push(...result.entries);
+          if (!detectedMonth && result.detectedMonth) {
+            detectedMonth = result.detectedMonth;
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Erro inesperado na leitura.';
+          errors.push(`${file.name}: ${msg}`);
+        }
+      }
+
+      if (extractedEntries.length === 0) {
+        setAnivImportError(
+          errors.length > 0
+            ? errors.join(' | ')
+            : 'Nenhum posto/graduação e nome de guerra foi encontrado nos arquivos enviados.'
+        );
+        return;
+      }
+
+      setState((prev) => {
+        const nextList =
+          anivImportMode === 'append'
+            ? [...prev.aniversariantesList, ...extractedEntries]
+            : extractedEntries;
+
+        const cleanedOverrides = { ...prev.manualBoxOverrides };
+        delete cleanedOverrides.ceremony_aniversariantes;
+        if (detectedMonth) {
+          delete cleanedOverrides.purpose;
+        }
+
+        return {
+          ...prev,
+          aniversariantesMonth: detectedMonth || prev.aniversariantesMonth,
+          aniversariantesList: nextList,
+          manualBoxOverrides: cleanedOverrides,
+        };
+      });
+
+      if (errors.length > 0) {
+        setAnivImportError(`Alguns arquivos falharam: ${errors.join(' | ')}`);
+      }
+
+      showStatus(
+        detectedMonth
+          ? `${extractedEntries.length} aniversariante(s) extraído(s) (${detectedMonth}).`
+          : `${extractedEntries.length} aniversariante(s) extraído(s) do arquivo.`
+      );
+      void logActivity({
+        module: 'roteiros',
+        action: 'import_aniversariantes',
+        summary: `Importou ${extractedEntries.length} aniversariante(s) de ${fileArr.length} arquivo(s)`,
+        detail: detectedMonth ? `Mês detectado: ${detectedMonth}` : fileArr.map((f) => f.name).join(', '),
+      });
+    } finally {
+      setAnivImporting(false);
+      setAnivImportProgress(null);
+      if (anivFileInputRef.current) {
+        anivFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleSortAniversariantesByHierarchy = () => {
+    setState((prev) => ({
+      ...prev,
+      aniversariantesList: sortAniversariantesByHierarchy(prev.aniversariantesList),
+    }));
+    showStatus('Lista ordenada por posto/graduação.');
   };
 
   // Apresentação helpers
@@ -1316,6 +1425,121 @@ export const RoteirosGenerator: React.FC = () => {
                   </select>
                 </div>
 
+                {/* Upload de arquivo de aniversariantes (extrai somente Posto/Grad. + Nome de Guerra) */}
+                <div className="rounded-lg bg-[#0F1B15]/80 border border-[#C8A461]/30 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#B7C7BE]">
+                    <span className="font-semibold uppercase tracking-[0.05em] text-[#E5C17B] inline-flex items-center gap-1.5">
+                      <FileUp className="w-3.5 h-3.5" />
+                      Subir arquivo
+                    </span>
+                    <div className="inline-flex rounded-md overflow-hidden border border-white/15 bg-black/30">
+                      <button
+                        type="button"
+                        onClick={() => setAnivImportMode('replace')}
+                        className={`px-2 py-0.5 text-[10.5px] cursor-pointer transition-colors ${
+                          anivImportMode === 'replace'
+                            ? 'bg-[#2C5540] text-white font-semibold'
+                            : 'text-[#9EB0A6] hover:text-white'
+                        }`}
+                      >
+                        Substituir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAnivImportMode('append')}
+                        className={`px-2 py-0.5 text-[10.5px] cursor-pointer transition-colors ${
+                          anivImportMode === 'append'
+                            ? 'bg-[#2C5540] text-white font-semibold'
+                            : 'text-[#9EB0A6] hover:text-white'
+                        }`}
+                      >
+                        Acrescentar
+                      </button>
+                    </div>
+                  </div>
+
+                  <input
+                    ref={anivFileInputRef}
+                    type="file"
+                    multiple
+                    accept={ROTEIRO_ANIVERSARIANTES_IMPORT_ACCEPT}
+                    onChange={(e) => {
+                      if (e.target.files && e.target.files.length > 0) {
+                        void handleImportAniversariantesFiles(e.target.files);
+                      }
+                    }}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={anivImporting}
+                    onClick={() => anivFileInputRef.current?.click()}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setAnivDragOver(true);
+                    }}
+                    onDragLeave={() => setAnivDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setAnivDragOver(false);
+                      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                        void handleImportAniversariantesFiles(e.dataTransfer.files);
+                      }
+                    }}
+                    className={`w-full rounded-lg border border-dashed px-3 py-2.5 text-center transition-all cursor-pointer disabled:opacity-60 ${
+                      anivDragOver
+                        ? 'border-[#E5C17B] bg-[#24382D]/70'
+                        : 'border-[#C8A461]/45 bg-black/25 hover:bg-[#192820]/70 hover:border-[#E5C17B]/75'
+                    }`}
+                  >
+                    {anivImporting ? (
+                      <div className="space-y-1.5">
+                        <div className="inline-flex items-center gap-2 text-xs text-[#F4E6C4]">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E5C17B]" />
+                          <span>Extraindo posto/graduação e nome de guerra...</span>
+                        </div>
+                        {anivImportProgress && (
+                          <div className="space-y-1">
+                            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                              <div
+                                className="h-full bg-[#C9A961] transition-all duration-300"
+                                style={{ width: `${Math.max(8, anivImportProgress.percent)}%` }}
+                              />
+                            </div>
+                            <p className="text-[10.5px] text-[#A9B9B0] truncate">
+                              {anivImportProgress.label}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center gap-1">
+                        <span className="text-xs font-medium text-[#F4E6C4]">
+                          Clique ou arraste o arquivo de aniversariantes
+                        </span>
+                        <span className="text-[10.5px] text-[#98A89F]">
+                          PDF, Excel, Word, CSV ou imagem · Extrai só Posto/Grad. + Nome de Guerra
+                        </span>
+                      </div>
+                    )}
+                  </button>
+
+                  {anivImportError && (
+                    <div className="flex items-start gap-1.5 rounded-md bg-red-950/60 border border-red-400/35 px-2 py-1.5 text-[11px] text-red-200">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-red-300" />
+                      <span className="flex-1 break-words">{anivImportError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setAnivImportError(null)}
+                        className="p-0.5 text-red-300 hover:text-white cursor-pointer"
+                        aria-label="Fechar aviso"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {/* Quick single add */}
                 <div className="grid grid-cols-[92px_1fr] gap-1.5">
                   <input
@@ -1392,7 +1616,28 @@ export const RoteirosGenerator: React.FC = () => {
                 )}
 
                 {state.aniversariantesList.length > 0 && (
-                  <div className="max-h-[260px] overflow-y-auto space-y-1.5 pr-1">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSortAniversariantesByHierarchy}
+                        className="text-[11px] text-[#CFE0D6] hover:text-white inline-flex items-center gap-1 px-2 py-1 rounded bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 transition-colors cursor-pointer"
+                        title="Ordenar por antiguidade (Posto / Graduação)"
+                      >
+                        <ArrowUpDown className="w-3 h-3 text-[#E5C17B]" />
+                        Ordenar por Posto/Grad.
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setState((prev) => ({ ...prev, aniversariantesList: [] }))
+                        }
+                        className="text-[11px] text-red-300/80 hover:text-red-200 px-1.5 py-1 cursor-pointer"
+                      >
+                        Limpar lista
+                      </button>
+                    </div>
+                    <div className="max-h-[260px] overflow-y-auto space-y-1.5 pr-1">
                     {state.aniversariantesList.map((row, idx) => (
                       <div
                         key={row.id}
@@ -1463,6 +1708,7 @@ export const RoteirosGenerator: React.FC = () => {
                         </div>
                       </div>
                     ))}
+                    </div>
                   </div>
                 )}
               </div>

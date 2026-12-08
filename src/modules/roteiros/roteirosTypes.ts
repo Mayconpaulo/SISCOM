@@ -1365,7 +1365,7 @@ export function paginateRoteiroBoxesToA4Pages(
  */
 export function parseBulkAniversariantesText(raw: string): AniversarianteEntry[] {
   const rankPattern =
-    /^(GEN\s+EX|GEN\s+DIV|GEN\s+BDA|CORONEL|TENENTE[\s-]CORONEL|TEN\s+CEL|TC|CEL|MAJOR|MAJ|CAPIT[ÃA]O|CAP|1[º°]?\s*TENENTE|2[º°]?\s*TENENTE|1[º°]?\s*TEN|2[º°]?\s*TEN|ASPIRANTE(?:\s+A\s+OFICIAL)?|ASP(?:\s+OF)?|SUBTENENTE|SUB\s+TEN|ST|1[º°]?\s*SARGENTO|2[º°]?\s*SARGENTO|3[º°]?\s*SARGENTO|1[º°]?\s*SGT|2[º°]?\s*SGT|3[º°]?\s*SGT|CABO|CB|SOLDADO|SD\s+EP|SD\s+EV|SD)\b[\s\-–:]*(.*)$/i;
+    /^(GEN\s+EX|GEN\s+DIV|GEN\s+BDA|CORONEL|TENENTE[\s-]CORONEL|TEN\s+CEL|TC|CEL|MAJOR|MAJ|CAPIT[ÃA]O|CAP|1[º°]?\s*TENENTE|2[º°]?\s*TENENTE|1[º°]?\s*TEN|2[º°]?\s*TEN|ASPIRANTE(?:\s+A\s+OFICIAL)?|ASP(?:\s+OF)?|SUBTENENTE|SUB\s+TEN|ST|1[º°]?\s*SARGENTO|2[º°]?\s*SARGENTO|3[º°]?\s*SARGENTO|1[º°]?\s*SGT|2[º°]?\s*SGT|3[º°]?\s*SGT|CABO|CB|SOLDADO|SD\s+EP|SD\s+EV|SD\s+RCR|SD\s+NB|SD)\b[\s\-–:]*(.*)$/i;
 
   const lines = raw
     .split(/\r?\n/)
