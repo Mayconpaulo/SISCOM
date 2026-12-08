@@ -6,6 +6,8 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  persistentLocalCache,
+  persistentSingleTabManager,
 } from 'firebase/firestore';
 import firebaseConfig from '../../../firebase-applet-config.json';
 
@@ -18,6 +20,15 @@ function createFirestoreInstance(): Firestore {
         app,
         {
           experimentalAutoDetectLongPolling: true,
+          // Modo offline: o Firestore guarda uma cópia dos dados no aparelho
+          // (IndexedDB). As leituras e as escritas passam a funcionar sem
+          // internet e sincronizam sozinhas quando a internet volta. Só uma
+          // aba por vez usa o cache persistente; as outras abas caem para o
+          // cache em memória. Se o cache persistente não puder ser ligado
+          // (ex.: armazenamento bloqueado), cai para getFirestore abaixo.
+          localCache: persistentLocalCache({
+            tabManager: persistentSingleTabManager(undefined),
+          }),
         },
         firebaseConfig.firestoreDatabaseId
       );
