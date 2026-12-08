@@ -68,7 +68,6 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     hasPendingSheetSync,
     notificationPermission,
     enableDailyNotification,
-    sendTestDailyNotification,
     canEditMember,
     saveMemberStatus,
     removeMemberRecord,
@@ -80,7 +79,6 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     origin: PopupOrigin;
   } | null>(null);
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
-  const [testingNotif, setTestingNotif] = useState(false);
   const isTabletPortrait = useTabletPortrait();
 
   // Keep selectedDateKey synced when today rolls over while popover is closed
@@ -191,19 +189,6 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     }
   };
 
-  const handleTestNotif = async () => {
-    setTestingNotif(true);
-    setNotifFeedback(null);
-    try {
-      const ok = await sendTestDailyNotification();
-      setNotifFeedback(
-        ok ? 'Notificação de teste enviada.' : 'Não foi possível disparar a notificação.'
-      );
-    } finally {
-      setTestingNotif(false);
-    }
-  };
-
   return (
     <div
       style={
@@ -216,7 +201,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
             }
           : undefined
       }
-      className={`no-print fixed right-[76px] sm:right-[84px] z-40 flex flex-col items-end ${
+      className={`no-print fixed right-4 sm:right-5 z-40 flex flex-col items-end ${
         isTabletPortrait ? '' : 'bottom-4 sm:bottom-5'
       }`}
     >
@@ -230,7 +215,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.96 }}
             transition={SPRING_SNAPPY}
-            className="mb-3 -mr-[60px] sm:-mr-[64px] w-[calc(100vw-2rem)] sm:w-[416px] metal-elevated rounded-2xl overflow-hidden"
+            className="mb-3 w-[calc(100vw-2rem)] sm:w-[416px] metal-elevated rounded-2xl overflow-hidden"
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.1] bg-white/[0.04]">
@@ -535,16 +520,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                       </span>
                     </div>
 
-                    {notificationPermission === 'granted' ? (
-                      <button
-                        type="button"
-                        disabled={testingNotif}
-                        onClick={() => void handleTestNotif()}
-                        className="text-[11px] font-medium text-[#E5C17B] hover:text-[#FFF0C7] transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-                      >
-                        {testingNotif ? 'Enviando...' : 'Testar'}
-                      </button>
-                    ) : notificationPermission === 'default' ? (
+                    {notificationPermission === 'default' && (
                       <button
                         type="button"
                         onClick={() => void handleEnableNotif()}
@@ -552,7 +528,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                       >
                         Ativar
                       </button>
-                    ) : null}
+                    )}
                   </div>
                 )}
 

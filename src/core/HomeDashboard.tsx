@@ -10,7 +10,6 @@ import {
 import {
   ArrowUpRight,
   ExternalLink,
-  ListTodo,
   LogOut,
   Settings,
   User,
@@ -22,8 +21,6 @@ import type { UserAccount } from './auth/authService';
 import { signOutCurrentUser } from './auth/authService';
 import { PWAInstallButton } from './pwa/PWAComponents';
 import { HomeAgendaPreview } from '../modules/agenda/HomeAgendaPreview';
-import { useDemandas } from '../modules/demandas/DemandasContext';
-import { HomeDemandasWidgets } from '../modules/demandas/HomeDemandasWidgets';
 import {
   ActiveScreen,
   FeatureModuleDefinition,
@@ -80,7 +77,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onDismissAccessNotice,
   onNavigate,
 }) => {
-  const { setPanelOpen: setDemandasPanelOpen } = useDemandas();
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightedIdx, setHighlightedIdx] = useState(0);
   const prefersReducedMotion = useReducedMotion();
@@ -108,14 +104,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     });
   }, [visibleCards, normalizedQuery]);
 
-  const matchesDemandasQuery = useMemo(() => {
-    if (!normalizedQuery) return false;
-    return ['demanda', 'demandas', 'tarefa', 'tarefas', 'lembrete', 'prazo', 'notificacao'].some(
-      (kw) => kw.includes(normalizedQuery) || normalizedQuery.includes(kw)
-    );
-  }, [normalizedQuery]);
-
-  const totalSearchMatches = filteredCards.length + (matchesDemandasQuery ? 1 : 0);
+  const totalSearchMatches = filteredCards.length;
 
   useEffect(() => {
     setHighlightedIdx(0);
@@ -140,10 +129,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     const safeIdx = Math.min(highlightedIdx, totalSearchMatches - 1);
     if (safeIdx < filteredCards.length) {
       openModuleCard(filteredCards[safeIdx]);
-      return;
-    }
-    if (matchesDemandasQuery) {
-      setDemandasPanelOpen(true);
     }
   };
 
@@ -398,7 +383,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <div className="siscom-home-panel rounded-2xl py-12 px-4 text-center text-sm text-[#98A9A0]">
               Nenhuma função liberada para este login no momento.
             </div>
-          ) : filteredCards.length === 0 && !matchesDemandasQuery ? (
+          ) : filteredCards.length === 0 ? (
             <div className="siscom-home-panel rounded-2xl py-12 px-4 text-center space-y-3">
               <p className="text-sm text-[#DCE4DF]">
                 Nenhuma função encontrada para “{searchQuery}”.
@@ -516,39 +501,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       );
                     })}
 
-                    {/* Direct Demandas shortcut when searched */}
-                    {matchesDemandasQuery && (
-                      <SpotlightCard
-                        key="demandas-shortcut"
-                        onClick={() => setDemandasPanelOpen(true)}
-                        index={filteredCards.length}
-                        highlighted={
-                          Boolean(normalizedQuery) && highlightedIdx === filteredCards.length
-                        }
-                        className={cardClasses}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`absolute ${cornerPosClasses} z-10 text-[#84958C]/0 -translate-x-0.5 translate-y-0.5 group-hover:text-[#E7C580]/85 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-200`}
-                        >
-                          <ArrowUpRight className={isTabletPortrait ? 'w-4 h-4' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} />
-                        </span>
-
-                        <div
-                          className={`relative z-10 siscom-icon-vessel shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${iconVesselClasses}`}
-                        >
-                          <ListTodo className={iconSvgClasses} />
-                        </div>
-
-                        <div className="relative z-10 w-full min-w-0 px-0.5">
-                          <span
-                            className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-tight text-center truncate ${titleClasses}`}
-                          >
-                            Demandas
-                          </span>
-                        </div>
-                      </SpotlightCard>
-                    )}
                   </AnimatePresence>
                 </div>
               );
@@ -556,34 +508,21 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           )}
         </section>
 
-        {/* Quiet Secondary Operational Strip: Agenda & Demandas */}
-        <section
-          aria-label="Agenda e Demandas"
-          className={`${
-            isTabletPortrait ? 'pt-3' : 'pt-2.5 sm:pt-3'
-          } border-t border-white/[0.08]`}
-        >
-          <div
-            className={`grid items-start ${
-              isTabletPortrait
-                ? `gap-3 ${hasAgendaAccess ? 'grid-cols-2' : 'grid-cols-1'}`
-                : `grid-cols-1 gap-2 sm:gap-3 lg:gap-3.5 ${hasAgendaAccess ? 'sm:grid-cols-2' : ''}`
-            }`}
+        {/* Quiet Secondary Operational Strip: Agenda */}
+        {hasAgendaAccess && (
+          <section
+            aria-label="Agenda"
+            className={`${
+              isTabletPortrait ? 'pt-3' : 'pt-2.5 sm:pt-3'
+            } border-t border-white/[0.08]`}
           >
-            {hasAgendaAccess && (
-              <HomeAgendaPreview
-                onOpenAgenda={() => onNavigate('agenda')}
-                className="max-w-none"
-                compact
-              />
-            )}
-
-            <HomeDemandasWidgets
+            <HomeAgendaPreview
+              onOpenAgenda={() => onNavigate('agenda')}
               className="max-w-none"
               compact
             />
-          </div>
-        </section>
+          </section>
+        )}
       </main>
 
       {/* Minimalist Institutional Glass Footer */}

@@ -21,10 +21,6 @@ import {
   renderScreenContent,
   renderScreenIcon,
 } from './modules/registry';
-import { DemandasProvider } from './modules/demandas/DemandasContext';
-import { DemandasFloatingQuickAdd } from './modules/demandas/DemandasFloatingQuickAdd';
-import { DemandasNotificationBell } from './modules/demandas/DemandasNotificationBell';
-import { DemandasPanelModal } from './modules/demandas/DemandasPanelModal';
 import { EfetivoProvider } from './modules/efetivo/EfetivoContext';
 import { EfetivoFloatingWidget } from './modules/efetivo/EfetivoFloatingWidget';
 import { EfetivoDailyCheckinModal } from './modules/efetivo/EfetivoDailyCheckinModal';
@@ -334,7 +330,6 @@ function WorkspaceShell() {
   const visibleCards = FEATURE_MODULES.filter((mod) => hasModuleAccess(mod.id));
 
   return (
-    <DemandasProvider userId={account.uid}>
     <EfetivoProvider>
     <div
       data-tablet-portrait={isTabletPortrait ? 'true' : undefined}
@@ -396,9 +391,7 @@ function WorkspaceShell() {
             </motion.h1>
           </div>
 
-          <div className="flex items-center justify-end">
-            {activeScreen === 'admin' && <DemandasNotificationBell showLabel />}
-          </div>
+          <div className="flex items-center justify-end" />
         </header>
       )}
 
@@ -455,16 +448,8 @@ function WorkspaceShell() {
       <EfetivoDailyCheckinModal />
       <EfetivoTableModal />
       <EfetivoSheetsAutoSyncModal />
-      <DemandasFloatingQuickAdd
-        activeScreen={activeScreen}
-        canAccessAgenda={hasModuleAccess('agenda')}
-        canAccessCrachas={hasModuleAccess('crachas')}
-        onNavigate={navigateToScreen}
-      />
-      <DemandasPanelModal />
     </div>
     </EfetivoProvider>
-    </DemandasProvider>
   );
 }
 

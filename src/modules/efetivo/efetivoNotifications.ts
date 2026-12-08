@@ -1,15 +1,12 @@
-import {
-  type BackgroundPushStatus,
-  type BrowserNotificationPermission,
-  SISCOM_NOTIFICATION_BADGE,
-  SISCOM_NOTIFICATION_ICON,
-  fetchServerPushConfig,
-  getBrowserNotificationPermission,
-  requestBrowserNotificationPermission,
-} from '../demandas/demandaNotifications';
 import { EFETIVO_DAILY_NOTIFY_HOUR, EFETIVO_DAILY_NOTIFY_MINUTE } from './efetivoTypes';
 
 const EFETIVO_LOCAL_NOTIFIED_PREFIX = 'siscom_efetivo_notified_0630_v1_';
+
+export const SISCOM_NOTIFICATION_ICON = '/notification-icon-192x192.png';
+export const SISCOM_NOTIFICATION_BADGE = '/notification-badge-96x96.png';
+
+export type BrowserNotificationPermission = NotificationPermission | 'unsupported';
+export type BackgroundPushStatus = 'active' | 'sw-only' | 'inactive' | 'unsupported';
 
 export interface EfetivoPushSchedulePayload {
   enabled: boolean;
@@ -18,6 +15,42 @@ export interface EfetivoPushSchedulePayload {
   targetHour: number;
   targetMinute: number;
   alreadyUpdatedDates: string[];
+}
+
+export function getBrowserNotificationPermission(): BrowserNotificationPermission {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return 'unsupported';
+  }
+  return window.Notification.permission;
+}
+
+export async function requestBrowserNotificationPermission(): Promise<BrowserNotificationPermission> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return 'unsupported';
+  }
+  try {
+    return await window.Notification.requestPermission();
+  } catch {
+    return window.Notification.permission;
+  }
+}
+
+let cachedPushConfigPromise: Promise<{ pushConfigured: boolean; publicKey: string }> | null = null;
+
+async function fetchServerPushConfig(): Promise<{ pushConfigured: boolean; publicKey: string }> {
+  if (!cachedPushConfigPromise) {
+    cachedPushConfigPromise = fetch('/api/push/config', { cache: 'no-store' })
+      .then(async (resp) => {
+        if (!resp.ok) return { pushConfigured: false, publicKey: '' };
+        const data = (await resp.json()) as { pushConfigured?: boolean; publicKey?: string };
+        return {
+          pushConfigured: Boolean(data.pushConfigured && data.publicKey),
+          publicKey: typeof data.publicKey === 'string' ? data.publicKey : '',
+        };
+      })
+      .catch(() => ({ pushConfigured: false, publicKey: '' }));
+  }
+  return cachedPushConfigPromise;
 }
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -150,10 +183,6 @@ export async function syncEfetivoDailyPush(params: {
       }),
     });
     if (resp.ok && subscriptionJson) {
-      // Sem remetente no servidor desde 07/12/2026 (varredura automática
-      // de lembretes removida): os alertas são só locais (service worker
-      // + verificação em primeiro plano). A inscrição continua
-      // sincronizada para um eventual remetente futuro.
       return 'sw-only';
     }
   } catch {
@@ -165,8 +194,7 @@ export async function syncEfetivoDailyPush(params: {
 
 export async function dispatchLocalEfetivoNotification(
   memberLabel: string,
-  todayKey: string,
-  isTest = false
+  todayKey: string
 ): Promise<boolean> {
   if (getBrowserNotificationPermission() !== 'granted') {
     return false;
@@ -176,14 +204,12 @@ export async function dispatchLocalEfetivoNotification(
     EFETIVO_DAILY_NOTIFY_MINUTE
   ).padStart(2, '0')})`;
   const body = memberLabel
-    ? `${memberLabel}, ${
-        isTest ? 'lembrete diário de teste: ' : ''
-      }informe sua condição de hoje no SISCOM.`
+    ? `${memberLabel}, informe sua condição de hoje no SISCOM.`
     : 'Informe sua condição de hoje no SISCOM.';
 
   const options: NotificationOptions = {
     body,
-    tag: isTest ? 'siscom-efetivo-push-test' : `siscom-efetivo-daily-${todayKey}`,
+    tag: `siscom-efetivo-daily-${todayKey}`,
     icon: SISCOM_NOTIFICATION_ICON,
     badge: SISCOM_NOTIFICATION_BADGE,
     data: { url: '/?openEfetivoCheckin=1', kind: 'efetivo' },
@@ -206,23 +232,3 @@ export async function dispatchLocalEfetivoNotification(
     return false;
   }
 }
-
-export async function sendTestEfetivoNotification(params: {
-  // idToken mantido na assinatura por compatibilidade com os chamadores.
-  // O teste é local apenas desde 07/12/2026: o endpoint de teste push do
-  // servidor (POST /api/push/test) foi removido junto com a varredura
-  // automática de lembretes. O botão "Testar" continua mostrando um aviso
-  // de teste neste aparelho, sem passar pelo servidor.
-  idToken?: string | null;
-  memberLabel: string;
-  todayKey: string;
-}): Promise<boolean> {
-  return dispatchLocalEfetivoNotification(params.memberLabel, params.todayKey, true);
-}
-
-export {
-  getBrowserNotificationPermission,
-  requestBrowserNotificationPermission,
-  type BackgroundPushStatus,
-  type BrowserNotificationPermission,
-};

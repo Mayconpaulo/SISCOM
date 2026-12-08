@@ -12,16 +12,6 @@ export interface PushSubscriptionPayload {
   };
 }
 
-export interface SyncedDemandaSnapshot {
-  id: string;
-  title: string;
-  dueDate: string; // YYYY-MM-DD
-  dueTime: string; // HH:mm or ''
-  status: 'pendente' | 'concluida';
-  remindBeforeDays: number;
-  reminderOffsetsMinutes?: number[];
-}
-
 export interface SyncedEfetivoCheckinConfig {
   enabled: boolean;
   memberId: string;
@@ -34,7 +24,6 @@ export interface SyncedEfetivoCheckinConfig {
 interface StoredUserPushRecord {
   uid: string;
   subscriptions: PushSubscriptionPayload[];
-  demandas: SyncedDemandaSnapshot[];
   efetivoCheckin?: SyncedEfetivoCheckinConfig;
   notifiedMap: Record<string, number>;
   tzOffsetMinutes: number; // JS getTimezoneOffset() value (e.g., 180 for America/Sao_Paulo UTC-3)
@@ -46,7 +35,6 @@ interface PushStateSnapshot {
 }
 
 const MAX_SUBSCRIPTIONS_PER_USER = 8;
-const MAX_DEMANDAS_PER_USER = 120;
 const MAX_NOTIFIED_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 const REDIS_STATE_KEY = 'siscom:push:state:v1';
 const LOCAL_STATE_FILE = path.join(os.tmpdir(), 'siscom-push-state-v1.json');
@@ -226,53 +214,6 @@ export function validatePushSubscription(raw: unknown): PushSubscriptionPayload 
   };
 }
 
-function sanitizeServerReminderOffsets(raw: unknown): number[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const unique = new Set<number>();
-  for (const val of raw) {
-    if (typeof val === 'number' && Number.isFinite(val)) {
-      const clamped = Math.max(0, Math.min(43_200, Math.round(val)));
-      unique.add(clamped);
-      if (unique.size >= 10) break;
-    }
-  }
-  return Array.from(unique).sort((a, b) => b - a);
-}
-
-function sanitizeDemandasList(raw: unknown): SyncedDemandaSnapshot[] {
-  if (!Array.isArray(raw)) return [];
-  const out: SyncedDemandaSnapshot[] = [];
-  for (const item of raw.slice(0, MAX_DEMANDAS_PER_USER)) {
-    if (!item || typeof item !== 'object') continue;
-    const obj = item as Record<string, unknown>;
-    const id = typeof obj.id === 'string' ? obj.id.trim().slice(0, 128) : '';
-    const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 180) : '';
-    const dueDate = typeof obj.dueDate === 'string' ? obj.dueDate.trim() : '';
-    const dueTime = typeof obj.dueTime === 'string' ? obj.dueTime.trim() : '';
-    const status = obj.status === 'concluida' ? 'concluida' : 'pendente';
-    const remindBeforeDays =
-      typeof obj.remindBeforeDays === 'number' && Number.isFinite(obj.remindBeforeDays)
-        ? Math.min(30, Math.max(0, Math.round(obj.remindBeforeDays)))
-        : 0;
-    const reminderOffsetsMinutes = sanitizeServerReminderOffsets(obj.reminderOffsetsMinutes);
-
-    if (!id || !title || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) continue;
-    if (dueTime && !/^\d{2}:\d{2}$/.test(dueTime)) continue;
-    if (status !== 'pendente') continue;
-
-    out.push({
-      id,
-      title,
-      dueDate,
-      dueTime,
-      status,
-      remindBeforeDays,
-      ...(reminderOffsetsMinutes !== undefined ? { reminderOffsetsMinutes } : {}),
-    });
-  }
-  return out;
-}
-
 function sanitizeEfetivoCheckin(raw: unknown): SyncedEfetivoCheckinConfig | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const obj = raw as Record<string, unknown>;
@@ -309,16 +250,14 @@ export async function syncUserPushState(params: {
   uid: string;
   subscription?: unknown;
   removeEndpoint?: string;
-  demandas?: unknown;
   efetivoCheckin?: unknown;
   tzOffsetMinutes?: unknown;
   notifiedKeys?: unknown;
-}): Promise<{ ok: true; subscriptionCount: number; demandaCount: number; efetivoEnabled: boolean; pushConfigured: boolean }> {
+}): Promise<{ ok: true; subscriptionCount: number; efetivoEnabled: boolean; pushConfigured: boolean }> {
   const state = await loadPushState();
   const existing: StoredUserPushRecord = state.users[params.uid] || {
     uid: params.uid,
     subscriptions: [],
-    demandas: [],
     notifiedMap: {},
     tzOffsetMinutes: 180, // Default America/Sao_Paulo (UTC-3)
     updatedAt: Date.now(),
@@ -340,9 +279,6 @@ export async function syncUserPushState(params: {
       );
     }
   }
-
-  const demandas =
-    params.demandas !== undefined ? sanitizeDemandasList(params.demandas) : existing.demandas;
 
   const efetivoCheckin =
     params.efetivoCheckin !== undefined
@@ -375,7 +311,6 @@ export async function syncUserPushState(params: {
   state.users[params.uid] = {
     uid: params.uid,
     subscriptions: subs,
-    demandas,
     ...(efetivoCheckin ? { efetivoCheckin } : {}),
     notifiedMap,
     tzOffsetMinutes,
@@ -387,7 +322,6 @@ export async function syncUserPushState(params: {
   return {
     ok: true,
     subscriptionCount: subs.length,
-    demandaCount: demandas.length,
     efetivoEnabled: Boolean(efetivoCheckin?.enabled),
     pushConfigured: getPublicPushConfig().pushConfigured,
   };

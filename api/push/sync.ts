@@ -38,7 +38,6 @@ export default async function handler(
       uid: authResult.uid,
       subscription: body.subscription,
       removeEndpoint: typeof body.removeEndpoint === 'string' ? body.removeEndpoint : undefined,
-      demandas: body.demandas,
       efetivoCheckin: body.efetivoCheckin,
       tzOffsetMinutes: body.tzOffsetMinutes,
       notifiedKeys: body.notifiedKeys,

@@ -9,7 +9,6 @@ import {
   hasEfetivoNotifiedLocallyToday,
   markEfetivoNotifiedLocallyToday,
   requestBrowserNotificationPermission,
-  sendTestEfetivoNotification,
   syncEfetivoDailyPush,
 } from './efetivoNotifications';
 import {
@@ -147,7 +146,6 @@ export interface EfetivoContextValue {
   notificationPermission: BrowserNotificationPermission;
   efetivoPushStatus: BackgroundPushStatus;
   enableDailyNotification: () => Promise<BrowserNotificationPermission>;
-  sendTestDailyNotification: () => Promise<boolean>;
   canEditMember: (memberId: EfetivoMemberId) => boolean;
   dismissDailyCheckinForToday: () => void;
   saveMemberStatus: (params: {
@@ -762,7 +760,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         !hasEfetivoNotifiedLocallyToday(account.uid, nowKey)
       ) {
         markEfetivoNotifiedLocallyToday(account.uid, nowKey);
-        void dispatchLocalEfetivoNotification(formatEfetivoMemberLabel(myMember), nowKey, false);
+        void dispatchLocalEfetivoNotification(formatEfetivoMemberLabel(myMember), nowKey);
       }
     };
 
@@ -792,18 +790,6 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     return perm;
   }, [syncMyEfetivoNotificationSchedule]);
-
-  const sendTestDailyNotification = useCallback(async () => {
-    const idToken = firebaseUser ? await firebaseUser.getIdToken().catch(() => null) : null;
-    const label = myMember
-      ? formatEfetivoMemberLabel(myMember)
-      : account?.displayName || 'Militar';
-    return sendTestEfetivoNotification({
-      idToken,
-      memberLabel: label,
-      todayKey,
-    });
-  }, [firebaseUser, myMember, account?.displayName, todayKey]);
 
   const canEditMember = useCallback(
     (memberId: EfetivoMemberId): boolean => {
@@ -1827,7 +1813,6 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       notificationPermission,
       efetivoPushStatus,
       enableDailyNotification,
-      sendTestDailyNotification,
       canEditMember,
       dismissDailyCheckinForToday,
       saveMemberStatus,
@@ -1888,7 +1873,6 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       notificationPermission,
       efetivoPushStatus,
       enableDailyNotification,
-      sendTestDailyNotification,
       canEditMember,
       dismissDailyCheckinForToday,
       saveMemberStatus,

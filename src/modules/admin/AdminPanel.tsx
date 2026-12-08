@@ -64,7 +64,6 @@ const HISTORY_MODULES: ActivityModule[] = [
   'agenda',
   'arquivo',
   'carometro',
-  'demandas',
 ];
 
 function formatActivityTimestamp(log: ActivityLogRecord): string {
