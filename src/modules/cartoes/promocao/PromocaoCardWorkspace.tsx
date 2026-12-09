@@ -43,6 +43,9 @@ import {
 import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 import { CARTOES_ASSETS } from '../shared/cartoesAssets';
+import { CommanderSignatureControls } from '../shared/CommanderSignatureControls';
+import { SaveAsTemplateButton } from '../shared/SaveAsTemplateButton';
+import { promocaoToLivreConfig } from '../shared/cardTemplateConverters';
 import {
   A4_H_MM,
   A4_W_MM,
@@ -170,12 +173,20 @@ function loadInitialPromocaoBatchConfig(): PromocaoBatchConfig {
           ? p.cardHeightMm
           : DEFAULT_PROMOCAO_BATCH_CONFIG.cardHeightMm,
       cardsPerPage: cardsPerPageRaw,
+      headerTitle:
+        typeof p.headerTitle === 'string'
+          ? p.headerTitle
+          : DEFAULT_PROMOCAO_BATCH_CONFIG.headerTitle,
       bodyText:
         typeof p.bodyText === 'string' ? p.bodyText : DEFAULT_PROMOCAO_BATCH_CONFIG.bodyText,
       includeSignature:
         typeof p.includeSignature === 'boolean'
           ? p.includeSignature
           : DEFAULT_PROMOCAO_BATCH_CONFIG.includeSignature,
+      signatureScale:
+        typeof p.signatureScale === 'number' && Number.isFinite(p.signatureScale)
+          ? Math.max(0.5, Math.min(2.0, p.signatureScale))
+          : DEFAULT_PROMOCAO_BATCH_CONFIG.signatureScale,
       commanderName:
         typeof p.commanderName === 'string'
           ? p.commanderName
@@ -220,7 +231,10 @@ const PromocaoCardSvg: React.FC<PromocaoCardSvgProps> = ({
   isSelected = false,
   onSelect,
 }) => {
-  const m = useMemo(() => getPromocaoCardMetrics(cardW, cardH), [cardW, cardH]);
+  const m = useMemo(
+    () => getPromocaoCardMetrics(cardW, cardH, sharedConfig.signatureScale),
+    [cardW, cardH, sharedConfig.signatureScale]
+  );
   const recipientInfo = useMemo(() => buildPromocaoRecipientSegments(card), [card]);
   const fittedBody = useMemo(
     () => fitPromocaoBodyText(sharedConfig.bodyText, m.bodyMaxW, m.bodyMaxH, m.unit),
@@ -240,9 +254,10 @@ const PromocaoCardSvg: React.FC<PromocaoCardSvgProps> = ({
     return m.recipientTracking * ratio;
   }, [recipientScaledSize, m.recipientSize, m.recipientTracking]);
 
+  const headerTitleLine = (sharedConfig.headerTitle ?? '').trim();
   const dateLine = card.dateText.trim();
-  const cmdName = sharedConfig.commanderName.trim() || PROMOCAO_DEFAULT_COMMANDER_NAME;
-  const cmdTitle = sharedConfig.commanderTitle.trim() || PROMOCAO_DEFAULT_COMMANDER_TITLE;
+  const cmdName = sharedConfig.commanderName.trim();
+  const cmdTitle = sharedConfig.commanderTitle.trim();
 
   return (
     <g
@@ -307,6 +322,28 @@ const PromocaoCardSvg: React.FC<PromocaoCardSvgProps> = ({
           height={m.rightPatch.h}
           preserveAspectRatio="xMidYMid meet"
         />
+
+        {/* Optional Header Title between patches */}
+        {headerTitleLine && (
+          <text
+            x={cardW / 2}
+            y={m.headerTitleY}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="#0F172A"
+            fontFamily='"Times New Roman", Georgia, serif'
+            fontWeight={700}
+            fontSize={m.headerTitleSize}
+            textLength={
+              headerTitleLine.length * m.headerTitleSize * 0.56 > m.headerTitleMaxW
+                ? m.headerTitleMaxW
+                : undefined
+            }
+            lengthAdjust="spacingAndGlyphs"
+          >
+            {headerTitleLine}
+          </text>
+        )}
 
         {/* Recipient Line with Bold Nome de Guerra */}
         <text
@@ -381,34 +418,38 @@ const PromocaoCardSvg: React.FC<PromocaoCardSvgProps> = ({
         )}
 
         {/* Commander Name & Role */}
-        <text
-          x={cardW / 2}
-          y={m.cmdNameY}
-          textAnchor="middle"
-          dominantBaseline="central"
-          fill="#000000"
-          fontFamily='"Times New Roman", Georgia, serif'
-          fontWeight={700}
-          fontSize={m.cmdNameSize}
-          textLength={cmdName.length * m.cmdNameSize * 0.54 > m.cmdMaxW ? m.cmdMaxW : undefined}
-          lengthAdjust="spacingAndGlyphs"
-        >
-          {cmdName}
-        </text>
-        <text
-          x={cardW / 2}
-          y={m.cmdTitleY}
-          textAnchor="middle"
-          dominantBaseline="central"
-          fill="#000000"
-          fontFamily='"Times New Roman", Georgia, serif'
-          fontWeight={400}
-          fontSize={m.cmdTitleSize}
-          textLength={cmdTitle.length * m.cmdTitleSize * 0.46 > m.cmdMaxW ? m.cmdMaxW : undefined}
-          lengthAdjust="spacingAndGlyphs"
-        >
-          {cmdTitle}
-        </text>
+        {cmdName && (
+          <text
+            x={cardW / 2}
+            y={m.cmdNameY}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="#000000"
+            fontFamily='"Times New Roman", Georgia, serif'
+            fontWeight={700}
+            fontSize={m.cmdNameSize}
+            textLength={cmdName.length * m.cmdNameSize * 0.54 > m.cmdMaxW ? m.cmdMaxW : undefined}
+            lengthAdjust="spacingAndGlyphs"
+          >
+            {cmdName}
+          </text>
+        )}
+        {cmdTitle && (
+          <text
+            x={cardW / 2}
+            y={m.cmdTitleY}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="#000000"
+            fontFamily='"Times New Roman", Georgia, serif'
+            fontWeight={400}
+            fontSize={m.cmdTitleSize}
+            textLength={cmdTitle.length * m.cmdTitleSize * 0.46 > m.cmdMaxW ? m.cmdMaxW : undefined}
+            lengthAdjust="spacingAndGlyphs"
+          >
+            {cmdTitle}
+          </text>
+        )}
 
         {/* Subtle interactive selection frame (hidden during print) */}
         {isSelected && (
@@ -687,6 +728,32 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
     () => buildPromocaoRecipientSegments(selectedCard),
     [selectedCard]
   );
+
+  const isTemplateModified = useMemo(
+    () =>
+      config.headerTitle.trim() !== '' ||
+      config.bodyText !== DEFAULT_PROMOCAO_BODY ||
+      !config.includeSignature ||
+      Math.abs(config.signatureScale - 1) > 0.01 ||
+      config.commanderName !== PROMOCAO_DEFAULT_COMMANDER_NAME ||
+      config.commanderTitle !== PROMOCAO_DEFAULT_COMMANDER_TITLE,
+    [config]
+  );
+
+  const buildPromocaoTemplateConfig = () =>
+    promocaoToLivreConfig({
+      cardWidthMm: config.cardWidthMm,
+      cardHeightMm: config.cardHeightMm,
+      countPerPage: effectiveCardsPerPage,
+      headerTitle: config.headerTitle,
+      recipientLine: selectedRecipientInfo.fullText,
+      bodyText: config.bodyText,
+      dateText: selectedCard.dateText,
+      includeSignature: config.includeSignature,
+      signatureScale: config.signatureScale,
+      commanderName: config.commanderName,
+      commanderTitle: config.commanderTitle,
+    });
 
   const showBatchToast = (msg: string) => {
     setBatchFeedback(msg);
@@ -1402,67 +1469,63 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Digital Signature Toggle */}
-      <div className="space-y-2.5 border-t border-white/8 pt-3.5">
-        <span className="siscom-field-label !text-[11px]">Assinatura do Comandante</span>
-        <SiscomSegmentedTabs
-          layoutId="promocao-signature-tabs"
-          ariaLabel="Modo de assinatura"
-          value={config.includeSignature ? 'digital' : 'manual'}
-          onChange={(v) => setConfig((prev) => ({ ...prev, includeSignature: v === 'digital' }))}
-          options={[
-            { value: 'digital', label: 'Assinatura digital' },
-            { value: 'manual', label: 'Sem assinatura' },
-          ]}
+      {/* Commander Signature Toggle, Size & Signer Info */}
+      <div className="border-t border-white/8 pt-3.5">
+        <CommanderSignatureControls
+          includeSignature={config.includeSignature}
+          onIncludeSignatureChange={(next) =>
+            setConfig((prev) => ({ ...prev, includeSignature: next }))
+          }
+          signatureScale={config.signatureScale}
+          onSignatureScaleChange={(next) =>
+            setConfig((prev) => ({ ...prev, signatureScale: next }))
+          }
+          signerName={config.commanderName}
+          onSignerNameChange={(next) => setConfig((prev) => ({ ...prev, commanderName: next }))}
+          signerTitle={config.commanderTitle}
+          onSignerTitleChange={(next) => setConfig((prev) => ({ ...prev, commanderTitle: next }))}
+          defaultSignerName={PROMOCAO_DEFAULT_COMMANDER_NAME}
+          defaultSignerTitle={PROMOCAO_DEFAULT_COMMANDER_TITLE}
         />
-        <div className="grid grid-cols-1 gap-2 pt-1">
-          <label className="space-y-1">
-            <span className="block text-[10px] text-[#98A89F]">Nome do Comandante</span>
-            <input
-              type="text"
-              value={config.commanderName}
-              onChange={(e) => setConfig((prev) => ({ ...prev, commanderName: e.target.value }))}
-              placeholder={PROMOCAO_DEFAULT_COMMANDER_NAME}
-              className="siscom-input !min-h-[36px] text-xs"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="block text-[10px] text-[#98A89F]">Função / Cargo</span>
-            <input
-              type="text"
-              value={config.commanderTitle}
-              onChange={(e) => setConfig((prev) => ({ ...prev, commanderTitle: e.target.value }))}
-              placeholder={PROMOCAO_DEFAULT_COMMANDER_TITLE}
-              className="siscom-input !min-h-[36px] text-xs"
-            />
-          </label>
-        </div>
       </div>
 
-      {/* Shared Message */}
-      <div className="space-y-2 border-t border-white/8 pt-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="siscom-field-label !text-[11px]">Mensagem de promoção</span>
-          <button
-            type="button"
-            onClick={() => setConfig((prev) => ({ ...prev, bodyText: DEFAULT_PROMOCAO_BODY }))}
-            className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#A8D6BC] cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3" />
-            Padrão
-          </button>
+      {/* Optional Header Title & Shared Message */}
+      <div className="space-y-3 border-t border-white/8 pt-3.5">
+        <label className="block space-y-1">
+          <span className="siscom-field-label !text-[11px]">Título superior (opcional)</span>
+          <input
+            type="text"
+            value={config.headerTitle}
+            onChange={(e) => setConfig((prev) => ({ ...prev, headerTitle: e.target.value }))}
+            placeholder="Ex.: PROMOÇÃO, CUMPRIMENTOS..."
+            className="siscom-input !min-h-[36px] text-xs"
+          />
+        </label>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="siscom-field-label !text-[11px]">Mensagem de promoção</span>
+            <button
+              type="button"
+              onClick={() => setConfig((prev) => ({ ...prev, bodyText: DEFAULT_PROMOCAO_BODY }))}
+              className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#A8D6BC] cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Padrão
+            </button>
+          </div>
+          <textarea
+            rows={5}
+            value={config.bodyText}
+            onChange={(e) => setConfig((prev) => ({ ...prev, bodyText: e.target.value }))}
+            className="siscom-input !min-h-[110px] py-2 text-xs leading-relaxed resize-y"
+          />
+          {bodyFitInfo.shrunk && (
+            <p className="text-[11px] text-[#83B499]">
+              Ajustado automaticamente ({bodyFitInfo.lineCount} linhas)
+            </p>
+          )}
         </div>
-        <textarea
-          rows={5}
-          value={config.bodyText}
-          onChange={(e) => setConfig((prev) => ({ ...prev, bodyText: e.target.value }))}
-          className="siscom-input !min-h-[110px] py-2 text-xs leading-relaxed resize-y"
-        />
-        {bodyFitInfo.shrunk && (
-          <p className="text-[11px] text-[#83B499]">
-            Ajustado automaticamente ({bodyFitInfo.lineCount} linhas)
-          </p>
-        )}
       </div>
     </div>
   );
@@ -1728,7 +1791,18 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
       title: 'Edição em Lote, Assinatura e Mensagem',
       anchor: 'bottom',
       onClose: () => setTabletDrawer(null),
-      content: <div className="max-h-[45vh] overflow-y-auto pr-1">{renderBatchEditor()}</div>,
+      content: (
+        <div className="max-h-[45vh] overflow-y-auto pr-1 space-y-4">
+          {renderBatchEditor()}
+          <div className="border-t border-white/8 pt-3">
+            <SaveAsTemplateButton
+              isModified={isTemplateModified}
+              suggestedName={config.headerTitle.trim() || 'Promoção Personalizada'}
+              buildConfig={buildPromocaoTemplateConfig}
+            />
+          </div>
+        </div>
+      ),
     };
   })();
 
@@ -1884,8 +1958,17 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
                 variant={config.includeSignature ? 'gold' : 'default'}
                 icon={<PenTool className="w-3.5 h-3.5" />}
               >
-                {config.includeSignature ? 'Com assin.' : 'Sem assin.'}
+                {config.includeSignature
+                  ? `Assin. ${Math.round(config.signatureScale * 100)}%`
+                  : 'Sem assin.'}
               </TabletRibbonButton>
+
+              <SaveAsTemplateButton
+                compact
+                isModified={isTemplateModified}
+                suggestedName={config.headerTitle.trim() || 'Promoção Personalizada'}
+                buildConfig={buildPromocaoTemplateConfig}
+              />
             </TabletRibbonGroup>
           </TabletRibbonRow>
         }
@@ -2134,11 +2217,48 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
               onChange={(v) => setRightTab(v as 'individual' | 'lote')}
               options={[
                 { value: 'individual', label: `Individual (#${selectedCardIndex + 1})` },
-                { value: 'lote', label: 'Editar em lote' },
+                { value: 'lote', label: 'Lote & Assin.' },
               ]}
             />
 
-            {rightTab === 'individual' ? renderIndividualEditor() : renderBatchEditor()}
+            {rightTab === 'individual' ? (
+              <div className="space-y-4">
+                {renderIndividualEditor()}
+                <div className="border-t border-white/8 pt-3.5">
+                  <CommanderSignatureControls
+                    compact
+                    includeSignature={config.includeSignature}
+                    onIncludeSignatureChange={(next) =>
+                      setConfig((prev) => ({ ...prev, includeSignature: next }))
+                    }
+                    signatureScale={config.signatureScale}
+                    onSignatureScaleChange={(next) =>
+                      setConfig((prev) => ({ ...prev, signatureScale: next }))
+                    }
+                    signerName={config.commanderName}
+                    onSignerNameChange={(next) =>
+                      setConfig((prev) => ({ ...prev, commanderName: next }))
+                    }
+                    signerTitle={config.commanderTitle}
+                    onSignerTitleChange={(next) =>
+                      setConfig((prev) => ({ ...prev, commanderTitle: next }))
+                    }
+                    defaultSignerName={PROMOCAO_DEFAULT_COMMANDER_NAME}
+                    defaultSignerTitle={PROMOCAO_DEFAULT_COMMANDER_TITLE}
+                  />
+                </div>
+              </div>
+            ) : (
+              renderBatchEditor()
+            )}
+
+            <div className="border-t border-white/8 pt-3.5">
+              <SaveAsTemplateButton
+                isModified={isTemplateModified}
+                suggestedName={config.headerTitle.trim() || 'Promoção Personalizada'}
+                buildConfig={buildPromocaoTemplateConfig}
+              />
+            </div>
           </div>
         }
       >

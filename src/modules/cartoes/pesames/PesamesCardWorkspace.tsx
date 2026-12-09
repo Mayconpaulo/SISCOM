@@ -18,18 +18,27 @@ import {
   CartaoModelSwitcherSidebar,
   CartaoModelSwitcherTablet,
 } from '../shared/CartaoModelSwitcher';
+import { CommanderSignatureControls } from '../shared/CommanderSignatureControls';
+import { SaveAsTemplateButton } from '../shared/SaveAsTemplateButton';
+import { pesamesToLivreConfig } from '../shared/cardTemplateConverters';
 import {
   DEFAULT_PESAMES_MESSAGE,
+  DEFAULT_PESAMES_SIGNER_NAME,
+  DEFAULT_PESAMES_SIGNER_TITLE,
   PESAMES_BG_ASSET,
   PESAMES_CIRCLE,
   PESAMES_CIRCLE_OFFSET_BOUNDS,
   PESAMES_CREST_BOX,
   PESAMES_CROSS,
   PESAMES_CROSS_OFFSET_BOUNDS,
+  PESAMES_DATE_Y_PX,
+  PESAMES_HEADER_TITLE_Y_PX,
   PESAMES_HERO_TOP_OFFSET_PX,
   PESAMES_HERO_VISIBLE_H_PX,
   PESAMES_H_PX,
   PESAMES_RECIPIENT_Y_PX,
+  PESAMES_SIGNER_NAME_Y_PX,
+  PESAMES_SIGNER_TITLE_Y_PX,
   PESAMES_SOURCE_H_PX,
   PESAMES_W_PX,
   type PesamesCardData,
@@ -42,6 +51,7 @@ import {
   fitPesamesRecipientText,
   formatPesamesRecipientLine,
   generatePesamesPngBlob,
+  getPesamesSignatureBox,
 } from './pesamesCard';
 import { isSafeImageObjectOrDataUrl } from '../../../shared/htmlSanitizer';
 import { getSecureVaultItem, setSecureVaultItem } from '../../../core/privacy/privacyVault';
@@ -65,9 +75,15 @@ import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFil
 const PESAMES_STORAGE_KEY = 'siscom_pesames_state_v1';
 
 interface StoredPesamesPrefs {
+  headerTitle: string;
   prefix: PesamesPrefix;
   recipientName: string;
   messageText: string;
+  dateText: string;
+  includeSignature: boolean;
+  signatureScale: number;
+  signerName: string;
+  signerTitle: string;
   photoMode: PesamesPhotoMode;
   photoScale: number;
   photoOffsetX: number;
@@ -81,9 +97,15 @@ interface StoredPesamesPrefs {
 
 function loadInitialPesamesPrefs(): StoredPesamesPrefs {
   const fallback: StoredPesamesPrefs = {
+    headerTitle: '',
     prefix: 'À',
     recipientName: '',
     messageText: DEFAULT_PESAMES_MESSAGE,
+    dateText: '',
+    includeSignature: false,
+    signatureScale: 1,
+    signerName: '',
+    signerTitle: '',
     photoMode: 'com_foto',
     photoScale: 1,
     photoOffsetX: 0,
@@ -109,11 +131,20 @@ function loadInitialPesamesPrefs(): StoredPesamesPrefs {
       typeof p.crossOffsetY === 'number' && Number.isFinite(p.crossOffsetY) ? p.crossOffsetY : 0
     );
     return {
+      headerTitle: typeof p.headerTitle === 'string' ? p.headerTitle : '',
       prefix: p.prefix === 'AO' || p.prefix === 'NENHUM' ? p.prefix : 'À',
       recipientName:
         !p.migratedRemetentePlaceholder && isOldDefault ? '' : savedName,
       messageText:
         typeof p.messageText === 'string' ? p.messageText : DEFAULT_PESAMES_MESSAGE,
+      dateText: typeof p.dateText === 'string' ? p.dateText : '',
+      includeSignature: typeof p.includeSignature === 'boolean' ? p.includeSignature : false,
+      signatureScale:
+        typeof p.signatureScale === 'number' && Number.isFinite(p.signatureScale)
+          ? Math.max(0.5, Math.min(2.0, p.signatureScale))
+          : 1,
+      signerName: typeof p.signerName === 'string' ? p.signerName : '',
+      signerTitle: typeof p.signerTitle === 'string' ? p.signerTitle : '',
       photoMode: p.photoMode === 'sem_foto' ? 'sem_foto' : 'com_foto',
       photoScale:
         typeof p.photoScale === 'number' && Number.isFinite(p.photoScale)
@@ -162,9 +193,15 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
   externalDownloadSignal = 0,
 }) => {
   const [initial] = useState<StoredPesamesPrefs>(() => loadInitialPesamesPrefs());
+  const [headerTitle, setHeaderTitle] = useState<string>(initial.headerTitle);
   const [prefix, setPrefix] = useState<PesamesPrefix>(initial.prefix);
   const [recipientName, setRecipientName] = useState<string>(initial.recipientName);
   const [messageText, setMessageText] = useState<string>(initial.messageText);
+  const [dateText, setDateText] = useState<string>(initial.dateText);
+  const [includeSignature, setIncludeSignature] = useState<boolean>(initial.includeSignature);
+  const [signatureScale, setSignatureScale] = useState<number>(initial.signatureScale);
+  const [signerName, setSignerName] = useState<string>(initial.signerName);
+  const [signerTitle, setSignerTitle] = useState<string>(initial.signerTitle);
   const [photoMode, setPhotoMode] = useState<PesamesPhotoMode>(initial.photoMode);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoNaturalW, setPhotoNaturalW] = useState<number>(0);
@@ -209,9 +246,15 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
   useEffect(() => {
     try {
       const payload: StoredPesamesPrefs = {
+        headerTitle,
         prefix,
         recipientName,
         messageText,
+        dateText,
+        includeSignature,
+        signatureScale,
+        signerName,
+        signerTitle,
         photoMode,
         photoScale,
         photoOffsetX,
@@ -227,9 +270,15 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       // Ignore storage quota errors
     }
   }, [
+    headerTitle,
     prefix,
     recipientName,
     messageText,
+    dateText,
+    includeSignature,
+    signatureScale,
+    signerName,
+    signerTitle,
     photoMode,
     photoScale,
     photoOffsetX,
@@ -246,9 +295,15 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
         URL.revokeObjectURL(activeObjectUrlRef.current);
         activeObjectUrlRef.current = null;
       }
+      setHeaderTitle('');
       setPrefix('À');
       setRecipientName('');
       setMessageText(DEFAULT_PESAMES_MESSAGE);
+      setDateText('');
+      setIncludeSignature(false);
+      setSignatureScale(1);
+      setSignerName('');
+      setSignerTitle('');
       setPhotoMode('com_foto');
       setPhotoUrl(null);
       setPhotoNaturalW(0);
@@ -431,6 +486,27 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
     }
   };
 
+  const handleIncludeSignatureChange = (next: boolean) => {
+    setIncludeSignature(next);
+    if (next && !signerName.trim() && !signerTitle.trim()) {
+      setSignerName(DEFAULT_PESAMES_SIGNER_NAME);
+      setSignerTitle(DEFAULT_PESAMES_SIGNER_TITLE);
+    }
+  };
+
+  const hasFooterBlock = useMemo(
+    () =>
+      Boolean(
+        includeSignature || dateText.trim() || signerName.trim() || signerTitle.trim()
+      ),
+    [includeSignature, dateText, signerName, signerTitle]
+  );
+
+  const pesamesSigBox = useMemo(
+    () => getPesamesSignatureBox(signatureScale),
+    [signatureScale]
+  );
+
   const recipientLine = useMemo(
     () => formatPesamesRecipientLine(prefix, recipientName),
     [prefix, recipientName]
@@ -442,9 +518,43 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
   );
 
   const fittedMessage = useMemo(
-    () => fitPesamesMessageText(messageText),
-    [messageText]
+    () => fitPesamesMessageText(messageText, hasFooterBlock),
+    [messageText, hasFooterBlock]
   );
+
+  const isTemplateModified = useMemo(
+    () =>
+      headerTitle.trim() !== '' ||
+      recipientName.trim() !== '' ||
+      messageText !== DEFAULT_PESAMES_MESSAGE ||
+      dateText.trim() !== '' ||
+      includeSignature ||
+      Math.abs(signatureScale - 1) > 0.01 ||
+      signerName.trim() !== '' ||
+      signerTitle.trim() !== '',
+    [
+      headerTitle,
+      recipientName,
+      messageText,
+      dateText,
+      includeSignature,
+      signatureScale,
+      signerName,
+      signerTitle,
+    ]
+  );
+
+  const buildPesamesTemplateConfig = () =>
+    pesamesToLivreConfig({
+      headerTitle,
+      recipientLine,
+      messageBody: messageText,
+      dateText,
+      includeSignature,
+      signatureScale,
+      signerName,
+      signerTitle,
+    });
 
   const circlePhotoGeom = useMemo(() => {
     if (!photoUrl || photoNaturalW <= 0 || photoNaturalH <= 0) return null;
@@ -477,9 +587,15 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
 
   const cardData: PesamesCardData = useMemo(
     () => ({
+      headerTitle,
       prefix,
       recipientName,
       messageText,
+      dateText,
+      includeSignature,
+      signatureScale,
+      signerName,
+      signerTitle,
       photoMode,
       photoUrl,
       photoNaturalW,
@@ -493,9 +609,15 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
       crossOffsetY,
     }),
     [
+      headerTitle,
       prefix,
       recipientName,
       messageText,
+      dateText,
+      includeSignature,
+      signatureScale,
+      signerName,
+      signerTitle,
       photoMode,
       photoUrl,
       photoNaturalW,
@@ -846,6 +968,57 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
     </div>
   );
 
+  const extraTextAndSignatureEditor = (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-2.5">
+        <label className="block space-y-1">
+          <span className="siscom-field-label !text-[11px]">Título superior (opcional)</span>
+          <input
+            type="text"
+            value={headerTitle}
+            onChange={(e) => setHeaderTitle(e.target.value)}
+            placeholder="Ex.: NOTA DE PESAR"
+            className="siscom-input !min-h-[38px] text-xs uppercase"
+          />
+        </label>
+
+        <label className="block space-y-1">
+          <span className="siscom-field-label !text-[11px]">Data / local (opcional)</span>
+          <input
+            type="text"
+            value={dateText}
+            onChange={(e) => setDateText(e.target.value)}
+            placeholder="Ex.: Vila Militar, RJ, 09 de Dezembro de 2026"
+            className="siscom-input !min-h-[38px] text-xs"
+          />
+        </label>
+      </div>
+
+      <div className="border-t border-white/8 pt-3.5">
+        <CommanderSignatureControls
+          includeSignature={includeSignature}
+          onIncludeSignatureChange={handleIncludeSignatureChange}
+          signatureScale={signatureScale}
+          onSignatureScaleChange={setSignatureScale}
+          signerName={signerName}
+          onSignerNameChange={setSignerName}
+          signerTitle={signerTitle}
+          onSignerTitleChange={setSignerTitle}
+          defaultSignerName={DEFAULT_PESAMES_SIGNER_NAME}
+          defaultSignerTitle={DEFAULT_PESAMES_SIGNER_TITLE}
+        />
+      </div>
+
+      <div className="border-t border-white/8 pt-3.5">
+        <SaveAsTemplateButton
+          isModified={isTemplateModified}
+          suggestedName={headerTitle.trim() || 'Nota de Pesar Personalizada'}
+          buildConfig={buildPesamesTemplateConfig}
+        />
+      </div>
+    </div>
+  );
+
   const activeTabletDrawer: TabletWorkspaceDrawer | null =
     tabletDrawer === 'photo' && photoMode === 'com_foto'
       ? {
@@ -861,7 +1034,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
         }
       : tabletDrawer === 'message'
         ? {
-            title: 'Mensagem e Posição da Cruz',
+            title: 'Textos, Assinatura e Cruz',
             anchor: 'bottom',
             onClose: () => setTabletDrawer(null),
             headerAction: !isDefaultMessage ? (
@@ -875,9 +1048,14 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
               </button>
             ) : undefined,
             content: (
-              <div className="space-y-3.5 max-h-[50vh] overflow-y-auto pr-1">
+              <div className="space-y-3.5 max-h-[52vh] overflow-y-auto pr-1">
                 {messageEditor}
-                {crossPositionControls}
+                <div className="border-t border-white/8 pt-3.5">
+                  {extraTextAndSignatureEditor}
+                </div>
+                <div className="border-t border-white/8 pt-3.5">
+                  {crossPositionControls}
+                </div>
               </div>
             ),
           }
@@ -1051,8 +1229,15 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
               }
               icon={<MessageSquareText className="w-3.5 h-3.5 text-[#83B499]" />}
             >
-              Texto & Cruz
+              Texto & Assin.
             </TabletRibbonButton>
+
+            <SaveAsTemplateButton
+              compact
+              isModified={isTemplateModified}
+              suggestedName={headerTitle.trim() || 'Nota de Pesar Personalizada'}
+              buildConfig={buildPesamesTemplateConfig}
+            />
           </TabletRibbonRow>
         }
         sidebar={
@@ -1205,6 +1390,11 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
             {/* Editable Condolence Message */}
             <section className="border-t border-white/8 pt-4">
               {messageEditor}
+            </section>
+
+            {/* Optional Header Title, Date, Commander Signature & Save As Template */}
+            <section className="border-t border-white/8 pt-4">
+              {extraTextAndSignatureEditor}
             </section>
 
             {/* Movable Cross Position */}
@@ -1385,6 +1575,27 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                 </g>
               )}
 
+              {/* Optional Header Title above Recipient */}
+              {headerTitle.trim() && (
+                <text
+                  x={PESAMES_W_PX / 2}
+                  y={PESAMES_HEADER_TITLE_Y_PX}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#FFFFFF"
+                  fontFamily="'Plus Jakarta Sans', 'Manrope', Arial, sans-serif"
+                  fontWeight={600}
+                  fontSize={30}
+                  letterSpacing={3.3}
+                  textLength={
+                    headerTitle.trim().length * 22 > 920 ? 920 : undefined
+                  }
+                  lengthAdjust="spacingAndGlyphs"
+                >
+                  {headerTitle.trim().toUpperCase()}
+                </text>
+              )}
+
               {/* Optional Recipient Line (À / AO / Nenhum + Nome) */}
               {fittedRecipient.lines.map((line, idx) => {
                 const startY =
@@ -1477,6 +1688,72 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                   {line.text}
                 </text>
               ))}
+
+              {/* Optional Date Line */}
+              {dateText.trim() && (
+                <text
+                  x={PESAMES_W_PX / 2}
+                  y={PESAMES_DATE_Y_PX}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#E5E7EB"
+                  fontFamily="'Plus Jakarta Sans', 'Manrope', Arial, sans-serif"
+                  fontStyle="italic"
+                  fontWeight={400}
+                  fontSize={26}
+                  textLength={dateText.trim().length * 14 > 920 ? 920 : undefined}
+                  lengthAdjust="spacingAndGlyphs"
+                >
+                  {dateText.trim()}
+                </text>
+              )}
+
+              {/* Optional Commander Signature (inverted to pure white for black Story background) */}
+              {includeSignature && (
+                <image
+                  href={CARTOES_ASSETS.assinaturaCmt}
+                  x={pesamesSigBox.x}
+                  y={pesamesSigBox.y}
+                  width={pesamesSigBox.width}
+                  height={pesamesSigBox.height}
+                  preserveAspectRatio="xMidYMid meet"
+                  style={{ filter: 'invert(1) brightness(2)' }}
+                />
+              )}
+
+              {/* Optional Signer Name & Title */}
+              {signerName.trim() && (
+                <text
+                  x={PESAMES_W_PX / 2}
+                  y={PESAMES_SIGNER_NAME_Y_PX}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#FFFFFF"
+                  fontFamily='"Times New Roman", Georgia, serif'
+                  fontWeight={700}
+                  fontSize={28}
+                  textLength={signerName.trim().length * 16 > 920 ? 920 : undefined}
+                  lengthAdjust="spacingAndGlyphs"
+                >
+                  {signerName.trim()}
+                </text>
+              )}
+              {signerTitle.trim() && (
+                <text
+                  x={PESAMES_W_PX / 2}
+                  y={PESAMES_SIGNER_TITLE_Y_PX}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#E5E7EB"
+                  fontFamily='"Times New Roman", Georgia, serif'
+                  fontWeight={400}
+                  fontSize={23}
+                  textLength={signerTitle.trim().length * 12 > 920 ? 920 : undefined}
+                  lengthAdjust="spacingAndGlyphs"
+                >
+                  {signerTitle.trim()}
+                </text>
+              )}
             </svg>
           </PinchZoomSheetFrame>
         </div>

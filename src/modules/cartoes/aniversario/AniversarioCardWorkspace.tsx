@@ -10,10 +10,12 @@ import {
   FileUp,
   List,
   MessageSquareText,
+  PenTool,
   PencilLine,
   Plus,
   RotateCcw,
   Trash2,
+  Type,
 } from 'lucide-react';
 import {
   ANIV_H_PX,
@@ -24,9 +26,12 @@ import {
   type AniversarioInputMode,
   DEFAULT_ANIV_BODY_BATALHAO,
   DEFAULT_ANIV_BODY_ETERNO_CMT,
+  DEFAULT_ANIV_CMD_NAME,
+  DEFAULT_ANIV_CMD_TITLE,
   fitAniversarioBodyText,
   generateAniversarioPngBlob,
   generateAniversariosZipBlob,
+  getAniversarioSignatureBox,
 } from './aniversarioCard';
 import {
   type AniversarianteEntry,
@@ -41,6 +46,9 @@ import {
   CartaoModelSwitcherSidebar,
   CartaoModelSwitcherTablet,
 } from '../shared/CartaoModelSwitcher';
+import { CommanderSignatureControls } from '../shared/CommanderSignatureControls';
+import { SaveAsTemplateButton } from '../shared/SaveAsTemplateButton';
+import { aniversarioToLivreConfig } from '../shared/cardTemplateConverters';
 import { getSecureVaultItem, setSecureVaultItem } from '../../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../../shared/PinchZoomSheetFrame';
 import {
@@ -77,7 +85,12 @@ interface IndividualCardForm {
 interface StoredAnivState {
   audience: AniversarioAudience;
   inputMode: AniversarioInputMode;
+  headerTitle?: string;
   customBodyText: string | null;
+  includeSignature?: boolean;
+  signatureScale?: number;
+  commanderName?: string;
+  commanderTitle?: string;
   relationPrefix: string;
   relationMonth: string;
   relationYear: number;
@@ -106,7 +119,12 @@ function loadInitialAnivState(): StoredAnivState {
   const fallback: StoredAnivState = {
     audience: 'batalhao',
     inputMode: 'relacao',
+    headerTitle: '',
     customBodyText: null,
+    includeSignature: true,
+    signatureScale: 1,
+    commanderName: DEFAULT_ANIV_CMD_NAME,
+    commanderTitle: DEFAULT_ANIV_CMD_TITLE,
     relationPrefix: 'AUTO',
     relationMonth: 'Setembro',
     relationYear: new Date().getFullYear(),
@@ -127,6 +145,9 @@ function loadInitialAnivState(): StoredAnivState {
     };
     const isAutoIndiv =
       typeof p.individual?.prefixAuto === 'boolean' ? p.individual.prefixAuto : true;
+    const rawSigScale = Number(p.signatureScale);
+    const signatureScale =
+      Number.isFinite(rawSigScale) && rawSigScale >= 0.5 && rawSigScale <= 2.0 ? rawSigScale : 1;
     return {
       audience:
         p.audience === 'eterno_comandante'
@@ -135,7 +156,14 @@ function loadInitialAnivState(): StoredAnivState {
             ? 'comandantes_om'
             : 'batalhao',
       inputMode: p.inputMode === 'individual' ? 'individual' : 'relacao',
+      headerTitle: typeof p.headerTitle === 'string' ? p.headerTitle : '',
       customBodyText: typeof p.customBodyText === 'string' ? p.customBodyText : null,
+      includeSignature: typeof p.includeSignature === 'boolean' ? p.includeSignature : true,
+      signatureScale,
+      commanderName:
+        typeof p.commanderName === 'string' ? p.commanderName : DEFAULT_ANIV_CMD_NAME,
+      commanderTitle:
+        typeof p.commanderTitle === 'string' ? p.commanderTitle : DEFAULT_ANIV_CMD_TITLE,
       relationPrefix:
         p.relationPrefix === 'AUTO' ||
         p.relationPrefix === 'AO' ||
@@ -194,7 +222,18 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
   const [initial] = useState<StoredAnivState>(() => loadInitialAnivState());
   const [audience, setAudience] = useState<AniversarioAudience>(initial.audience);
   const [inputMode, setInputMode] = useState<AniversarioInputMode>(initial.inputMode);
+  const [headerTitle, setHeaderTitle] = useState<string>(initial.headerTitle ?? '');
   const [customBodyText, setCustomBodyText] = useState<string | null>(initial.customBodyText);
+  const [includeSignature, setIncludeSignature] = useState<boolean>(
+    initial.includeSignature !== false
+  );
+  const [signatureScale, setSignatureScale] = useState<number>(initial.signatureScale ?? 1);
+  const [commanderName, setCommanderName] = useState<string>(
+    initial.commanderName ?? DEFAULT_ANIV_CMD_NAME
+  );
+  const [commanderTitle, setCommanderTitle] = useState<string>(
+    initial.commanderTitle ?? DEFAULT_ANIV_CMD_TITLE
+  );
 
   const [relationPrefix, setRelationPrefix] = useState(initial.relationPrefix);
   const [relationMonth, setRelationMonth] = useState(initial.relationMonth);
@@ -207,10 +246,10 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
 
   const [parseProgress, setParseProgress] = useState<{ pct: number; label: string } | null>(null);
   const [tabletDrawer, setTabletDrawer] = useState<
-    'lista' | 'periodo' | 'militar' | 'individual' | 'mensagem' | null
+    'lista' | 'periodo' | 'militar' | 'individual' | 'mensagem' | 'assinatura' | null
   >(null);
   const toggleTabletDrawer = (
-    key: 'lista' | 'periodo' | 'militar' | 'individual' | 'mensagem'
+    key: 'lista' | 'periodo' | 'militar' | 'individual' | 'mensagem' | 'assinatura'
   ) => {
     setTabletDrawer((prev) => (prev === key ? null : key));
   };
@@ -225,7 +264,12 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
       const payload: StoredAnivState = {
         audience,
         inputMode,
+        headerTitle,
         customBodyText,
+        includeSignature,
+        signatureScale,
+        commanderName,
+        commanderTitle,
         relationPrefix,
         relationMonth,
         relationYear,
@@ -241,7 +285,12 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
   }, [
     audience,
     inputMode,
+    headerTitle,
     customBodyText,
+    includeSignature,
+    signatureScale,
+    commanderName,
+    commanderTitle,
     relationPrefix,
     relationMonth,
     relationYear,
@@ -255,7 +304,12 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
     const handlePurged = () => {
       setAudience('batalhao');
       setInputMode('relacao');
+      setHeaderTitle('');
       setCustomBodyText(null);
+      setIncludeSignature(true);
+      setSignatureScale(1);
+      setCommanderName(DEFAULT_ANIV_CMD_NAME);
+      setCommanderTitle(DEFAULT_ANIV_CMD_TITLE);
       setRelationPrefix('AUTO');
       setRelationMonth('Setembro');
       setRelationYear(new Date().getFullYear());
@@ -309,6 +363,14 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
 
   // Build active card data for live preview and single-card PNG export
   const activeCardData: AniversarioCardData = useMemo(() => {
+    const commonExtras = {
+      headerTitle,
+      includeSignature,
+      signatureScale,
+      commanderName,
+      commanderTitle,
+    };
+
     if (inputMode === 'individual') {
       const effectivePrefix =
         individual.prefixAuto !== false
@@ -327,6 +389,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
         ? individual.customDateOverride.trim()
         : formatBirthdayCardDate(individual.dia, individual.mes, individual.ano);
       return {
+        ...commonExtras,
         recipientLine,
         bodyText: activeBodyText,
         dateLine,
@@ -342,6 +405,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
       );
       const dateLine = formatBirthdayCardDate(selectedEntry.dia, relationMonth, relationYear);
       return {
+        ...commonExtras,
         recipientLine,
         bodyText: activeBodyText,
         dateLine,
@@ -350,6 +414,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
 
     // Visual example preview before uploading PDF
     return {
+      ...commonExtras,
       recipientLine:
         audience === 'eterno_comandante'
           ? 'AO ETERNO COMANDANTE DO 1º BI MEC (ES)'
@@ -358,6 +423,11 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
       dateLine: formatBirthdayCardDate('1', relationMonth, relationYear),
     };
   }, [
+    headerTitle,
+    includeSignature,
+    signatureScale,
+    commanderName,
+    commanderTitle,
     inputMode,
     individual,
     activeBodyText,
@@ -368,8 +438,48 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
     audience,
   ]);
 
+  const isAnivModified = useMemo(
+    () =>
+      headerTitle.trim() !== '' ||
+      customBodyText !== null ||
+      !includeSignature ||
+      Math.abs(signatureScale - 1) > 0.01 ||
+      commanderName !== DEFAULT_ANIV_CMD_NAME ||
+      commanderTitle !== DEFAULT_ANIV_CMD_TITLE,
+    [headerTitle, customBodyText, includeSignature, signatureScale, commanderName, commanderTitle]
+  );
+
+  const buildAnivTemplateConfig = () =>
+    aniversarioToLivreConfig({
+      headerTitle,
+      recipientLine: activeCardData.recipientLine,
+      messageBody: activeCardData.bodyText,
+      closingText: '',
+      dateLine: activeCardData.dateLine,
+      includeSignature,
+      signatureScale,
+      commanderName,
+      commanderTitle,
+    });
+
   // SVG Layout computations matching renderAniversarioCardCanvas
   const fittedBody = useMemo(() => fitAniversarioBodyText(activeCardData.bodyText), [activeCardData.bodyText]);
+  const sigBox = useMemo(() => getAniversarioSignatureBox(signatureScale), [signatureScale]);
+
+  const headerTitleFontMetrics = useMemo(() => {
+    const text = headerTitle.trim();
+    const baseSize = ANIV_METRICS.headerTitleSize;
+    const baseTracking = 2.6;
+    const approxW = text.length * baseSize * 0.66 + Math.max(0, text.length - 1) * baseTracking;
+    if (approxW > ANIV_METRICS.headerTitleMaxW && approxW > 0) {
+      const ratio = ANIV_METRICS.headerTitleMaxW / approxW;
+      return {
+        fontSize: Math.max(baseSize * 0.52, baseSize * ratio),
+        tracking: baseTracking * ratio,
+      };
+    }
+    return { fontSize: baseSize, tracking: baseTracking };
+  }, [headerTitle]);
 
   const recipientFontMetrics = useMemo(() => {
     const text = activeCardData.recipientLine.trim();
@@ -393,6 +503,22 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
     }
     return ANIV_METRICS.dateSize;
   }, [activeCardData.dateLine]);
+
+  const cmdNameFontSize = useMemo(() => {
+    const approxW = commanderName.trim().length * ANIV_METRICS.cmdNameSize * 0.54;
+    if (approxW > ANIV_METRICS.cmdMaxW && approxW > 0) {
+      return Math.max(18, ANIV_METRICS.cmdNameSize * (ANIV_METRICS.cmdMaxW / approxW));
+    }
+    return ANIV_METRICS.cmdNameSize;
+  }, [commanderName]);
+
+  const cmdTitleFontSize = useMemo(() => {
+    const approxW = commanderTitle.trim().length * ANIV_METRICS.cmdTitleSize * 0.48;
+    if (approxW > ANIV_METRICS.cmdMaxW && approxW > 0) {
+      return Math.max(16, ANIV_METRICS.cmdTitleSize * (ANIV_METRICS.cmdMaxW / approxW));
+    }
+    return ANIV_METRICS.cmdTitleSize;
+  }, [commanderTitle]);
 
   const handleUploadPdf = async (file: File) => {
     setErrorMsg(null);
@@ -493,9 +619,14 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
         return {
           filenameBase: `${recipientLine}_dia_${entry.dia}`,
           card: {
+            headerTitle,
             recipientLine,
             bodyText: activeBodyText,
             dateLine: formatBirthdayCardDate(entry.dia, relationMonth, relationYear),
+            includeSignature,
+            signatureScale,
+            commanderName,
+            commanderTitle,
           },
         };
       });
@@ -894,14 +1025,17 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
 
     if (tabletDrawer === 'mensagem') {
       return {
-        title: 'Mensagem do Cartão',
+        title: 'Título e Mensagem do Cartão',
         anchor: 'bottom',
         onClose: () => setTabletDrawer(null),
         headerAction:
-          customBodyText !== null ? (
+          customBodyText !== null || headerTitle.trim() !== '' ? (
             <button
               type="button"
-              onClick={() => setCustomBodyText(null)}
+              onClick={() => {
+                setHeaderTitle('');
+                setCustomBodyText(null);
+              }}
               className="min-h-[32px] px-2.5 rounded-lg inline-flex items-center gap-1 text-xs text-[#83B499] hover:text-[#F4E6C4] bg-white/[0.05] border border-white/[0.1] cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -909,13 +1043,62 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
             </button>
           ) : undefined,
         content: (
-          <textarea
-            rows={4}
-            aria-label="Mensagem do cartão de aniversário"
-            value={activeBodyText}
-            onChange={(e) => setCustomBodyText(e.target.value)}
-            className="siscom-input !min-h-[110px] py-2.5 text-xs sm:text-sm leading-relaxed resize-y"
-          />
+          <div className="space-y-3">
+            <label className="block space-y-1">
+              <span className="siscom-field-label !text-[11px]">Título superior (opcional)</span>
+              <input
+                type="text"
+                value={headerTitle}
+                onChange={(e) => setHeaderTitle(e.target.value)}
+                placeholder="Ex.: FELIZ ANIVERSÁRIO"
+                className="siscom-input !min-h-[38px] text-xs"
+              />
+            </label>
+            <textarea
+              rows={4}
+              aria-label="Mensagem do cartão de aniversário"
+              value={activeBodyText}
+              onChange={(e) => setCustomBodyText(e.target.value)}
+              className="siscom-input !min-h-[110px] py-2.5 text-xs sm:text-sm leading-relaxed resize-y"
+            />
+          </div>
+        ),
+      };
+    }
+
+    if (tabletDrawer === 'assinatura') {
+      return {
+        title: 'Assinatura & Modelo',
+        anchor: 'bottom',
+        onClose: () => setTabletDrawer(null),
+        content: (
+          <div className="space-y-4">
+            <CommanderSignatureControls
+              compact
+              includeSignature={includeSignature}
+              onIncludeSignatureChange={setIncludeSignature}
+              signatureScale={signatureScale}
+              onSignatureScaleChange={setSignatureScale}
+              signerName={commanderName}
+              onSignerNameChange={setCommanderName}
+              signerTitle={commanderTitle}
+              onSignerTitleChange={setCommanderTitle}
+              defaultSignerName={DEFAULT_ANIV_CMD_NAME}
+              defaultSignerTitle={DEFAULT_ANIV_CMD_TITLE}
+            />
+            <div className="pt-3 border-t border-white/10">
+              <SaveAsTemplateButton
+                isModified={isAnivModified}
+                suggestedName={
+                  headerTitle.trim() ||
+                  (audience === 'eterno_comandante'
+                    ? 'Aniversário Eterno Cmt'
+                    : 'Aniversário Personalizado')
+                }
+                buildConfig={buildAnivTemplateConfig}
+              />
+            </div>
+          </div>
         ),
       };
     }
@@ -1148,8 +1331,30 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
                     onClick={() => toggleTabletDrawer('mensagem')}
                     icon={<MessageSquareText className="w-3.5 h-3.5 text-[#E5C17B]" />}
                   >
-                    Mensagem
+                    Textos
                   </TabletRibbonButton>
+
+                  <TabletRibbonButton
+                    chevron
+                    open={tabletDrawer === 'assinatura'}
+                    onClick={() => toggleTabletDrawer('assinatura')}
+                    icon={<PenTool className="w-3.5 h-3.5 text-[#E5C17B]" />}
+                    badge={includeSignature ? `${Math.round(signatureScale * 100)}%` : 'Off'}
+                  >
+                    Assinatura
+                  </TabletRibbonButton>
+
+                  <SaveAsTemplateButton
+                    compact
+                    isModified={isAnivModified}
+                    suggestedName={
+                      headerTitle.trim() ||
+                      (audience === 'eterno_comandante'
+                        ? 'Aniversário Eterno Cmt'
+                        : 'Aniversário Personalizado')
+                    }
+                    buildConfig={buildAnivTemplateConfig}
+                  />
                 </TabletRibbonGroup>
               </>
             ) : (
@@ -1174,8 +1379,30 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
                     onClick={() => toggleTabletDrawer('mensagem')}
                     icon={<MessageSquareText className="w-3.5 h-3.5 text-[#83B499]" />}
                   >
-                    Mensagem
+                    Textos
                   </TabletRibbonButton>
+
+                  <TabletRibbonButton
+                    chevron
+                    open={tabletDrawer === 'assinatura'}
+                    onClick={() => toggleTabletDrawer('assinatura')}
+                    icon={<PenTool className="w-3.5 h-3.5 text-[#E5C17B]" />}
+                    badge={includeSignature ? `${Math.round(signatureScale * 100)}%` : 'Off'}
+                  >
+                    Assinatura
+                  </TabletRibbonButton>
+
+                  <SaveAsTemplateButton
+                    compact
+                    isModified={isAnivModified}
+                    suggestedName={
+                      headerTitle.trim() ||
+                      (audience === 'eterno_comandante'
+                        ? 'Aniversário Eterno Cmt'
+                        : 'Aniversário Personalizado')
+                    }
+                    buildConfig={buildAnivTemplateConfig}
+                  />
                 </TabletRibbonGroup>
               </>
             )}
@@ -1409,12 +1636,54 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
         <div className="metal-surface lg:bg-transparent lg:border-0 lg:shadow-none rounded-xl lg:rounded-none p-4 sm:p-5 lg:p-1 space-y-5">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.07]">
           <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E5C17B]">
-            Texto do Cartão
+            Textos &amp; Assinatura
           </span>
           <span className="font-mono text-[10px] text-[#98A89F]">
             {ANIV_W_PX}×{ANIV_H_PX} PNG
           </span>
         </div>
+
+        <SaveAsTemplateButton
+          isModified={isAnivModified}
+          suggestedName={
+            headerTitle.trim() ||
+            (audience === 'eterno_comandante'
+              ? 'Aniversário Eterno Cmt'
+              : 'Aniversário Personalizado')
+          }
+          buildConfig={buildAnivTemplateConfig}
+        />
+
+        {/* Optional Header Title */}
+        <section className="space-y-2 border-t border-white/8 pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="aniv-header-title-input"
+              className="siscom-field-label flex items-center gap-1.5"
+            >
+              <Type className="w-3.5 h-3.5 text-[#83B499]" />
+              Título superior (opcional)
+            </label>
+            {headerTitle.trim() !== '' && (
+              <button
+                type="button"
+                onClick={() => setHeaderTitle('')}
+                className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#A8D6BC] transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Limpar
+              </button>
+            )}
+          </div>
+          <input
+            id="aniv-header-title-input"
+            type="text"
+            value={headerTitle}
+            onChange={(e) => setHeaderTitle(e.target.value)}
+            placeholder="Ex.: FELIZ ANIVERSÁRIO"
+            className="siscom-input !min-h-[38px] text-xs"
+          />
+        </section>
 
         {/* Recipient / Date Text Editor */}
         {inputMode === 'relacao' ? (
@@ -1670,6 +1939,22 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
           />
         </section>
 
+        {/* Commander Signature Toggle, Scale & Editable Name/Title */}
+        <section className="border-t border-white/8 pt-4">
+          <CommanderSignatureControls
+            includeSignature={includeSignature}
+            onIncludeSignatureChange={setIncludeSignature}
+            signatureScale={signatureScale}
+            onSignatureScaleChange={setSignatureScale}
+            signerName={commanderName}
+            onSignerNameChange={setCommanderName}
+            signerTitle={commanderTitle}
+            onSignerTitleChange={setCommanderTitle}
+            defaultSignerName={DEFAULT_ANIV_CMD_NAME}
+            defaultSignerTitle={DEFAULT_ANIV_CMD_TITLE}
+          />
+        </section>
+
         <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-[11px] text-[#98A89F]">
           <span>{audience === 'eterno_comandante' ? 'Eterno Comandante' : 'Militares'}</span>
           <span className="font-mono text-[#E5C17B]">{ANIV_W_PX} × {ANIV_H_PX}</span>
@@ -1740,6 +2025,23 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
                 height={m.rightPatch.h}
               />
 
+              {/* Optional Header Title between patches */}
+              {headerTitle.trim() && (
+                <text
+                  x={ANIV_W_PX / 2}
+                  y={m.headerTitleY}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#111111"
+                  fontFamily="'Times New Roman', Georgia, serif"
+                  fontWeight={700}
+                  fontSize={headerTitleFontMetrics.fontSize}
+                  letterSpacing={headerTitleFontMetrics.tracking}
+                >
+                  {headerTitle.trim()}
+                </text>
+              )}
+
               {/* Centered Wide-Tracked Recipient Line */}
               <text
                 x={ANIV_W_PX / 2}
@@ -1791,39 +2093,45 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
                 {activeCardData.dateLine}
               </text>
 
-              {/* Handwritten Signature & Commander Info */}
-              <image
-                href={CARTOES_ASSETS.assinaturaCmt}
-                x={m.sigBox.x}
-                y={m.sigBox.y}
-                width={m.sigBox.w}
-                height={m.sigBox.h}
-              />
+              {/* Handwritten Signature (optional & resizable) & Editable Commander Info */}
+              {includeSignature && (
+                <image
+                  href={CARTOES_ASSETS.assinaturaCmt}
+                  x={sigBox.x}
+                  y={sigBox.y}
+                  width={sigBox.w}
+                  height={sigBox.h}
+                />
+              )}
 
-              <text
-                x={ANIV_W_PX / 2}
-                y={m.cmdNameY}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fill="#000000"
-                fontFamily="'Times New Roman', Georgia, serif"
-                fontWeight={700}
-                fontSize={m.cmdNameSize}
-              >
-                ALEX FERREIRA GOMES JÚNIOR - TC
-              </text>
-              <text
-                x={ANIV_W_PX / 2}
-                y={m.cmdTitleY}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fill="#000000"
-                fontFamily="'Times New Roman', Georgia, serif"
-                fontWeight={400}
-                fontSize={m.cmdTitleSize}
-              >
-                Comandante do 1º Batalhão de Infantaria Mecanizado (Escola)
-              </text>
+              {commanderName.trim() && (
+                <text
+                  x={ANIV_W_PX / 2}
+                  y={m.cmdNameY}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#000000"
+                  fontFamily="'Times New Roman', Georgia, serif"
+                  fontWeight={700}
+                  fontSize={cmdNameFontSize}
+                >
+                  {commanderName.trim()}
+                </text>
+              )}
+              {commanderTitle.trim() && (
+                <text
+                  x={ANIV_W_PX / 2}
+                  y={m.cmdTitleY}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#000000"
+                  fontFamily="'Times New Roman', Georgia, serif"
+                  fontWeight={400}
+                  fontSize={cmdTitleFontSize}
+                >
+                  {commanderTitle.trim()}
+                </text>
+              )}
             </svg>
         </PinchZoomSheetFrame>
       </div>

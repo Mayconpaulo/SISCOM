@@ -85,6 +85,7 @@ export interface CommanderCardConfig {
   signerName: string;
   signerTitle: string;
   showSignatureImage: boolean;
+  signatureScale: number;
   styles: Record<CommanderCardBlockKey, CommanderTextBlockStyle>;
 }
 
@@ -105,6 +106,7 @@ export interface CommanderCardCustomization {
   signerName?: string;
   signerTitle?: string;
   showSignatureImage?: boolean;
+  signatureScale?: number;
   styles?: Partial<Record<CommanderCardBlockKey, Partial<CommanderTextBlockStyle>>>;
 }
 
@@ -457,6 +459,7 @@ export function buildDefaultCommanderCardConfig(
     signerName: DEFAULT_COMMANDER_SIGNER_NAME,
     signerTitle: DEFAULT_COMMANDER_SIGNER_TITLE,
     showSignatureImage: true,
+    signatureScale: 1,
     styles: cloneDefaultCommanderStyles(),
   };
 }
@@ -468,6 +471,9 @@ export function parseCommanderCardCustomization(
   try {
     const parsed = JSON.parse(rawJson) as Partial<CommanderCardCustomization>;
     if (!parsed || typeof parsed !== 'object') return null;
+    const rawScale = Number(parsed.signatureScale);
+    const signatureScale =
+      Number.isFinite(rawScale) && rawScale >= 0.5 && rawScale <= 2.0 ? rawScale : undefined;
     return {
       version: 1,
       headerTitle: typeof parsed.headerTitle === 'string' ? parsed.headerTitle : undefined,
@@ -480,6 +486,7 @@ export function parseCommanderCardCustomization(
       signerTitle: typeof parsed.signerTitle === 'string' ? parsed.signerTitle : undefined,
       showSignatureImage:
         typeof parsed.showSignatureImage === 'boolean' ? parsed.showSignatureImage : undefined,
+      signatureScale,
       styles:
         parsed.styles && typeof parsed.styles === 'object' ? parsed.styles : undefined,
     };
@@ -522,6 +529,7 @@ export function resolveCommanderCardConfig(
     signerName: customization.signerName ?? base.signerName,
     signerTitle: customization.signerTitle ?? base.signerTitle,
     showSignatureImage: customization.showSignatureImage ?? base.showSignatureImage,
+    signatureScale: customization.signatureScale ?? base.signatureScale,
     styles: mergedStyles,
   };
 }
@@ -572,6 +580,11 @@ export function buildCommanderCardCustomizationDiff(
 
   if (config.showSignatureImage !== base.showSignatureImage) {
     diff.showSignatureImage = config.showSignatureImage;
+    hasChanges = true;
+  }
+
+  if (Math.abs((config.signatureScale ?? 1) - base.signatureScale) > 0.001) {
+    diff.signatureScale = config.signatureScale;
     hasChanges = true;
   }
 

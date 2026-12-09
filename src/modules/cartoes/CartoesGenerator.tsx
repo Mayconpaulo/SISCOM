@@ -149,6 +149,20 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
     setActiveTemplateId(null);
   }, []);
 
+  const registerAndSelectTemplate = useCallback(
+    (template: CustomCardTemplate, openImmediately = true) => {
+      setTemplates((prev) => {
+        const filtered = prev.filter((item) => item.id !== template.id);
+        return [...filtered, template].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+      });
+      if (openImmediately) {
+        setModel('livre');
+        setActiveTemplateId(template.id);
+      }
+    },
+    []
+  );
+
   const contextValue = useMemo(
     () => ({
       activeModel: model,
@@ -158,6 +172,7 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
       selectBuiltinModel,
       selectCustomTemplate,
       createNewFreeCard,
+      registerAndSelectTemplate,
     }),
     [
       model,
@@ -167,6 +182,7 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
       selectBuiltinModel,
       selectCustomTemplate,
       createNewFreeCard,
+      registerAndSelectTemplate,
     ]
   );
 

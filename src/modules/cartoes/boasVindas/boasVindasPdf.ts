@@ -21,25 +21,52 @@ export interface BoasVindasConfig {
   cardWidthMm: number;
   cardHeightMm: number;
   countPerPage: number;
+  headerLinesText: string;
+  titleText: string;
   bodyText: string;
   dateText: string;
+  includeSignature: boolean;
+  signatureScale: number;
+  commanderName: string;
+  commanderTitle: string;
 }
 
 export const A4_W_MM = 210;
 export const A4_H_MM = 297;
 export const SAFE_SHEET_MARGIN_MM = 3; // 3mm printer-safe margin around block
 
+export const DEFAULT_BOAS_VINDAS_HEADER_LINES = [
+  'MINISTÉRIO DA DEFESA',
+  'EXÉRCITO BRASILEIRO',
+  'CML - 1ª DE - GUEs 9ª Bda Inf Mtz',
+  '1º BATALHÃO DE INFANTARIA MECANIZADO (ESCOLA)',
+  '(REGIMENTO DE BRAGANÇA/1767)',
+  'REGIMENTO SAMPAIO',
+].join('\n');
+
+export const DEFAULT_BOAS_VINDAS_TITLE = 'BOAS VINDAS';
+
 export const DEFAULT_BOAS_VINDAS_TEXT =
   'Os integrantes do 1º Batalhão de Infantaria Mecanizado (Escola) - Regimento Sampaio - "Os Punhos de Aço da 9ª de Guerra" desejam boas-vindas e que Deus abençoe abundantemente sua estadia, que seja a mais proveitosa possível.';
 
 export const DEFAULT_BOAS_VINDAS_DATE = 'Quartel na Vila Militar, RJ, 29 de outubro de 2026.';
 
+export const DEFAULT_BOAS_VINDAS_CMD_NAME = 'ALEX FERREIRA GOMES JÚNIOR - TC';
+export const DEFAULT_BOAS_VINDAS_CMD_TITLE =
+  'Comandante do 1º Batalhão de Infantaria Mecanizado (Escola)';
+
 export const DEFAULT_BOAS_VINDAS_CONFIG: BoasVindasConfig = {
   cardWidthMm: 134,
   cardHeightMm: 95,
   countPerPage: 4,
+  headerLinesText: DEFAULT_BOAS_VINDAS_HEADER_LINES,
+  titleText: DEFAULT_BOAS_VINDAS_TITLE,
   bodyText: DEFAULT_BOAS_VINDAS_TEXT,
   dateText: DEFAULT_BOAS_VINDAS_DATE,
+  includeSignature: true,
+  signatureScale: 1,
+  commanderName: DEFAULT_BOAS_VINDAS_CMD_NAME,
+  commanderTitle: DEFAULT_BOAS_VINDAS_CMD_TITLE,
 };
 
 export interface PlacedCartaoUnit {
@@ -297,7 +324,16 @@ export interface BoasVindasCardMetrics {
   brasaoFitaBox: { x: number; y: number; w: number; h: number };
 }
 
-export function getBoasVindasCardMetrics(cardW: number, cardH: number): BoasVindasCardMetrics {
+export interface BoasVindasMetricsOptions {
+  headerLinesText?: string;
+  signatureScale?: number;
+}
+
+export function getBoasVindasCardMetrics(
+  cardW: number,
+  cardH: number,
+  options?: BoasVindasMetricsOptions
+): BoasVindasCardMetrics {
   const unit = Math.min(cardW / 134, cardH / 95);
   const blueThickness = 2.55 * unit;
   const whiteGap = 0.55 * unit;
@@ -328,7 +364,7 @@ export function getBoasVindasCardMetrics(cardW: number, cardH: number): BoasVind
     h: rightPatchH,
   };
 
-  // Center Coat of Arms + 6 bold compact lines aligned in total height with the side logos
+  // Center Coat of Arms + editable institutional header lines aligned with side patches
   const repSize = cardH * 0.068;
   const repCrest = {
     x: cardW / 2 - repSize / 2,
@@ -336,17 +372,22 @@ export function getBoasVindasCardMetrics(cardW: number, cardH: number): BoasVind
     size: repSize,
   };
 
-  const hdrFontSize = 1.52 * unit;
-  const hdrLineStep = 1.96 * unit;
+  const rawHeaderText =
+    options?.headerLinesText !== undefined
+      ? options.headerLinesText
+      : DEFAULT_BOAS_VINDAS_HEADER_LINES;
+  const headerTexts = rawHeaderText
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 8);
+
+  const lineCount = Math.max(1, headerTexts.length);
+  const hdrScale = lineCount > 6 ? 6 / lineCount : 1;
+  const hdrFontSize = 1.52 * unit * hdrScale;
+  const hdrLineStep = 1.96 * unit * hdrScale;
   const hdrStartY = repCrest.y + repSize + 2.3 * unit;
-  const headerTexts = [
-    'MINISTÉRIO DA DEFESA',
-    'EXÉRCITO BRASILEIRO',
-    'CML - 1ª DE - GUEs 9ª Bda Inf Mtz',
-    '1º BATALHÃO DE INFANTARIA MECANIZADO (ESCOLA)',
-    '(REGIMENTO DE BRAGANÇA/1767)',
-    'REGIMENTO SAMPAIO',
-  ];
   const headerLines = headerTexts.map((text, idx) => ({
     text,
     size: hdrFontSize,
@@ -355,7 +396,7 @@ export function getBoasVindasCardMetrics(cardW: number, cardH: number): BoasVind
   }));
   const headerMaxW = cardW * 0.56;
 
-  // Title "BOAS VINDAS" matching PDF width (~52% of card width)
+  // Title box (ornate vector for "BOAS VINDAS", or editable serif title)
   const titleW = cardW * 0.52;
   const titleH = titleW * (758.8 / 7491.4);
   const titleBox = {
@@ -372,18 +413,22 @@ export function getBoasVindasCardMetrics(cardW: number, cardH: number): BoasVind
   const dateY = cardH * 0.662;
   const bodyMaxH = Math.max(8, dateY - bodyY - 3.0 * unit);
 
-  // Signature block
-  const sigH = cardH * 0.175;
+  // Signature block (boosted base height + user-adjustable 50%..200% scale)
+  const safeSigScale = Math.max(
+    0.5,
+    Math.min(2.0, Number.isFinite(options?.signatureScale) ? Number(options?.signatureScale) : 1)
+  );
+  const cmdNameY = cardH * 0.875;
+  const sigH = cardH * 0.235 * safeSigScale;
   const sigW = sigH * CARTAO_ASSET_RATIOS.assinaturaCmt;
   const sigBox = {
     x: cardW / 2 - sigW / 2,
-    y: cardH * 0.705,
+    y: cmdNameY - sigH * 0.84,
     w: sigW,
     h: sigH,
   };
 
   // Bottom-right Army Crest + Red/Blue Ribbon composited directly from PDF alignment
-  // Bottom ribbon tips land right on the inner edge of the blue border, right star tip touches inner red frame
   const brasaoFitaH = cardH * 0.376;
   const brasaoFitaW = brasaoFitaH * CARTAO_ASSET_RATIOS.brasaoExercitoFita;
   const brasaoFitaBox = {
@@ -414,7 +459,7 @@ export function getBoasVindasCardMetrics(cardW: number, cardH: number): BoasVind
     dateSize: 3.05 * unit,
     dateMaxW: cardW * 0.78,
     sigBox,
-    cmdNameY: cardH * 0.875,
+    cmdNameY,
     cmdNameSize: 2.35 * unit,
     cmdTitleY: cardH * 0.916,
     cmdTitleSize: 2.05 * unit,
@@ -628,7 +673,10 @@ function drawSingleBoasVindasCardOnCanvas(
 ) {
   const wPx = cardW * pxPerMm;
   const hPx = cardH * pxPerMm;
-  const m = getBoasVindasCardMetrics(cardW, cardH);
+  const m = getBoasVindasCardMetrics(cardW, cardH, {
+    headerLinesText: config.headerLinesText,
+    signatureScale: config.signatureScale,
+  });
 
   // Clip strictly inside the card boundary
   ctx.save();
@@ -720,14 +768,30 @@ function drawSingleBoasVindasCardOnCanvas(
     );
   }
 
-  // Vector "BOAS VINDAS" title
-  ctx.drawImage(
-    imgs.boasVindasTitle,
-    m.titleBox.x * pxPerMm,
-    m.titleBox.y * pxPerMm,
-    m.titleBox.w * pxPerMm,
-    m.titleBox.h * pxPerMm
-  );
+  // Editable Title (ornate vector when "BOAS VINDAS", bold serif when customized)
+  const cleanTitle = (config.titleText ?? DEFAULT_BOAS_VINDAS_TITLE).trim();
+  if (cleanTitle.toUpperCase() === 'BOAS VINDAS') {
+    ctx.drawImage(
+      imgs.boasVindasTitle,
+      m.titleBox.x * pxPerMm,
+      m.titleBox.y * pxPerMm,
+      m.titleBox.w * pxPerMm,
+      m.titleBox.h * pxPerMm
+    );
+  } else if (cleanTitle) {
+    ctx.fillStyle = '#000000';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    drawFittedTextCanvas(
+      ctx,
+      cleanTitle,
+      wPx / 2,
+      (m.titleBox.y + m.titleBox.h / 2) * pxPerMm,
+      cardW * 0.78 * pxPerMm,
+      (sz) => `700 ${sz}px "Times New Roman", Georgia, serif`,
+      6.4 * m.unit * pxPerMm
+    );
+  }
 
   // Body paragraph (justified edge-to-edge inside red frame)
   const fitted = fitBoasVindasBodyText(config.bodyText, m.bodyBox.maxW, m.bodyBox.maxH, cardH);
@@ -761,36 +825,44 @@ function drawSingleBoasVindasCardOnCanvas(
     );
   }
 
-  // Commander handwritten signature + name + title
-  ctx.drawImage(
-    imgs.assinaturaCmt,
-    m.sigBox.x * pxPerMm,
-    m.sigBox.y * pxPerMm,
-    m.sigBox.w * pxPerMm,
-    m.sigBox.h * pxPerMm
-  );
+  // Commander handwritten signature (optional & resizable) + editable name & title
+  if (config.includeSignature !== false) {
+    ctx.drawImage(
+      imgs.assinaturaCmt,
+      m.sigBox.x * pxPerMm,
+      m.sigBox.y * pxPerMm,
+      m.sigBox.w * pxPerMm,
+      m.sigBox.h * pxPerMm
+    );
+  }
 
   ctx.fillStyle = '#000000';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  drawFittedTextCanvas(
-    ctx,
-    'ALEX FERREIRA GOMES JÚNIOR - TC',
-    wPx / 2,
-    m.cmdNameY * pxPerMm,
-    m.cmdMaxW * pxPerMm,
-    (sz) => `700 ${sz}px "Times New Roman", Georgia, serif`,
-    m.cmdNameSize * pxPerMm
-  );
-  drawFittedTextCanvas(
-    ctx,
-    'Comandante do 1º Batalhão de Infantaria Mecanizado (Escola)',
-    wPx / 2,
-    m.cmdTitleY * pxPerMm,
-    m.cmdMaxW * pxPerMm,
-    (sz) => `400 ${sz}px "Times New Roman", Georgia, serif`,
-    m.cmdTitleSize * pxPerMm
-  );
+  const cmdName = (config.commanderName ?? DEFAULT_BOAS_VINDAS_CMD_NAME).trim();
+  const cmdTitle = (config.commanderTitle ?? DEFAULT_BOAS_VINDAS_CMD_TITLE).trim();
+  if (cmdName) {
+    drawFittedTextCanvas(
+      ctx,
+      cmdName,
+      wPx / 2,
+      m.cmdNameY * pxPerMm,
+      m.cmdMaxW * pxPerMm,
+      (sz) => `700 ${sz}px "Times New Roman", Georgia, serif`,
+      m.cmdNameSize * pxPerMm
+    );
+  }
+  if (cmdTitle) {
+    drawFittedTextCanvas(
+      ctx,
+      cmdTitle,
+      wPx / 2,
+      m.cmdTitleY * pxPerMm,
+      m.cmdMaxW * pxPerMm,
+      (sz) => `400 ${sz}px "Times New Roman", Georgia, serif`,
+      m.cmdTitleSize * pxPerMm
+    );
+  }
 
   // Bottom-right cluster clipped just inside the outer blue border so ribbons match PDF cleanly
   const ribbonClipInsetPx = (m.blueThickness + m.whiteGap * 0.2) * pxPerMm;

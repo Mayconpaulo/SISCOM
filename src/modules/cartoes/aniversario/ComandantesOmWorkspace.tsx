@@ -47,6 +47,9 @@ import {
   CartaoModelSwitcherSidebar,
   CartaoModelSwitcherTablet,
 } from '../shared/CartaoModelSwitcher';
+import { CommanderSignatureControls } from '../shared/CommanderSignatureControls';
+import { SaveAsTemplateButton } from '../shared/SaveAsTemplateButton';
+import { commanderToLivreConfig } from '../shared/cardTemplateConverters';
 import type { AniversarioAudience } from './aniversarioCard';
 import { MONTHS_PT } from './aniversariantesParser';
 import { CommanderCardPreview } from './CommanderCardPreview';
@@ -299,7 +302,7 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
     },
   });
 
-  // Update text field in draft config
+  // Update text / signature field in draft config
   const updateTextField = <
     K extends
       | 'headerTitle'
@@ -310,13 +313,31 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
       | 'dateLine'
       | 'signerName'
       | 'signerTitle'
-      | 'showSignatureImage',
+      | 'showSignatureImage'
+      | 'signatureScale',
   >(
     field: K,
     value: CommanderCardConfig[K]
   ) => {
     setDraftConfig((prev) => ({ ...prev, [field]: value }));
   };
+
+  const buildCommanderTemplateConfig = () =>
+    commanderToLivreConfig({
+      recipientLine: draftConfig.recipientLine,
+      titleLine: draftConfig.headerTitle,
+      bodyText: [draftConfig.omSubtitle, draftConfig.greetingLine, draftConfig.bodyText]
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join('\n\n'),
+      mottoLine: '',
+      closingLine: '',
+      dateLine: draftConfig.dateLine,
+      showSignatureImage: draftConfig.showSignatureImage,
+      signatureScale: draftConfig.signatureScale,
+      signerName: draftConfig.signerName,
+      signerTitle: draftConfig.signerTitle,
+    });
 
   const updateBlockStyle = (
     blockKey: CommanderCardBlockKey,
@@ -606,38 +627,18 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
         />
       </label>
 
-      <div className="border-t border-white/8 pt-3 space-y-2.5">
-        <span className="siscom-field-label !text-[11px]">Assinatura</span>
-
-        <label className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] border border-white/8 px-3 py-2 cursor-pointer">
-          <span className="text-xs text-[#C6D4CC]">Exibir rubrica manuscrita</span>
-          <input
-            type="checkbox"
-            checked={draftConfig.showSignatureImage}
-            onChange={(e) => updateTextField('showSignatureImage', e.target.checked)}
-            className="w-4 h-4 accent-[#2D5A43] cursor-pointer"
-          />
-        </label>
-
-        <label className="block space-y-1">
-          <span className="block text-[10px] text-[#98A89F]">Nome do signatário</span>
-          <input
-            type="text"
-            value={draftConfig.signerName}
-            onChange={(e) => updateTextField('signerName', e.target.value)}
-            className="siscom-input !min-h-[36px] text-xs"
-          />
-        </label>
-
-        <label className="block space-y-1">
-          <span className="block text-[10px] text-[#98A89F]">Cargo / Função</span>
-          <input
-            type="text"
-            value={draftConfig.signerTitle}
-            onChange={(e) => updateTextField('signerTitle', e.target.value)}
-            className="siscom-input !min-h-[36px] text-xs"
-          />
-        </label>
+      <div className="border-t border-white/8 pt-3">
+        <CommanderSignatureControls
+          compact
+          includeSignature={draftConfig.showSignatureImage}
+          onIncludeSignatureChange={(next) => updateTextField('showSignatureImage', next)}
+          signatureScale={draftConfig.signatureScale}
+          onSignatureScaleChange={(next) => updateTextField('signatureScale', next)}
+          signerName={draftConfig.signerName}
+          onSignerNameChange={(next) => updateTextField('signerName', next)}
+          signerTitle={draftConfig.signerTitle}
+          onSignerTitleChange={(next) => updateTextField('signerTitle', next)}
+        />
       </div>
     </div>
   );
@@ -1293,6 +1294,18 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
                 Estilo
               </TabletRibbonButton>
 
+              <SaveAsTemplateButton
+                compact
+                isModified={hasCustomCardOverride || hasUnsavedCardChanges}
+                suggestedName={
+                  draftConfig.headerTitle.trim() ||
+                  (selectedCommander
+                    ? `Aniversário ${selectedCommander.omName}`
+                    : 'Aniversário Cmt OM')
+                }
+                buildConfig={buildCommanderTemplateConfig}
+              />
+
               {selectedCommander && (
                 <TabletRibbonButton
                   variant={hasUnsavedCardChanges ? 'gold' : 'primary'}
@@ -1405,7 +1418,7 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
               ? renderTextEditorControls()
               : renderStyleEditorControls()}
 
-            <div className="border-t border-white/8 pt-3 space-y-2">
+            <div className="border-t border-white/8 pt-3 space-y-2.5">
               {selectedCommander && (
                 <button
                   type="button"
@@ -1434,8 +1447,19 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
                 </button>
               )}
 
+              <SaveAsTemplateButton
+                isModified={hasCustomCardOverride || hasUnsavedCardChanges}
+                suggestedName={
+                  draftConfig.headerTitle.trim() ||
+                  (selectedCommander
+                    ? `Aniversário ${selectedCommander.omName}`
+                    : 'Aniversário Cmt OM')
+                }
+                buildConfig={buildCommanderTemplateConfig}
+              />
+
               <p className="text-[11px] text-[#98A89F] leading-relaxed">
-                Alterações feitas aqui valem apenas para este comandante. O modelo oficial permanece intacto para os próximos cartões.
+                Alterações feitas aqui valem apenas para este comandante. Você também pode criar um novo modelo reutilizável a partir deste cartão.
               </p>
             </div>
           </div>

@@ -10,6 +10,7 @@ export interface CartaoModelsContextValue {
   selectBuiltinModel: (model: CartaoModel) => void;
   selectCustomTemplate: (templateId: string) => void;
   createNewFreeCard: () => void;
+  registerAndSelectTemplate: (template: CustomCardTemplate, openImmediately?: boolean) => void;
 }
 
 const CartaoModelsContext = createContext<CartaoModelsContextValue | null>(null);

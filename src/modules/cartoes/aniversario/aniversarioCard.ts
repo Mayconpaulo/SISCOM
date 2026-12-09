@@ -13,10 +13,19 @@ export const DEFAULT_ANIV_BODY_BATALHAO =
 export const DEFAULT_ANIV_BODY_ETERNO_CMT =
   'Os integrantes do 1° Batalhão de Infantaria Mecanizado (Escola) - Regimento Sampaio - "Os Punhos de Aço da 9ª de Guerra" cumprimentam o Eterno Comandante pelo transcurso de sua data natalícia, formulando votos de saúde e felicidade extensivos a sua digníssima família.';
 
+export const DEFAULT_ANIV_CMD_NAME = 'ALEX FERREIRA GOMES JÚNIOR - TC';
+export const DEFAULT_ANIV_CMD_TITLE =
+  'Comandante do 1º Batalhão de Infantaria Mecanizado (Escola)';
+
 export interface AniversarioCardData {
+  headerTitle?: string;
   recipientLine: string; // e.g. "AO SD INF JOSUE GAIBA COELHO"
   bodyText: string;
   dateLine: string; // e.g. "Quartel na Vila Militar, RJ, 5 de Novembro de 2026"
+  includeSignature?: boolean;
+  signatureScale?: number;
+  commanderName?: string;
+  commanderTitle?: string;
 }
 
 export const ANIV_METRICS = {
@@ -30,6 +39,9 @@ export const ANIV_METRICS = {
   innerH: ANIV_H_PX - 90,
   leftPatch: { x: 113, y: 88, w: 176, h: 246 },
   rightPatch: { x: 1311, y: 99, w: 185, h: 225 },
+  headerTitleY: 215,
+  headerTitleSize: 38,
+  headerTitleMaxW: 940,
   recipientY: 405,
   recipientSize: 36,
   recipientTracking: 3.2,
@@ -41,13 +53,35 @@ export const ANIV_METRICS = {
   dateY: 805,
   dateSize: 34,
   dateMaxW: 1220,
-  sigBox: { x: 800 - (245 * CARTAO_ASSET_RATIOS.assinaturaCmt) / 2, y: 828, w: 245 * CARTAO_ASSET_RATIOS.assinaturaCmt, h: 245 },
+  sigBox: {
+    x: 800 - (320 * CARTAO_ASSET_RATIOS.assinaturaCmt) / 2,
+    y: 936 - 320 * 0.62,
+    w: 320 * CARTAO_ASSET_RATIOS.assinaturaCmt,
+    h: 320,
+  },
   cmdNameY: 936,
   cmdNameSize: 35,
   cmdTitleY: 974,
   cmdTitleSize: 31,
   cmdMaxW: 1240,
 } as const;
+
+export function getAniversarioSignatureBox(signatureScale = 1): {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+} {
+  const safeScale = Math.max(0.5, Math.min(2.0, Number.isFinite(signatureScale) ? signatureScale : 1));
+  const h = 320 * safeScale;
+  const w = h * CARTAO_ASSET_RATIOS.assinaturaCmt;
+  return {
+    x: ANIV_W_PX / 2 - w / 2,
+    y: ANIV_METRICS.cmdNameY - h * 0.62,
+    w,
+    h,
+  };
+}
 
 let measureCanvas: HTMLCanvasElement | null = null;
 function getMeasureCtx(): CanvasRenderingContext2D | null {
@@ -282,6 +316,23 @@ export async function renderAniversarioCardCanvas(
     m.rightPatch.h
   );
 
+  // Optional header title between patches
+  const headerTitle = (card.headerTitle ?? '').trim();
+  if (headerTitle) {
+    ctx.fillStyle = '#111111';
+    ctx.textBaseline = 'middle';
+    drawTrackedCenteredText(
+      ctx,
+      headerTitle,
+      ANIV_W_PX / 2,
+      m.headerTitleY,
+      m.headerTitleMaxW,
+      (sz) => `700 ${sz}px "Times New Roman", Georgia, serif`,
+      m.headerTitleSize,
+      2.6
+    );
+  }
+
   // Recipient line (centered wide-tracked serif)
   ctx.fillStyle = '#111111';
   ctx.textBaseline = 'middle';
@@ -324,27 +375,39 @@ export async function renderAniversarioCardCanvas(
   }
   ctx.fillText(card.dateLine, ANIV_W_PX / 2, m.dateY);
 
-  // Handwritten signature + Commander name & title
-  ctx.drawImage(
-    assets.assinaturaCmt,
-    m.sigBox.x,
-    m.sigBox.y,
-    m.sigBox.w,
-    m.sigBox.h
-  );
+  // Handwritten signature (optional & resizable) + editable Commander name & title
+  if (card.includeSignature !== false) {
+    const sigBox = getAniversarioSignatureBox(card.signatureScale);
+    ctx.drawImage(assets.assinaturaCmt, sigBox.x, sigBox.y, sigBox.w, sigBox.h);
+  }
 
+  const cmdName = (card.commanderName ?? DEFAULT_ANIV_CMD_NAME).trim();
+  const cmdTitle = (card.commanderTitle ?? DEFAULT_ANIV_CMD_TITLE).trim();
   ctx.fillStyle = '#000000';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `700 ${m.cmdNameSize}px "Times New Roman", Georgia, serif`;
-  ctx.fillText('ALEX FERREIRA GOMES JÚNIOR - TC', ANIV_W_PX / 2, m.cmdNameY);
 
-  ctx.font = `400 ${m.cmdTitleSize}px "Times New Roman", Georgia, serif`;
-  ctx.fillText(
-    'Comandante do 1º Batalhão de Infantaria Mecanizado (Escola)',
-    ANIV_W_PX / 2,
-    m.cmdTitleY
-  );
+  if (cmdName) {
+    let nameSize: number = m.cmdNameSize;
+    ctx.font = `700 ${nameSize}px "Times New Roman", Georgia, serif`;
+    const nmW = ctx.measureText(cmdName).width;
+    if (nmW > m.cmdMaxW && nmW > 0) {
+      nameSize = Math.max(18, nameSize * (m.cmdMaxW / nmW));
+      ctx.font = `700 ${nameSize}px "Times New Roman", Georgia, serif`;
+    }
+    ctx.fillText(cmdName, ANIV_W_PX / 2, m.cmdNameY);
+  }
+
+  if (cmdTitle) {
+    let titleSize: number = m.cmdTitleSize;
+    ctx.font = `400 ${titleSize}px "Times New Roman", Georgia, serif`;
+    const ttW = ctx.measureText(cmdTitle).width;
+    if (ttW > m.cmdMaxW && ttW > 0) {
+      titleSize = Math.max(16, titleSize * (m.cmdMaxW / ttW));
+      ctx.font = `400 ${titleSize}px "Times New Roman", Georgia, serif`;
+    }
+    ctx.fillText(cmdTitle, ANIV_W_PX / 2, m.cmdTitleY);
+  }
 
   return canvas;
 }

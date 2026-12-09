@@ -7,9 +7,11 @@ import {
   Image as ImageIcon,
   Layers,
   MessageSquareText,
+  PenTool,
   Printer,
   RotateCcw,
   Ruler,
+  Type,
 } from 'lucide-react';
 import { PinchZoomSheetFrame } from '../../../shared/PinchZoomSheetFrame';
 import {
@@ -26,6 +28,9 @@ import {
   CartaoModelSwitcherSidebar,
   CartaoModelSwitcherTablet,
 } from '../shared/CartaoModelSwitcher';
+import { CommanderSignatureControls } from '../shared/CommanderSignatureControls';
+import { SaveAsTemplateButton } from '../shared/SaveAsTemplateButton';
+import { boasVindasToLivreConfig } from '../shared/cardTemplateConverters';
 import { SiscomAlert, SiscomSpinner } from '../../../shared/ui';
 import { BOAS_VINDAS_TITLE_PATH, BOAS_VINDAS_TITLE_VIEWBOX } from './boasVindasVectorTitle';
 import {
@@ -33,9 +38,13 @@ import {
   A4_W_MM,
   type BoasVindasConfig,
   computeCartaoLayout,
+  DEFAULT_BOAS_VINDAS_CMD_NAME,
+  DEFAULT_BOAS_VINDAS_CMD_TITLE,
   DEFAULT_BOAS_VINDAS_CONFIG,
   DEFAULT_BOAS_VINDAS_DATE,
+  DEFAULT_BOAS_VINDAS_HEADER_LINES,
   DEFAULT_BOAS_VINDAS_TEXT,
+  DEFAULT_BOAS_VINDAS_TITLE,
   fitBoasVindasBodyText,
   generateCartoesPdfBlob,
   generateCartoesPngBlob,
@@ -72,12 +81,27 @@ function loadInitialBoasVindasConfig(): BoasVindasConfig {
         ? Math.floor(bv.countPerPage)
         : DEFAULT_BOAS_VINDAS_CONFIG.countPerPage;
 
+    const rawSigScale = Number(bv?.signatureScale);
+    const signatureScale =
+      Number.isFinite(rawSigScale) && rawSigScale >= 0.5 && rawSigScale <= 2.0 ? rawSigScale : 1;
+
     return {
       cardWidthMm: widthMm,
       cardHeightMm: heightMm,
       countPerPage: Math.min(maxPerPage, rawCount),
+      headerLinesText:
+        typeof bv?.headerLinesText === 'string'
+          ? bv.headerLinesText
+          : DEFAULT_BOAS_VINDAS_HEADER_LINES,
+      titleText: typeof bv?.titleText === 'string' ? bv.titleText : DEFAULT_BOAS_VINDAS_TITLE,
       bodyText: typeof bv?.bodyText === 'string' ? bv.bodyText : DEFAULT_BOAS_VINDAS_TEXT,
       dateText: typeof bv?.dateText === 'string' ? bv.dateText : DEFAULT_BOAS_VINDAS_DATE,
+      includeSignature: typeof bv?.includeSignature === 'boolean' ? bv.includeSignature : true,
+      signatureScale,
+      commanderName:
+        typeof bv?.commanderName === 'string' ? bv.commanderName : DEFAULT_BOAS_VINDAS_CMD_NAME,
+      commanderTitle:
+        typeof bv?.commanderTitle === 'string' ? bv.commanderTitle : DEFAULT_BOAS_VINDAS_CMD_TITLE,
     };
   } catch {
     return DEFAULT_BOAS_VINDAS_CONFIG;
@@ -120,7 +144,10 @@ const BoasVindasCardSvgContent: React.FC<{
   config: BoasVindasConfig;
   clipId: string;
 }> = ({ cardW, cardH, config, clipId }) => {
-  const m = getBoasVindasCardMetrics(cardW, cardH);
+  const m = getBoasVindasCardMetrics(cardW, cardH, {
+    headerLinesText: config.headerLinesText,
+    signatureScale: config.signatureScale,
+  });
 
   // Watermark fit
   let wmW = m.innerW * 0.96;
@@ -136,8 +163,12 @@ const BoasVindasCardSvgContent: React.FC<{
   const dateText = config.dateText.trim();
   const dateFontMm = estimateSvgFittedFontSizeMm(dateText, m.dateSize, m.dateMaxW);
 
-  const cmdName = 'ALEX FERREIRA GOMES JÚNIOR - TC';
-  const cmdTitle = 'Comandante do 1º Batalhão de Infantaria Mecanizado (Escola)';
+  const cleanTitle = (config.titleText ?? DEFAULT_BOAS_VINDAS_TITLE).trim();
+  const useVectorTitle = cleanTitle.toUpperCase() === 'BOAS VINDAS';
+  const customTitleFontMm = estimateSvgFittedFontSizeMm(cleanTitle, 6.4 * m.unit, cardW * 0.78);
+
+  const cmdName = (config.commanderName ?? DEFAULT_BOAS_VINDAS_CMD_NAME).trim();
+  const cmdTitle = (config.commanderTitle ?? DEFAULT_BOAS_VINDAS_CMD_TITLE).trim();
   const cmdNameSize = estimateSvgFittedFontSizeMm(cmdName, m.cmdNameSize, m.cmdMaxW);
   const cmdTitleSize = estimateSvgFittedFontSizeMm(cmdTitle, m.cmdTitleSize, m.cmdMaxW);
 
@@ -237,16 +268,31 @@ const BoasVindasCardSvgContent: React.FC<{
         );
       })}
 
-      {/* Exact EngraversOldEnglishBT-Regular Vector Title */}
-      <svg
-        x={m.titleBox.x}
-        y={m.titleBox.y}
-        width={m.titleBox.w}
-        height={m.titleBox.h}
-        viewBox={BOAS_VINDAS_TITLE_VIEWBOX}
-      >
-        <path d={BOAS_VINDAS_TITLE_PATH} fill="#000000" />
-      </svg>
+      {/* Editable Title (ornate vector for "BOAS VINDAS", bold serif when customized) */}
+      {useVectorTitle ? (
+        <svg
+          x={m.titleBox.x}
+          y={m.titleBox.y}
+          width={m.titleBox.w}
+          height={m.titleBox.h}
+          viewBox={BOAS_VINDAS_TITLE_VIEWBOX}
+        >
+          <path d={BOAS_VINDAS_TITLE_PATH} fill="#000000" />
+        </svg>
+      ) : cleanTitle ? (
+        <text
+          x={cardW / 2}
+          y={m.titleBox.y + m.titleBox.h / 2}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill="#000000"
+          fontFamily="'Times New Roman', Georgia, serif"
+          fontWeight={700}
+          fontSize={customTitleFontMm}
+        >
+          {cleanTitle}
+        </text>
+      ) : null}
 
       {/* Editable Welcome Body Text (justified edge-to-edge inside red border) */}
       {fitted.lines.map((line, idx) => (
@@ -287,39 +333,45 @@ const BoasVindasCardSvgContent: React.FC<{
         </text>
       )}
 
-      {/* Commander Handwritten Signature */}
-      <image
-        href={CARTOES_ASSETS.assinaturaCmt}
-        x={m.sigBox.x}
-        y={m.sigBox.y}
-        width={m.sigBox.w}
-        height={m.sigBox.h}
-      />
+      {/* Commander Handwritten Signature (optional & resizable) */}
+      {config.includeSignature !== false && (
+        <image
+          href={CARTOES_ASSETS.assinaturaCmt}
+          x={m.sigBox.x}
+          y={m.sigBox.y}
+          width={m.sigBox.w}
+          height={m.sigBox.h}
+        />
+      )}
 
-      <text
-        x={cardW / 2}
-        y={m.cmdNameY}
-        textAnchor="middle"
-        dominantBaseline="central"
-        fill="#000000"
-        fontFamily="'Times New Roman', Georgia, serif"
-        fontWeight={700}
-        fontSize={cmdNameSize}
-      >
-        {cmdName}
-      </text>
-      <text
-        x={cardW / 2}
-        y={m.cmdTitleY}
-        textAnchor="middle"
-        dominantBaseline="central"
-        fill="#000000"
-        fontFamily="'Times New Roman', Georgia, serif"
-        fontWeight={400}
-        fontSize={cmdTitleSize}
-      >
-        {cmdTitle}
-      </text>
+      {cmdName && (
+        <text
+          x={cardW / 2}
+          y={m.cmdNameY}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill="#000000"
+          fontFamily="'Times New Roman', Georgia, serif"
+          fontWeight={700}
+          fontSize={cmdNameSize}
+        >
+          {cmdName}
+        </text>
+      )}
+      {cmdTitle && (
+        <text
+          x={cardW / 2}
+          y={m.cmdTitleY}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill="#000000"
+          fontFamily="'Times New Roman', Georgia, serif"
+          fontWeight={400}
+          fontSize={cmdTitleSize}
+        >
+          {cmdTitle}
+        </text>
+      )}
 
       {/* Bottom-right Army Crest + Red/Blue Ribbon strictly inside outer blue border */}
       <g clipPath={`url(#${innerClipId})`}>
@@ -351,11 +403,29 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [capNotice, setCapNotice] = useState<string | null>(null);
   const [tabletDrawer, setTabletDrawer] = useState<
-    'medidas' | 'quantidade' | 'mensagem' | null
+    'medidas' | 'quantidade' | 'mensagem' | 'assinatura' | null
   >(null);
-  const toggleTabletDrawer = (key: 'medidas' | 'quantidade' | 'mensagem') => {
+  const toggleTabletDrawer = (key: 'medidas' | 'quantidade' | 'mensagem' | 'assinatura') => {
     setTabletDrawer((prev) => (prev === key ? null : key));
   };
+
+  const isTextModified = useMemo(
+    () =>
+      config.headerLinesText !== DEFAULT_BOAS_VINDAS_HEADER_LINES ||
+      config.titleText !== DEFAULT_BOAS_VINDAS_TITLE ||
+      config.bodyText !== DEFAULT_BOAS_VINDAS_TEXT ||
+      config.commanderName !== DEFAULT_BOAS_VINDAS_CMD_NAME ||
+      config.commanderTitle !== DEFAULT_BOAS_VINDAS_CMD_TITLE ||
+      !config.includeSignature ||
+      Math.abs(config.signatureScale - 1) > 0.01,
+    [config]
+  );
+
+  const suggestedTemplateName = useMemo(() => {
+    const t = config.titleText.trim();
+    if (t && t.toUpperCase() !== 'BOAS VINDAS') return t.slice(0, 60);
+    return 'Boas-Vindas Personalizado';
+  }, [config.titleText]);
 
   useEffect(() => {
     try {
@@ -613,15 +683,60 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
       };
     }
 
+    if (tabletDrawer === 'assinatura') {
+      return {
+        title: 'Assinatura & Modelo',
+        anchor: 'bottom',
+        onClose: () => setTabletDrawer(null),
+        content: (
+          <div className="space-y-4">
+            <CommanderSignatureControls
+              compact
+              includeSignature={config.includeSignature}
+              onIncludeSignatureChange={(next) =>
+                setConfig((prev) => ({ ...prev, includeSignature: next }))
+              }
+              signatureScale={config.signatureScale}
+              onSignatureScaleChange={(next) =>
+                setConfig((prev) => ({ ...prev, signatureScale: next }))
+              }
+              signerName={config.commanderName}
+              onSignerNameChange={(next) =>
+                setConfig((prev) => ({ ...prev, commanderName: next }))
+              }
+              signerTitle={config.commanderTitle}
+              onSignerTitleChange={(next) =>
+                setConfig((prev) => ({ ...prev, commanderTitle: next }))
+              }
+              defaultSignerName={DEFAULT_BOAS_VINDAS_CMD_NAME}
+              defaultSignerTitle={DEFAULT_BOAS_VINDAS_CMD_TITLE}
+            />
+            <div className="pt-3 border-t border-white/10">
+              <SaveAsTemplateButton
+                isModified={isTextModified}
+                suggestedName={suggestedTemplateName}
+                buildConfig={() => boasVindasToLivreConfig(config)}
+              />
+            </div>
+          </div>
+        ),
+      };
+    }
+
     return {
-      title: 'Mensagem do Cartão',
+      title: 'Textos do Cartão',
       anchor: 'bottom',
       onClose: () => setTabletDrawer(null),
       headerAction: (
         <button
           type="button"
           onClick={() =>
-            setConfig((prev) => ({ ...prev, bodyText: DEFAULT_BOAS_VINDAS_TEXT }))
+            setConfig((prev) => ({
+              ...prev,
+              headerLinesText: DEFAULT_BOAS_VINDAS_HEADER_LINES,
+              titleText: DEFAULT_BOAS_VINDAS_TITLE,
+              bodyText: DEFAULT_BOAS_VINDAS_TEXT,
+            }))
           }
           className="min-h-[32px] px-2.5 rounded-lg inline-flex items-center gap-1 text-xs text-[#83B499] hover:text-[#F4E6C4] bg-white/[0.05] border border-white/[0.1] cursor-pointer"
         >
@@ -630,19 +745,43 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
         </button>
       ),
       content: (
-        <div className="space-y-2">
-          <textarea
-            rows={5}
-            aria-label="Mensagem de boas-vindas"
-            value={config.bodyText}
-            onChange={(e) => setConfig((prev) => ({ ...prev, bodyText: e.target.value }))}
-            className="siscom-input !min-h-[120px] py-2.5 text-xs sm:text-sm leading-relaxed resize-y"
-          />
-          {bodyFitInfo.shrunk && (
-            <p className="text-[11px] text-[#83B499]">
-              Ajustado ({bodyFitInfo.lineCount} linhas)
-            </p>
-          )}
+        <div className="space-y-3">
+          <label className="block space-y-1">
+            <span className="siscom-field-label !text-[11px]">Título</span>
+            <input
+              type="text"
+              value={config.titleText}
+              onChange={(e) => setConfig((prev) => ({ ...prev, titleText: e.target.value }))}
+              placeholder={DEFAULT_BOAS_VINDAS_TITLE}
+              className="siscom-input !min-h-[38px] text-xs"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="siscom-field-label !text-[11px]">Cabeçalho institucional</span>
+            <textarea
+              rows={3}
+              value={config.headerLinesText}
+              onChange={(e) => setConfig((prev) => ({ ...prev, headerLinesText: e.target.value }))}
+              className="siscom-input !min-h-[76px] py-2 text-xs leading-snug resize-y"
+            />
+          </label>
+
+          <div className="space-y-1.5">
+            <span className="siscom-field-label !text-[11px]">Mensagem</span>
+            <textarea
+              rows={4}
+              aria-label="Mensagem de boas-vindas"
+              value={config.bodyText}
+              onChange={(e) => setConfig((prev) => ({ ...prev, bodyText: e.target.value }))}
+              className="siscom-input !min-h-[100px] py-2 text-xs sm:text-sm leading-relaxed resize-y"
+            />
+            {bodyFitInfo.shrunk && (
+              <p className="text-[11px] text-[#83B499]">
+                Ajustado ({bodyFitInfo.lineCount} linhas)
+              </p>
+            )}
+          </div>
         </div>
       ),
     };
@@ -761,17 +900,25 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
               onClick={() => toggleTabletDrawer('mensagem')}
               icon={<MessageSquareText className="w-3.5 h-3.5 text-[#E5C17B]" />}
             >
-              Mensagem
+              Textos
             </TabletRibbonButton>
 
             <TabletRibbonButton
-              onClick={() =>
-                setConfig((prev) => ({ ...prev, bodyText: DEFAULT_BOAS_VINDAS_TEXT }))
-              }
-              icon={<RotateCcw className="w-3.5 h-3.5 text-[#83B499]" />}
+              chevron
+              open={tabletDrawer === 'assinatura'}
+              onClick={() => toggleTabletDrawer('assinatura')}
+              icon={<PenTool className="w-3.5 h-3.5 text-[#E5C17B]" />}
+              badge={config.includeSignature ? `${Math.round(config.signatureScale * 100)}%` : 'Off'}
             >
-              Padrão
+              Assinatura
             </TabletRibbonButton>
+
+            <SaveAsTemplateButton
+              compact
+              isModified={isTextModified}
+              suggestedName={suggestedTemplateName}
+              buildConfig={() => boasVindasToLivreConfig(config)}
+            />
           </TabletRibbonGroup>
         </TabletRibbonRow>
       }
@@ -952,15 +1099,87 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
         <div className="metal-surface lg:bg-transparent lg:border-0 lg:shadow-none rounded-xl lg:rounded-none p-4 sm:p-5 lg:p-1 space-y-5">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.07]">
           <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E5C17B]">
-            Texto do Cartão
+            Textos &amp; Assinatura
           </span>
           <span className="font-mono text-[10px] text-[#98A89F]">
             {layout.effectiveCount}× · A4
           </span>
         </div>
 
+        <SaveAsTemplateButton
+          isModified={isTextModified}
+          suggestedName={suggestedTemplateName}
+          buildConfig={() => boasVindasToLivreConfig(config)}
+        />
+
+        {/* Editable Title */}
+        <section className="space-y-2 border-t border-white/8 pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="cartao-titulo-input"
+              className="siscom-field-label flex items-center gap-1.5"
+            >
+              <Type className="w-3.5 h-3.5 text-[#83B499]" />
+              Título
+            </label>
+            {config.titleText !== DEFAULT_BOAS_VINDAS_TITLE && (
+              <button
+                type="button"
+                onClick={() =>
+                  setConfig((prev) => ({ ...prev, titleText: DEFAULT_BOAS_VINDAS_TITLE }))
+                }
+                className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#A8D6BC] transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Padrão
+              </button>
+            )}
+          </div>
+
+          <input
+            id="cartao-titulo-input"
+            type="text"
+            value={config.titleText}
+            onChange={(e) => setConfig((prev) => ({ ...prev, titleText: e.target.value }))}
+            placeholder={DEFAULT_BOAS_VINDAS_TITLE}
+            className="siscom-input text-sm"
+          />
+        </section>
+
+        {/* Editable Institutional Header */}
+        <section className="space-y-2 border-t border-white/8 pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="cartao-cabecalho-input" className="siscom-field-label">
+              Cabeçalho institucional
+            </label>
+            {config.headerLinesText !== DEFAULT_BOAS_VINDAS_HEADER_LINES && (
+              <button
+                type="button"
+                onClick={() =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    headerLinesText: DEFAULT_BOAS_VINDAS_HEADER_LINES,
+                  }))
+                }
+                className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#A8D6BC] transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Padrão
+              </button>
+            )}
+          </div>
+
+          <textarea
+            id="cartao-cabecalho-input"
+            rows={4}
+            value={config.headerLinesText}
+            onChange={(e) => setConfig((prev) => ({ ...prev, headerLinesText: e.target.value }))}
+            className="siscom-input !min-h-[88px] py-2 text-[11px] leading-snug resize-y"
+          />
+        </section>
+
         {/* Editable Date */}
-        <section className="space-y-2.5">
+        <section className="space-y-2.5 border-t border-white/8 pt-4">
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="cartao-data-input"
@@ -974,7 +1193,7 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
               onClick={() =>
                 setConfig((prev) => ({ ...prev, dateText: formatTodayQuartelDate() }))
               }
-              className="text-[11px] text-[#E5C17B] hover:text-[#F4E6C4] transition-colors"
+              className="text-[11px] text-[#E5C17B] hover:text-[#F4E6C4] transition-colors cursor-pointer"
             >
               Hoje
             </button>
@@ -1001,7 +1220,7 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
               onClick={() =>
                 setConfig((prev) => ({ ...prev, bodyText: DEFAULT_BOAS_VINDAS_TEXT }))
               }
-              className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#A8D6BC] transition-colors"
+              className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#A8D6BC] transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
               Padrão
@@ -1010,16 +1229,40 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
 
           <textarea
             id="cartao-texto-input"
-            rows={6}
+            rows={5}
             value={config.bodyText}
             onChange={(e) => setConfig((prev) => ({ ...prev, bodyText: e.target.value }))}
-            className="siscom-input !min-h-[140px] py-2.5 text-xs sm:text-sm leading-relaxed resize-y"
+            className="siscom-input !min-h-[124px] py-2.5 text-xs sm:text-sm leading-relaxed resize-y"
           />
           {bodyFitInfo.shrunk && (
             <p className="text-[11px] text-[#83B499]">
               Ajustado ({bodyFitInfo.lineCount} linhas)
             </p>
           )}
+        </section>
+
+        {/* Commander Signature Toggle, Scale & Editable Name/Title */}
+        <section className="border-t border-white/8 pt-4">
+          <CommanderSignatureControls
+            includeSignature={config.includeSignature}
+            onIncludeSignatureChange={(next) =>
+              setConfig((prev) => ({ ...prev, includeSignature: next }))
+            }
+            signatureScale={config.signatureScale}
+            onSignatureScaleChange={(next) =>
+              setConfig((prev) => ({ ...prev, signatureScale: next }))
+            }
+            signerName={config.commanderName}
+            onSignerNameChange={(next) =>
+              setConfig((prev) => ({ ...prev, commanderName: next }))
+            }
+            signerTitle={config.commanderTitle}
+            onSignerTitleChange={(next) =>
+              setConfig((prev) => ({ ...prev, commanderTitle: next }))
+            }
+            defaultSignerName={DEFAULT_BOAS_VINDAS_CMD_NAME}
+            defaultSignerTitle={DEFAULT_BOAS_VINDAS_CMD_TITLE}
+          />
         </section>
 
         <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between text-[11px] text-[#98A89F]">

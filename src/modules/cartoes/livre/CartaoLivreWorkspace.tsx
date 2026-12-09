@@ -157,7 +157,7 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
   const {
     activeTemplateId,
     templates,
-    selectCustomTemplate,
+    registerAndSelectTemplate,
     createNewFreeCard,
   } = useCartaoModels();
 
@@ -434,7 +434,7 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
       } else {
         const created = await createCustomCardTemplate(trimmed, config, account);
         setSaveModalMode(null);
-        selectCustomTemplate(created.id);
+        registerAndSelectTemplate(created, true);
         setStatusNotice({
           tone: 'success',
           text: `Modelo "${created.name}" salvo! Ele já aparece na lista de modelos.`,
@@ -1631,23 +1631,40 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
           </label>
 
           {config.includeCommanderSignature && (
-            <label className="block space-y-1">
+            <div className="siscom-liquid-subcard rounded-lg px-3 py-2.5 space-y-2">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[#98A89F]">Tamanho da rubrica</span>
-                <span className="font-mono text-[#E5C17B]">
-                  {Math.round(config.signatureScale * 100)}%
-                </span>
+                <span className="text-[#B8B3A6]">Tamanho da assinatura</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-semibold text-[#E5C17B]">
+                    {Math.round(config.signatureScale * 100)}%
+                  </span>
+                  {Math.abs(config.signatureScale - 1) > 0.01 && (
+                    <button
+                      type="button"
+                      onClick={() => updateConfig({ signatureScale: 1 })}
+                      className="text-[10px] text-[#83B499] hover:text-[#F4E6C4] underline cursor-pointer"
+                    >
+                      100%
+                    </button>
+                  )}
+                </div>
               </div>
               <input
                 type="range"
+                aria-label="Tamanho da assinatura do Comandante"
                 min={0.5}
                 max={2.0}
                 step={0.05}
                 value={config.signatureScale}
                 onChange={(e) => updateConfig({ signatureScale: Number(e.target.value) })}
-                className="w-full accent-[#C9A961] cursor-pointer"
+                className="w-full accent-[#E5C17B] cursor-pointer"
               />
-            </label>
+              <div className="flex items-center justify-between text-[10px] font-mono text-[#7C8D84]">
+                <span>50%</span>
+                <span>100%</span>
+                <span>200%</span>
+              </div>
+            </div>
           )}
 
           <div className="space-y-2 border-t border-white/8 pt-3">
@@ -1875,6 +1892,12 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             )}
           </div>
 
+          {isDirtyTemplate && (
+            <p className="text-[11px] leading-snug text-[#F4E3B8]">
+              Texto alterado: atualize este modelo ou crie um novo modelo a partir das suas edições.
+            </p>
+          )}
+
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -1893,10 +1916,14 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             <button
               type="button"
               onClick={openCreateTemplateModal}
-              className="min-h-[34px] px-2.5 rounded-lg border border-white/14 bg-white/[0.06] hover:bg-white/[0.12] text-[#E4EAE6] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                isDirtyTemplate
+                  ? 'border-[#E5C17B]/60 bg-[#C9A961]/25 hover:bg-[#C9A961]/35 text-[#FFF2D1]'
+                  : 'border-white/14 bg-white/[0.06] hover:bg-white/[0.12] text-[#E4EAE6]'
+              }`}
             >
               <CopyPlus className="w-3.5 h-3.5" />
-              <span>Como novo</span>
+              <span>Criar novo</span>
             </button>
 
             <button

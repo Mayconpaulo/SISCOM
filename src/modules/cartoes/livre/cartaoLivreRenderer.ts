@@ -175,7 +175,7 @@ export function getCartaoLivreMetrics(config: CartaoLivreConfig): CartaoLivreMet
 
   // Signature block metrics
   const sigCenterX = cardW / 2 + config.signatureOffsetX;
-  const sigH = cardH * 0.168 * config.signatureScale;
+  const sigH = cardH * 0.245 * config.signatureScale;
   const sigW = sigH * CARTAO_ASSET_RATIOS.assinaturaCmt;
   const signerNameSizeMm = 2.4 * unit * config.signerSizeScale;
   const signerTitleSizeMm = 2.05 * unit * config.signerSizeScale;
@@ -185,7 +185,7 @@ export function getCartaoLivreMetrics(config: CartaoLivreConfig): CartaoLivreMet
 
   const sigImgBox = {
     x: sigCenterX - sigW / 2,
-    y: signerNameY - sigH + 1.8 * unit,
+    y: signerNameY - sigH * 0.82,
     w: sigW,
     h: sigH,
   };

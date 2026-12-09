@@ -1,5 +1,5 @@
 import { ANIV_H_PX, ANIV_METRICS, ANIV_W_PX } from './aniversarioCard';
-import { CARTOES_ASSETS } from '../shared/cartoesAssets';
+import { CARTAO_ASSET_RATIOS, CARTOES_ASSETS } from '../shared/cartoesAssets';
 import type {
   CommanderCardBlockKey,
   CommanderCardConfig,
@@ -398,15 +398,17 @@ export async function renderCommanderCardToCanvas(
   );
   if (dateRect) bounds.dateLine = dateRect;
 
-  // 7. Handwritten Signature Image (optional)
+  // 7. Handwritten Signature Image (optional & resizable)
   if (config.showSignatureImage) {
-    ctx.drawImage(
-      assets.assinaturaCmt,
-      m.sigBox.x,
-      m.sigBox.y,
-      m.sigBox.w,
-      m.sigBox.h
+    const safeSigScale = Math.max(
+      0.5,
+      Math.min(2.0, Number.isFinite(config.signatureScale) ? config.signatureScale : 1)
     );
+    const sigH = 320 * safeSigScale;
+    const sigW = sigH * CARTAO_ASSET_RATIOS.assinaturaCmt;
+    const sigX = ANIV_W_PX / 2 + config.styles.signerName.offsetX - sigW / 2;
+    const sigY = m.cmdNameY + config.styles.signerName.offsetY - sigH * 0.62;
+    ctx.drawImage(assets.assinaturaCmt, sigX, sigY, sigW, sigH);
   }
 
   // 8. Signer Name

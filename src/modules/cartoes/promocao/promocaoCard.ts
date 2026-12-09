@@ -64,8 +64,10 @@ export interface PromocaoBatchConfig {
   cardWidthMm: number;
   cardHeightMm: number;
   cardsPerPage: number;
+  headerTitle: string;
   bodyText: string;
   includeSignature: boolean;
+  signatureScale: number;
   commanderName: string;
   commanderTitle: string;
   cards: PromocaoRecipientCard[];
@@ -107,8 +109,10 @@ export const DEFAULT_PROMOCAO_BATCH_CONFIG: PromocaoBatchConfig = {
   cardWidthMm: 134,
   cardHeightMm: 95,
   cardsPerPage: 4,
+  headerTitle: '',
   bodyText: DEFAULT_PROMOCAO_BODY,
   includeSignature: true,
+  signatureScale: 1,
   commanderName: PROMOCAO_DEFAULT_COMMANDER_NAME,
   commanderTitle: PROMOCAO_DEFAULT_COMMANDER_TITLE,
   cards: [createDefaultPromocaoCard({ id: 'promo_initial_1' })],
@@ -345,6 +349,9 @@ export interface PromocaoCardMetrics {
   innerH: number;
   leftPatch: { x: number; y: number; w: number; h: number };
   rightPatch: { x: number; y: number; w: number; h: number };
+  headerTitleY: number;
+  headerTitleSize: number;
+  headerTitleMaxW: number;
   recipientY: number;
   recipientSize: number;
   recipientTracking: number;
@@ -364,7 +371,11 @@ export interface PromocaoCardMetrics {
   cmdMaxW: number;
 }
 
-export function getPromocaoCardMetrics(cardW: number, cardH: number): PromocaoCardMetrics {
+export function getPromocaoCardMetrics(
+  cardW: number,
+  cardH: number,
+  signatureScale = 1
+): PromocaoCardMetrics {
   const sx = cardW / 1600;
   const sy = cardH / 1135;
   const unit = Math.min(sx, sy);
@@ -394,11 +405,16 @@ export function getPromocaoCardMetrics(cardW: number, cardH: number): PromocaoCa
     h: rightPatchH,
   };
 
-  const sigH = 245 * unit;
+  const safeSigScale = Math.max(
+    0.5,
+    Math.min(2.0, Number.isFinite(signatureScale) ? signatureScale : 1)
+  );
+  const cmdNameY = 936 * sy;
+  const sigH = 320 * unit * safeSigScale;
   const sigW = sigH * CARTAO_ASSET_RATIOS.assinaturaCmt;
   const sigBox = {
     x: cardW / 2 - sigW / 2,
-    y: 828 * sy,
+    y: cmdNameY - sigH * 0.62,
     w: sigW,
     h: sigH,
   };
@@ -413,6 +429,9 @@ export function getPromocaoCardMetrics(cardW: number, cardH: number): PromocaoCa
     innerH,
     leftPatch,
     rightPatch,
+    headerTitleY: 215 * sy,
+    headerTitleSize: 38 * unit,
+    headerTitleMaxW: cardW * 0.56,
     recipientY: 405 * sy,
     recipientSize: 36 * unit,
     recipientTracking: 3.2 * unit,
@@ -425,7 +444,7 @@ export function getPromocaoCardMetrics(cardW: number, cardH: number): PromocaoCa
     dateSize: 34 * unit,
     dateMaxW: cardW * 0.78,
     sigBox,
-    cmdNameY: 936 * sy,
+    cmdNameY,
     cmdNameSize: 35 * unit,
     cmdTitleY: 976 * sy,
     cmdTitleSize: 31 * unit,
@@ -659,7 +678,7 @@ function drawSinglePromocaoCardOnCanvas(
 ) {
   const wPx = cardW * pxPerMm;
   const hPx = cardH * pxPerMm;
-  const m = getPromocaoCardMetrics(cardW, cardH);
+  const m = getPromocaoCardMetrics(cardW, cardH, sharedConfig.signatureScale);
 
   ctx.save();
   ctx.beginPath();
@@ -714,6 +733,22 @@ function drawSinglePromocaoCardOnCanvas(
     m.rightPatch.w * pxPerMm,
     m.rightPatch.h * pxPerMm
   );
+
+  // Optional Header Title between patches
+  const headerTitleLine = (sharedConfig.headerTitle ?? '').trim();
+  if (headerTitleLine) {
+    ctx.fillStyle = '#0F172A';
+    ctx.textBaseline = 'middle';
+    drawFittedCenteredText(
+      ctx,
+      headerTitleLine,
+      wPx / 2,
+      m.headerTitleY * pxPerMm,
+      m.headerTitleMaxW * pxPerMm,
+      (sz) => `700 ${sz}px "Times New Roman", Georgia, serif`,
+      m.headerTitleSize * pxPerMm
+    );
+  }
 
   // Recipient line with bold Nome de Guerra
   const { segments } = buildPromocaoRecipientSegments(card);
@@ -773,27 +808,33 @@ function drawSinglePromocaoCardOnCanvas(
     );
   }
 
-  // Commander Name & Title
+  // Commander Name & Title (blankable)
+  const cmdName = sharedConfig.commanderName.trim();
+  const cmdTitle = sharedConfig.commanderTitle.trim();
   ctx.fillStyle = '#000000';
   ctx.textBaseline = 'middle';
-  drawFittedCenteredText(
-    ctx,
-    sharedConfig.commanderName.trim() || PROMOCAO_DEFAULT_COMMANDER_NAME,
-    wPx / 2,
-    m.cmdNameY * pxPerMm,
-    m.cmdMaxW * pxPerMm,
-    (sz) => `700 ${sz}px "Times New Roman", Georgia, serif`,
-    m.cmdNameSize * pxPerMm
-  );
-  drawFittedCenteredText(
-    ctx,
-    sharedConfig.commanderTitle.trim() || PROMOCAO_DEFAULT_COMMANDER_TITLE,
-    wPx / 2,
-    m.cmdTitleY * pxPerMm,
-    m.cmdMaxW * pxPerMm,
-    (sz) => `400 ${sz}px "Times New Roman", Georgia, serif`,
-    m.cmdTitleSize * pxPerMm
-  );
+  if (cmdName) {
+    drawFittedCenteredText(
+      ctx,
+      cmdName,
+      wPx / 2,
+      m.cmdNameY * pxPerMm,
+      m.cmdMaxW * pxPerMm,
+      (sz) => `700 ${sz}px "Times New Roman", Georgia, serif`,
+      m.cmdNameSize * pxPerMm
+    );
+  }
+  if (cmdTitle) {
+    drawFittedCenteredText(
+      ctx,
+      cmdTitle,
+      wPx / 2,
+      m.cmdTitleY * pxPerMm,
+      m.cmdMaxW * pxPerMm,
+      (sz) => `400 ${sz}px "Times New Roman", Georgia, serif`,
+      m.cmdTitleSize * pxPerMm
+    );
+  }
 
   ctx.restore();
 }

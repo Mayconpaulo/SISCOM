@@ -1,4 +1,4 @@
-import { CARTOES_ASSETS } from '../shared/cartoesAssets';
+import { CARTAO_ASSET_RATIOS, CARTOES_ASSETS } from '../shared/cartoesAssets';
 
 export type PesamesPrefix = 'AO' | 'À' | 'NENHUM';
 export type PesamesPhotoMode = 'sem_foto' | 'com_foto';
@@ -31,6 +31,7 @@ export const PESAMES_CROSS = {
   barYOffset: -7.5,
 } as const;
 
+export const PESAMES_HEADER_TITLE_Y_PX = 746;
 export const PESAMES_RECIPIENT_Y_PX = 815;
 
 export const PESAMES_MESSAGE_BOX = {
@@ -39,12 +40,46 @@ export const PESAMES_MESSAGE_BOX = {
   maxHeight: 610,
 } as const;
 
+export const PESAMES_MESSAGE_BOX_WITH_FOOTER = {
+  centerY: 1170,
+  maxWidth: 930,
+  maxHeight: 435,
+} as const;
+
+export const PESAMES_DATE_Y_PX = 1412;
+export const PESAMES_SIGNER_NAME_Y_PX = 1525;
+export const PESAMES_SIGNER_TITLE_Y_PX = 1564;
+
 export const PESAMES_CREST_BOX = {
   x: 479,
   y: 1645,
   width: 122,
   height: 169,
 } as const;
+
+export const DEFAULT_PESAMES_SIGNER_NAME = 'ALEX FERREIRA GOMES JÚNIOR - TC';
+export const DEFAULT_PESAMES_SIGNER_TITLE =
+  'Comandante do 1º Batalhão de Infantaria Mecanizado (Escola)';
+
+export function getPesamesSignatureBox(signatureScale = 1): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} {
+  const safeScale = Math.max(
+    0.5,
+    Math.min(2.0, Number.isFinite(signatureScale) ? signatureScale : 1)
+  );
+  const height = 215 * safeScale;
+  const width = height * CARTAO_ASSET_RATIOS.assinaturaCmt;
+  return {
+    x: PESAMES_W_PX / 2 - width / 2,
+    y: PESAMES_SIGNER_NAME_Y_PX - height * 0.65,
+    width,
+    height,
+  };
+}
 
 export const PESAMES_CIRCLE_OFFSET_BOUNDS = {
   minX: -360,
@@ -64,9 +99,15 @@ export const DEFAULT_PESAMES_MESSAGE =
   'Receba nossos mais sinceros sentimentos pela sua perda. O 1° Batalhão de Infantaria Mecanizado (Escola) lamenta profundamente este momento difícil e se coloca à disposição para o que for necessário. Esperamos que encontre forças na união de seus familiares e amigos para atravessar este período de luto com serenidade. Conte com nosso apoio e respeito.';
 
 export interface PesamesCardData {
+  headerTitle?: string;
   prefix: PesamesPrefix;
   recipientName: string;
   messageText: string;
+  dateText?: string;
+  includeSignature?: boolean;
+  signatureScale?: number;
+  signerName?: string;
+  signerTitle?: string;
   photoMode: PesamesPhotoMode;
   photoUrl: string | null;
   photoNaturalW: number;
@@ -263,7 +304,11 @@ const PESAMES_BASE_MESSAGE_FONT_PX = 45;
  * Wraps and auto-fits the condolence message inside PESAMES_MESSAGE_BOX (Story 9:16 space).
  * Preserves intentional line breaks and centers the block vertically.
  */
-export function fitPesamesMessageText(rawMessage: string): FittedPesamesMessage {
+export function fitPesamesMessageText(
+  rawMessage: string,
+  hasFooterBlock = false
+): FittedPesamesMessage {
+  const box = hasFooterBlock ? PESAMES_MESSAGE_BOX_WITH_FOOTER : PESAMES_MESSAGE_BOX;
   const normalized = rawMessage.replace(/\r\n?/g, '\n');
   if (!normalized.trim()) {
     return {
@@ -344,7 +389,7 @@ export function fitPesamesMessageText(rawMessage: string): FittedPesamesMessage 
 
   for (let size = PESAMES_BASE_MESSAGE_FONT_PX; size >= 18; size -= 1) {
     const attempt = wrapForSize(size);
-    if (attempt.totalH <= PESAMES_MESSAGE_BOX.maxHeight) {
+    if (attempt.totalH <= box.maxHeight) {
       chosenSize = size;
       chosen = attempt;
       break;
@@ -352,7 +397,7 @@ export function fitPesamesMessageText(rawMessage: string): FittedPesamesMessage 
   }
 
   const blankH = chosenSize * 0.7;
-  let cursorY = PESAMES_MESSAGE_BOX.centerY - chosen.totalH / 2;
+  let cursorY = box.centerY - chosen.totalH / 2;
   const lines: FittedPesamesMessageLine[] = [];
 
   for (const item of chosen.items) {
@@ -417,10 +462,11 @@ export async function renderPesamesCardCanvas(card: PesamesCardData): Promise<HT
     await document.fonts.ready;
   }
 
-  const [bgImg, crestImg, photoImg] = await Promise.all([
+  const [bgImg, crestImg, photoImg, sigImg] = await Promise.all([
     loadImage(PESAMES_BG_ASSET),
     loadImage(CARTOES_ASSETS.distintivo1BiMec),
     card.photoMode === 'com_foto' && card.photoUrl ? loadImage(card.photoUrl) : Promise.resolve(null),
+    card.includeSignature ? loadImage(CARTOES_ASSETS.assinaturaCmt) : Promise.resolve(null),
   ]);
 
   const canvas = document.createElement('canvas');
@@ -509,6 +555,27 @@ export async function renderPesamesCardCanvas(card: PesamesCardData): Promise<HT
     ctx.restore();
   }
 
+  // Optional Header Title above recipient
+  const headerTitleClean = (card.headerTitle ?? '').trim().toUpperCase();
+  if (headerTitleClean) {
+    ctx.fillStyle = '#FFFFFF';
+    let titleSize = 30;
+    const maxTitleW = 920;
+    ctx.font = `600 ${titleSize}px "Plus Jakarta Sans", "Manrope", Arial, sans-serif`;
+    const baseW = ctx.measureText(headerTitleClean).width + Math.max(0, headerTitleClean.length - 1) * 3.5;
+    if (baseW > maxTitleW && baseW > 0) {
+      titleSize = Math.max(18, titleSize * (maxTitleW / baseW));
+    }
+    drawTrackedLineCanvas(
+      ctx,
+      headerTitleClean,
+      PESAMES_W_PX / 2,
+      PESAMES_HEADER_TITLE_Y_PX,
+      titleSize,
+      Math.max(1.2, titleSize * 0.11)
+    );
+  }
+
   // Optional Recipient line ("À ..." / "AO ..." / free text)
   const recipientLine = formatPesamesRecipientLine(card.prefix, card.recipientName);
   if (recipientLine) {
@@ -558,8 +625,15 @@ export async function renderPesamesCardCanvas(card: PesamesCardData): Promise<HT
     PESAMES_CROSS.thickness
   );
 
+  const dateLine = (card.dateText ?? '').trim();
+  const signerNameLine = (card.signerName ?? '').trim();
+  const signerTitleLine = (card.signerTitle ?? '').trim();
+  const hasFooterBlock = Boolean(
+    card.includeSignature || dateLine || signerNameLine || signerTitleLine
+  );
+
   // Editable condolence message body
-  const fittedMessage = fitPesamesMessageText(card.messageText);
+  const fittedMessage = fitPesamesMessageText(card.messageText, hasFooterBlock);
   if (fittedMessage.lines.length > 0) {
     ctx.fillStyle = '#FFFFFF';
     ctx.font = `400 ${fittedMessage.fontSizePx}px "Plus Jakarta Sans", "Manrope", Arial, sans-serif`;
@@ -568,6 +642,66 @@ export async function renderPesamesCardCanvas(card: PesamesCardData): Promise<HT
     for (const line of fittedMessage.lines) {
       ctx.fillText(line.text, PESAMES_W_PX / 2, line.yPx);
     }
+  }
+
+  // Optional Date line
+  if (dateLine) {
+    let dateSize = 26;
+    ctx.fillStyle = '#E5E7EB';
+    ctx.font = `italic 400 ${dateSize}px "Plus Jakarta Sans", "Manrope", Arial, sans-serif`;
+    const dw = ctx.measureText(dateLine).width;
+    if (dw > 920 && dw > 0) {
+      dateSize = Math.max(16, dateSize * (920 / dw));
+      ctx.font = `italic 400 ${dateSize}px "Plus Jakarta Sans", "Manrope", Arial, sans-serif`;
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(dateLine, PESAMES_W_PX / 2, PESAMES_DATE_Y_PX);
+  }
+
+  // Optional white-tinted Commander Signature
+  if (card.includeSignature && sigImg) {
+    const sigBox = getPesamesSignatureBox(card.signatureScale);
+    const offCanvas = document.createElement('canvas');
+    offCanvas.width = Math.max(1, Math.ceil(sigBox.width));
+    offCanvas.height = Math.max(1, Math.ceil(sigBox.height));
+    const offCtx = offCanvas.getContext('2d');
+    if (offCtx) {
+      offCtx.drawImage(sigImg, 0, 0, offCanvas.width, offCanvas.height);
+      offCtx.globalCompositeOperation = 'source-in';
+      offCtx.fillStyle = '#FFFFFF';
+      offCtx.fillRect(0, 0, offCanvas.width, offCanvas.height);
+      ctx.drawImage(offCanvas, sigBox.x, sigBox.y, sigBox.width, sigBox.height);
+    }
+  }
+
+  // Optional Signer Name & Title
+  if (signerNameLine) {
+    let nameSize = 28;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `700 ${nameSize}px "Times New Roman", Georgia, serif`;
+    const nw = ctx.measureText(signerNameLine).width;
+    if (nw > 920 && nw > 0) {
+      nameSize = Math.max(17, nameSize * (920 / nw));
+      ctx.font = `700 ${nameSize}px "Times New Roman", Georgia, serif`;
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(signerNameLine, PESAMES_W_PX / 2, PESAMES_SIGNER_NAME_Y_PX);
+  }
+
+  if (signerTitleLine) {
+    let roleSize = 23;
+    ctx.fillStyle = '#E5E7EB';
+    ctx.font = `400 ${roleSize}px "Times New Roman", Georgia, serif`;
+    const rw = ctx.measureText(signerTitleLine).width;
+    if (rw > 920 && rw > 0) {
+      roleSize = Math.max(15, roleSize * (920 / rw));
+      ctx.font = `400 ${roleSize}px "Times New Roman", Georgia, serif`;
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(signerTitleLine, PESAMES_W_PX / 2, PESAMES_SIGNER_TITLE_Y_PX);
   }
 
   return canvas;
