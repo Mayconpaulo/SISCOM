@@ -294,6 +294,41 @@ export const RoteirosGenerator: React.FC = () => {
   const titleElRef = useRef<HTMLDivElement | null>(null);
   const titleFocusedRef = useRef(false);
 
+  // Measure live center canvas width so A4 sheets scale proportionally on mobile & narrow screens
+  const stagePaneRef = useRef<HTMLDivElement | null>(null);
+  const [stageAvailableWidth, setStageAvailableWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? Math.max(240, window.innerWidth - 28) : A4_WIDTH_PX
+  );
+
+  useEffect(() => {
+    const measure = () => {
+      const pane = stagePaneRef.current;
+      if (pane && pane.clientWidth > 0) {
+        const style = window.getComputedStyle(pane);
+        const padX =
+          (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+        const inner = Math.max(220, Math.floor(pane.clientWidth - padX - 8));
+        setStageAvailableWidth((prev) => (Math.abs(prev - inner) <= 1 ? prev : inner));
+      } else if (typeof window !== 'undefined') {
+        const fallback = Math.max(220, Math.floor(window.innerWidth - 28));
+        setStageAvailableWidth((prev) => (Math.abs(prev - fallback) <= 1 ? prev : fallback));
+      }
+    };
+
+    measure();
+    const pane = stagePaneRef.current;
+    let ro: ResizeObserver | null = null;
+    if (pane && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measure);
+      ro.observe(pane);
+    }
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [isTabletPortrait]);
+
   // Hydrate encrypted vault on mount
   useEffect(() => {
     try {
@@ -3453,14 +3488,18 @@ export const RoteirosGenerator: React.FC = () => {
       if (isTabletPortrait && tabletBounds && tabletBounds.width > 0 && tabletBounds.height > 0) {
         const fitWidth = (tabletBounds.width - 12) / A4_WIDTH_PX;
         const fitHeight = (tabletBounds.height - 24) / A4_HEIGHT_PX;
-        const baseFit = Math.max(0.45, Math.min(fitWidth, fitHeight));
+        const baseFit = Math.max(0.32, Math.min(fitWidth, fitHeight));
         return baseFit * userFactor;
       }
-      return userFactor;
-    }, [isTabletPortrait, tabletBounds, zoomPercent]);
+      const fitToWidth =
+        stageAvailableWidth > 0
+          ? Math.min(1, Math.max(0.28, stageAvailableWidth / A4_WIDTH_PX))
+          : 1;
+      return fitToWidth * userFactor;
+    }, [isTabletPortrait, tabletBounds, zoomPercent, stageAvailableWidth]);
 
     return (
-      <div className="print-wrapper flex flex-col items-center gap-6 py-4 px-2 sm:px-4">
+      <div className="print-wrapper w-full flex flex-col items-center gap-6 py-2 sm:py-4 px-0.5 sm:px-3">
         {statusMessage && isTabletPortrait && (
           <div className="no-print rounded-lg bg-[#1F4030]/95 border border-[#7CB698]/50 px-3.5 py-2 text-xs text-[#E6F5EC] flex items-center gap-2 shadow-lg">
             <Sparkles className="w-3.5 h-3.5 text-[#D8B870]" />
@@ -3480,17 +3519,29 @@ export const RoteirosGenerator: React.FC = () => {
           const scaledHeight = Math.round(A4_HEIGHT_PX * effectiveScale);
 
           return (
-            <div key={page.pageIndex} className="print-page-item flex flex-col items-center">
+            <div
+              key={page.pageIndex}
+              className="print-page-item flex flex-col items-center max-w-full"
+            >
               {/* Sheet indicator (non-printing) */}
-              <div className="no-print w-full flex items-center justify-between mb-1.5 px-1 text-[11px] text-[#9FB0A7] font-mono">
-                <span>
+              <div
+                className="no-print flex items-center justify-between gap-2 mb-1.5 px-0.5 text-[10.5px] sm:text-[11px] text-[#9FB0A7] font-mono"
+                style={{ width: `${scaledWidth}px`, maxWidth: '100%' }}
+              >
+                <span className="shrink-0">
                   Folha {page.pageIndex + 1} de {pages.length}
                 </span>
-                <span>A4 Retrato • Clique em qualquer quadrado para editar</span>
+                <span className="truncate text-right">
+                  A4 Retrato
+                  <span className="hidden sm:inline">
+                    {' '}
+                    • Clique em qualquer quadrado para editar
+                  </span>
+                </span>
               </div>
 
               <div
-                className="print-zoom-reset relative overflow-visible"
+                className="print-zoom-reset relative overflow-hidden"
                 style={{
                   width: `${scaledWidth}px`,
                   height: `${scaledHeight}px`,
@@ -3572,6 +3623,7 @@ export const RoteirosGenerator: React.FC = () => {
       tabletTopBar={tabletTopBar}
       tabletBottomBar={tabletBottomBar}
       tabletDrawer={activeTabletDrawer}
+      contentRef={stagePaneRef}
       sidebarWidthClass="lg:w-[330px] xl:w-[360px]"
       rightSidebarWidthClass="lg:w-[264px] xl:w-[288px]"
     >
