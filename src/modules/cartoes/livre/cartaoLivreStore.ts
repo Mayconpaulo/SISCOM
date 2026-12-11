@@ -75,8 +75,13 @@ export async function createCustomCardTemplate(
     throw new Error('Informe um nome para o modelo de cartão.');
   }
 
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Sua sessão expirou. Recarregue a página e faça login novamente.');
+  }
+
   const id = generateTemplateId();
-  const actorUid = auth.currentUser?.uid || actor.uid;
+  const actorUid = currentUser.uid;
   const actorName = clampSingleLine(actor.displayName || actor.username, 80) || 'Usuário';
   const config = sanitizeCartaoLivreConfig(rawConfig);
 
@@ -124,17 +129,27 @@ export async function updateCustomCardTemplate(
   rawConfig: CartaoLivreConfig,
   actor: UserAccount
 ): Promise<CustomCardTemplate> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Sua sessão expirou. Recarregue a página e faça login novamente.');
+  }
+
   const name = clampSingleLine(rawName, 60);
   if (!name) {
     throw new Error('Informe um nome para o modelo de cartão.');
   }
 
-  const actorUid = auth.currentUser?.uid || actor.uid;
+  const templateId = (existing.id || '').trim();
+  if (!templateId) {
+    throw new Error('Identificador do modelo inválido. Recarregue a página e tente novamente.');
+  }
+
+  const actorUid = currentUser.uid;
   const actorName = clampSingleLine(actor.displayName || actor.username, 80) || 'Usuário';
   const config = sanitizeCartaoLivreConfig(rawConfig);
 
   try {
-    await updateDoc(doc(db, COLLECTION_NAME, existing.id), {
+    await updateDoc(doc(db, COLLECTION_NAME, templateId), {
       name,
       config,
       updatedByUid: actorUid,
@@ -142,7 +157,7 @@ export async function updateCustomCardTemplate(
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `${COLLECTION_NAME}/${existing.id}`);
+    handleFirestoreError(err, OperationType.UPDATE, `${COLLECTION_NAME}/${templateId}`);
   }
 
   void logActivity({
@@ -159,6 +174,7 @@ export async function updateCustomCardTemplate(
 
   return {
     ...existing,
+    id: templateId,
     name,
     config,
     updatedByUid: actorUid,

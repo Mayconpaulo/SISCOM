@@ -36,8 +36,8 @@ service cloud.firestore {
 
     function isBootstrappedAdmin() {
       return isSignedIn()
-        && request.auth.token.email_verified == true
-        && request.auth.token.email == 'mayconpaulo6000@gmail.com';
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') == 'mayconpaulo6000@gmail.com';
     }
 
     function isAdmin() {
@@ -46,7 +46,7 @@ service cloud.firestore {
           isSignedIn()
           && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
           && (!exists(/databases/$(database)/documents/users/$(request.auth.uid))
-              || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true)
+              || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('active', false) == true)
         );
     }
 
@@ -126,10 +126,10 @@ service cloud.firestore {
         || (
           isSignedIn()
           && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('active', false) == true
           && (
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
-            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.permCartoes == true
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin'
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('permCartoes', false) == true
           )
         );
     }
@@ -1332,6 +1332,41 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCustomCardTemplateUpdate(data, prev, templateId) {
+      return data.keys().hasAll([
+          'name',
+          'config',
+          'sectionScope',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ])
+        && (!('id' in data) || (isValidId(data.id) && data.id == templateId))
+        && (!('id' in prev) || data.id == prev.id)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 60
+        && isValidCustomCardConfigMap(data.config)
+        && data.sectionScope == 'comsoc'
+        && (!('sectionScope' in prev) || data.sectionScope == prev.sectionScope)
+        && (!('createdByUid' in prev) || data.createdByUid == prev.createdByUid)
+        && (!('createdByName' in prev) || data.createdByName == prev.createdByName)
+        && (!('createdAt' in prev) || data.createdAt == prev.createdAt)
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByName is string
+        && data.updatedByName.size() >= 1
+        && data.updatedByName.size() <= 80
+        && data.updatedAt == request.time
+        && data.diff(prev).affectedKeys().hasOnly([
+          'name',
+          'config',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ]);
+    }
+
     function isActiveSiscomUser() {
       return isBootstrappedAdmin()
         || (
@@ -2262,21 +2297,7 @@ service cloud.firestore {
         && canAccessCartoes();
       allow update: if isSignedIn()
         && isValidId(templateId)
-        && isValidCustomCardTemplate(incoming(), templateId)
-        && incoming().id == existing().id
-        && incoming().sectionScope == existing().sectionScope
-        && incoming().createdByUid == existing().createdByUid
-        && incoming().createdByName == existing().createdByName
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedByUid == request.auth.uid
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name',
-          'config',
-          'updatedByUid',
-          'updatedByName',
-          'updatedAt'
-        ])
+        && isValidCustomCardTemplateUpdate(incoming(), existing(), templateId)
         && canAccessCartoes();
       allow delete: if isSignedIn() && isValidId(templateId) && canAccessCartoes();
     }
