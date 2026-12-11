@@ -14,6 +14,7 @@ import {
   Type,
 } from 'lucide-react';
 import { PinchZoomSheetFrame } from '../../../shared/PinchZoomSheetFrame';
+import { ProportionalDimensionSlider } from '../../../shared/ProportionalDimensionSlider';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -487,6 +488,29 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
     });
   };
 
+  const handleProportionalSizeChange = (nextW: number, nextH: number) => {
+    const clampedW = Math.min(290, Math.max(45, Math.round(nextW)));
+    const clampedH = Math.min(290, Math.max(35, Math.round(nextH)));
+    const newMax = getMaxCardsPerPage(clampedW, clampedH).maxPerPage;
+
+    setConfig((prev) => {
+      const clampedCount = Math.min(prev.countPerPage, newMax);
+      if (clampedCount < prev.countPerPage) {
+        setCapNotice(
+          `Quantidade ajustada para ${clampedCount} cartão(ões) (máximo que cabe em A4 nesta medida).`
+        );
+      } else {
+        setCapNotice(null);
+      }
+      return {
+        ...prev,
+        cardWidthMm: clampedW,
+        cardHeightMm: clampedH,
+        countPerPage: clampedCount,
+      };
+    });
+  };
+
   const handleCountChange = (nextCount: number) => {
     const clamped = Math.max(1, Math.min(layout.maxPerPage, Math.floor(nextCount) || 1));
     setCapNotice(
@@ -624,6 +648,20 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
                 </span>
               </div>
             </div>
+
+            <ProportionalDimensionSlider
+              compact
+              width={config.cardWidthMm}
+              height={config.cardHeightMm}
+              minWidth={45}
+              maxWidth={290}
+              minHeight={35}
+              maxHeight={290}
+              referenceWidth={DEFAULT_BOAS_VINDAS_CONFIG.cardWidthMm}
+              precision={1}
+              ariaLabel="Redimensionar proporcionalmente o cartão de boas-vindas"
+              onChange={handleProportionalSizeChange}
+            />
 
             {layout.oversizedWarning && (
               <SiscomAlert tone="warning">{layout.oversizedWarning}</SiscomAlert>
@@ -975,6 +1013,19 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
               />
             </label>
           </div>
+
+          <ProportionalDimensionSlider
+            width={config.cardWidthMm}
+            height={config.cardHeightMm}
+            minWidth={45}
+            maxWidth={290}
+            minHeight={35}
+            maxHeight={290}
+            referenceWidth={DEFAULT_BOAS_VINDAS_CONFIG.cardWidthMm}
+            precision={1}
+            ariaLabel="Redimensionar proporcionalmente o cartão de boas-vindas"
+            onChange={handleProportionalSizeChange}
+          />
 
           <div className="siscom-liquid-subcard flex items-center justify-between rounded-lg px-3 py-2 text-xs">
             <span className="text-[#98A89F]">Máx. A4</span>

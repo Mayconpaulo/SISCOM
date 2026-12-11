@@ -25,6 +25,7 @@ import {
 import { logActivity } from '../../../core/audit/activityLogger';
 import { getSecureVaultItem, setSecureVaultItem } from '../../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../../shared/PinchZoomSheetFrame';
+import { ProportionalDimensionSlider } from '../../../shared/ProportionalDimensionSlider';
 import {
   TabletRibbonButton,
   TabletRibbonDivider,
@@ -865,6 +866,29 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
       return {
         ...prev,
         [field]: num,
+        cardsPerPage: clampedCount,
+      };
+    });
+  };
+
+  const handleProportionalSizeChange = (nextW: number, nextH: number) => {
+    const clampedW = Math.min(290, Math.max(45, Math.round(nextW)));
+    const clampedH = Math.min(290, Math.max(35, Math.round(nextH)));
+    const newMax = getMaxCardsPerPage(clampedW, clampedH).maxPerPage;
+
+    setConfig((prev) => {
+      const clampedCount = Math.min(prev.cardsPerPage, newMax);
+      if (clampedCount < prev.cardsPerPage) {
+        setCapNotice(
+          `Quantidade por folha ajustada para ${clampedCount} (máximo que cabe em A4 nesta medida).`
+        );
+      } else {
+        setCapNotice(null);
+      }
+      return {
+        ...prev,
+        cardWidthMm: clampedW,
+        cardHeightMm: clampedH,
         cardsPerPage: clampedCount,
       };
     });
@@ -1754,6 +1778,20 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
               </div>
             </div>
 
+            <ProportionalDimensionSlider
+              compact
+              width={config.cardWidthMm}
+              height={config.cardHeightMm}
+              minWidth={45}
+              maxWidth={290}
+              minHeight={35}
+              maxHeight={290}
+              referenceWidth={DEFAULT_PROMOCAO_BATCH_CONFIG.cardWidthMm}
+              precision={1}
+              ariaLabel="Redimensionar proporcionalmente o cartão de promoção"
+              onChange={handleProportionalSizeChange}
+            />
+
             <div className="space-y-1.5">
               <span className="siscom-field-label !text-[11px]">
                 Cartões por folha A4 ({effectiveCardsPerPage} de {capacityInfo.maxPerPage})
@@ -2039,6 +2077,19 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
                   />
                 </label>
               </div>
+
+              <ProportionalDimensionSlider
+                width={config.cardWidthMm}
+                height={config.cardHeightMm}
+                minWidth={45}
+                maxWidth={290}
+                minHeight={35}
+                maxHeight={290}
+                referenceWidth={DEFAULT_PROMOCAO_BATCH_CONFIG.cardWidthMm}
+                precision={1}
+                ariaLabel="Redimensionar proporcionalmente o cartão de promoção"
+                onChange={handleProportionalSizeChange}
+              />
 
               <div className="siscom-liquid-subcard rounded-lg px-3 py-2 text-xs space-y-1">
                 <div className="flex items-center justify-between">

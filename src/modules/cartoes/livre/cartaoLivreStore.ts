@@ -9,7 +9,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { OperationType, db, handleFirestoreError } from '../../../core/auth/firebase';
+import { OperationType, auth, db, handleFirestoreError } from '../../../core/auth/firebase';
 import { logActivity } from '../../../core/audit/activityLogger';
 import type { UserAccount } from '../../../core/auth/authService';
 import {
@@ -44,7 +44,7 @@ export function subscribeCustomCardTemplates(
           const data = d.data() as CustomCardTemplate;
           return {
             ...data,
-            id: data.id || d.id,
+            id: d.id,
             config: sanitizeCartaoLivreConfig(data.config),
           };
         })
@@ -76,6 +76,7 @@ export async function createCustomCardTemplate(
   }
 
   const id = generateTemplateId();
+  const actorUid = auth.currentUser?.uid || actor.uid;
   const actorName = clampSingleLine(actor.displayName || actor.username, 80) || 'Usuário';
   const config = sanitizeCartaoLivreConfig(rawConfig);
 
@@ -84,9 +85,9 @@ export async function createCustomCardTemplate(
     name,
     config,
     sectionScope: 'comsoc' as const,
-    createdByUid: actor.uid,
+    createdByUid: actorUid,
     createdByName: actorName,
-    updatedByUid: actor.uid,
+    updatedByUid: actorUid,
     updatedByName: actorName,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -103,7 +104,7 @@ export async function createCustomCardTemplate(
     action: 'create_card_template',
     summary: `Criou modelo de cartão "${name}"`,
     actorOverride: {
-      uid: actor.uid,
+      uid: actorUid,
       username: actor.username,
       displayName: actor.displayName,
       role: actor.role,
@@ -128,6 +129,7 @@ export async function updateCustomCardTemplate(
     throw new Error('Informe um nome para o modelo de cartão.');
   }
 
+  const actorUid = auth.currentUser?.uid || actor.uid;
   const actorName = clampSingleLine(actor.displayName || actor.username, 80) || 'Usuário';
   const config = sanitizeCartaoLivreConfig(rawConfig);
 
@@ -135,7 +137,7 @@ export async function updateCustomCardTemplate(
     await updateDoc(doc(db, COLLECTION_NAME, existing.id), {
       name,
       config,
-      updatedByUid: actor.uid,
+      updatedByUid: actorUid,
       updatedByName: actorName,
       updatedAt: serverTimestamp(),
     });
@@ -148,7 +150,7 @@ export async function updateCustomCardTemplate(
     action: 'update_card_template',
     summary: `Atualizou modelo de cartão "${name}"`,
     actorOverride: {
-      uid: actor.uid,
+      uid: actorUid,
       username: actor.username,
       displayName: actor.displayName,
       role: actor.role,
@@ -159,7 +161,7 @@ export async function updateCustomCardTemplate(
     ...existing,
     name,
     config,
-    updatedByUid: actor.uid,
+    updatedByUid: actorUid,
     updatedByName: actorName,
   };
 }

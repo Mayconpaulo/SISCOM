@@ -12,9 +12,17 @@ export const A4_WIDTH_MM = 210;
 export const A4_HEIGHT_MM = 297;
 export const PRISMA_WIDTH_MM = 153.75;
 export const PRISMA_HEIGHT_MM = 102.5;
-export const PRISMA_GAP_MM = 0.75;
+export const PRISMA_ASPECT_RATIO = PRISMA_WIDTH_MM / PRISMA_HEIGHT_MM; // 1.5
+export const PRISMA_GAP_MM = 0; // Zero gap so 1 straight cut cleanly separates 2 adjacent prismas
 export const FACE_HEIGHT_MM = PRISMA_HEIGHT_MM / 2; // 51.25mm
 export const BORDER_MM = 1.06;
+
+export const PRISMA_PAGE_MARGIN_X_MM = 6;
+export const PRISMA_PAGE_MARGIN_Y_MM = 6;
+
+export const MIN_PRISMA_SCALE = 0.4; // 61.5 x 41.0 mm
+export const MAX_PRISMA_SCALE = 1.28; // 196.8 x 131.2 mm (fits cleanly inside A4 usable width 198 mm)
+export const DEFAULT_PRISMA_SCALE = 1.0;
 
 export const PRISMA_LEFT_MM = (A4_WIDTH_MM - PRISMA_WIDTH_MM) / 2; // 28.125mm
 
@@ -42,12 +50,185 @@ export const TEXT_CENTER_X_MM = (TEXT_LEFT_LIMIT_MM + TEXT_RIGHT_LIMIT_MM) / 2; 
 export const STANDARD_FONT_PT = 20;
 export const MIN_CUSTOM_FONT_PT = 8;
 export const MAX_CUSTOM_FONT_PT = 40;
-const MIN_FONT_PT = 3.5;
+const MIN_FONT_PT = 2.5;
 
 export const DEFAULT_PRISMA_FONT_SETTINGS: PrismaFontSettings = {
   nomePt: STANDARD_FONT_PT,
   funcaoPt: STANDARD_FONT_PT,
 };
+
+export interface ScaledPrismaMetrics {
+  scale: number;
+  widthMm: number;
+  heightMm: number;
+  faceHeightMm: number;
+  borderMm: number;
+  leftCrest: {
+    src: string;
+    insetLeftMm: number;
+    widthMm: number;
+    heightMm: number;
+  };
+  rightCrest: {
+    src: string;
+    insetRightMm: number;
+    widthMm: number;
+    heightMm: number;
+  };
+  textSafetyPadMm: number;
+  textLeftLimitMm: number;
+  textRightLimitMm: number;
+  textSafeWidthMm: number;
+  textCenterXMm: number;
+}
+
+export interface PlacedPrismaUnit {
+  index: number;
+  col: number;
+  row: number;
+  xMm: number;
+  yMm: number;
+  widthMm: number;
+  heightMm: number;
+}
+
+export interface PrismaGridLayout {
+  metrics: ScaledPrismaMetrics;
+  placed: PlacedPrismaUnit[];
+  cols: number;
+  rows: number;
+  maxCols: number;
+  maxRows: number;
+  maxPerPage: number;
+  effectiveCount: number;
+  blockXMm: number;
+  blockYMm: number;
+  blockWMm: number;
+  blockHMm: number;
+  verticalCutLinesMm: number[];
+  horizontalCutLinesMm: number[];
+}
+
+export function clampPrismaScale(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_PRISMA_SCALE;
+  const clamped = Math.min(MAX_PRISMA_SCALE, Math.max(MIN_PRISMA_SCALE, value));
+  return Math.round(clamped * 100) / 100;
+}
+
+export function scaleFromWidthMm(widthMm: number): number {
+  if (!Number.isFinite(widthMm)) return DEFAULT_PRISMA_SCALE;
+  return clampPrismaScale(widthMm / PRISMA_WIDTH_MM);
+}
+
+export function scaleFromHeightMm(heightMm: number): number {
+  if (!Number.isFinite(heightMm)) return DEFAULT_PRISMA_SCALE;
+  return clampPrismaScale(heightMm / PRISMA_HEIGHT_MM);
+}
+
+export function getScaledPrismaMetrics(scale: number = DEFAULT_PRISMA_SCALE): ScaledPrismaMetrics {
+  const s = clampPrismaScale(scale);
+  const widthMm = PRISMA_WIDTH_MM * s;
+  const heightMm = PRISMA_HEIGHT_MM * s;
+  const faceHeightMm = FACE_HEIGHT_MM * s;
+  const borderMm = BORDER_MM * s;
+  const leftCrest = {
+    src: LEFT_CREST.src,
+    insetLeftMm: LEFT_CREST.insetLeftMm * s,
+    widthMm: LEFT_CREST.widthMm * s,
+    heightMm: LEFT_CREST.heightMm * s,
+  };
+  const rightCrest = {
+    src: RIGHT_CREST.src,
+    insetRightMm: RIGHT_CREST.insetRightMm * s,
+    widthMm: RIGHT_CREST.widthMm * s,
+    heightMm: RIGHT_CREST.heightMm * s,
+  };
+  const textSafetyPadMm = TEXT_SAFETY_PAD_MM * s;
+  const textLeftLimitMm = leftCrest.insetLeftMm + leftCrest.widthMm + textSafetyPadMm;
+  const textRightLimitMm = widthMm - rightCrest.insetRightMm - rightCrest.widthMm - textSafetyPadMm;
+  const textSafeWidthMm = textRightLimitMm - textLeftLimitMm;
+  const textCenterXMm = (textLeftLimitMm + textRightLimitMm) / 2;
+
+  return {
+    scale: s,
+    widthMm,
+    heightMm,
+    faceHeightMm,
+    borderMm,
+    leftCrest,
+    rightCrest,
+    textSafetyPadMm,
+    textLeftLimitMm,
+    textRightLimitMm,
+    textSafeWidthMm,
+    textCenterXMm,
+  };
+}
+
+export function computePrismaGridLayout(
+  count: number,
+  scale: number = DEFAULT_PRISMA_SCALE
+): PrismaGridLayout {
+  const metrics = getScaledPrismaMetrics(scale);
+  const usableW = A4_WIDTH_MM - PRISMA_PAGE_MARGIN_X_MM * 2;
+  const usableH = A4_HEIGHT_MM - PRISMA_PAGE_MARGIN_Y_MM * 2;
+
+  const maxCols = Math.max(1, Math.floor((usableW + 0.01) / metrics.widthMm));
+  const maxRows = Math.max(1, Math.floor((usableH + 0.01) / metrics.heightMm));
+  const maxPerPage = maxCols * maxRows;
+
+  const requested = Number.isFinite(count) ? Math.floor(count) : 1;
+  const effectiveCount = Math.max(1, Math.min(maxPerPage, requested));
+  const cols = Math.min(effectiveCount, maxCols);
+  const rows = Math.ceil(effectiveCount / cols);
+
+  const blockWMm = cols * metrics.widthMm;
+  const blockHMm = rows * metrics.heightMm;
+  const blockXMm = (A4_WIDTH_MM - blockWMm) / 2;
+  const blockYMm = (A4_HEIGHT_MM - blockHMm) / 2;
+
+  const placed: PlacedPrismaUnit[] = [];
+  for (let i = 0; i < effectiveCount; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    placed.push({
+      index: i,
+      col,
+      row,
+      xMm: blockXMm + col * metrics.widthMm,
+      yMm: blockYMm + row * metrics.heightMm,
+      widthMm: metrics.widthMm,
+      heightMm: metrics.heightMm,
+    });
+  }
+
+  const verticalCutLinesMm: number[] = [];
+  for (let c = 0; c <= cols; c++) {
+    verticalCutLinesMm.push(blockXMm + c * metrics.widthMm);
+  }
+
+  const horizontalCutLinesMm: number[] = [];
+  for (let r = 0; r <= rows; r++) {
+    horizontalCutLinesMm.push(blockYMm + r * metrics.heightMm);
+  }
+
+  return {
+    metrics,
+    placed,
+    cols,
+    rows,
+    maxCols,
+    maxRows,
+    maxPerPage,
+    effectiveCount,
+    blockXMm,
+    blockYMm,
+    blockWMm,
+    blockHMm,
+    verticalCutLinesMm,
+    horizontalCutLinesMm,
+  };
+}
 
 export function clampPrismaFontPt(value: number): number {
   if (!Number.isFinite(value)) return STANDARD_FONT_PT;
@@ -57,8 +238,10 @@ export function clampPrismaFontPt(value: number): number {
 
 export function computePrismaLineOffsetsMm(
   nomePt: number,
-  funcaoPt: number
+  funcaoPt: number,
+  scale: number = DEFAULT_PRISMA_SCALE
 ): { nomeOffsetMm: number; funcaoOffsetMm: number } {
+  const s = clampPrismaScale(scale);
   const nomeMm = (nomePt * 25.4) / 72;
   const funcaoMm = (funcaoPt * 25.4) / 72;
   const avgMm = (nomeMm + funcaoMm) / 2;
@@ -66,24 +249,20 @@ export function computePrismaLineOffsetsMm(
   const gapMm = avgMm * 0.1905;
   const rawNomeOffset = -(funcaoMm + gapMm) / 2;
   const rawFuncaoOffset = (nomeMm + gapMm) / 2;
-  const maxHalfMm = FACE_HEIGHT_MM / 2 - 4.0;
+  const maxHalfMm = (FACE_HEIGHT_MM * s) / 2 - 4.0 * s;
   const topEdge = Math.abs(rawNomeOffset) + nomeMm / 2;
   const botEdge = Math.abs(rawFuncaoOffset) + funcaoMm / 2;
   const maxEdge = Math.max(topEdge, botEdge);
-  const scale = maxEdge > maxHalfMm && maxEdge > 0 ? maxHalfMm / maxEdge : 1;
+  const clampFactor = maxEdge > maxHalfMm && maxEdge > 0 ? maxHalfMm / maxEdge : 1;
   return {
-    nomeOffsetMm: rawNomeOffset * scale,
-    funcaoOffsetMm: rawFuncaoOffset * scale,
+    nomeOffsetMm: rawNomeOffset * clampFactor,
+    funcaoOffsetMm: rawFuncaoOffset * clampFactor,
   };
 }
 
 export function getPrismaTopPositionsMm(count: 1 | 2): number[] {
-  if (count === 1) {
-    return [(A4_HEIGHT_MM - PRISMA_HEIGHT_MM) / 2];
-  }
-  const totalHeight = PRISMA_HEIGHT_MM * 2 + PRISMA_GAP_MM;
-  const topFirst = (A4_HEIGHT_MM - totalHeight) / 2;
-  return [topFirst, topFirst + PRISMA_HEIGHT_MM + PRISMA_GAP_MM];
+  const layout = computePrismaGridLayout(count, DEFAULT_PRISMA_SCALE);
+  return layout.placed.map((u) => u.yMm);
 }
 
 let measureCanvas: HTMLCanvasElement | null = null;
@@ -107,41 +286,43 @@ function measureTextSafeWidthPx(ctx: CanvasRenderingContext2D, text: string): nu
 }
 
 /**
- * Keeps font size strictly equal to targetFontPt (default 20pt) unless the text
- * would encroach on the safe area between the two crests. Only then does it shrink.
+ * Scales targetFontPt proportionally with prismaScale, then shrinks only if the text
+ * would encroach on the safe area between the two proportionally scaled crests.
  */
 export function computeFittedFontPt(
   text: string,
   weight: '400' | '700',
-  targetFontPt: number = STANDARD_FONT_PT
+  targetFontPt: number = STANDARD_FONT_PT,
+  scale: number = DEFAULT_PRISMA_SCALE
 ): number {
-  const startPt = clampPrismaFontPt(targetFontPt);
+  const s = clampPrismaScale(scale);
+  const startPt = Number((clampPrismaFontPt(targetFontPt) * s).toFixed(1));
   const clean = text.trim();
   if (!clean) return startPt;
 
   const ctx = getMeasureContext();
   if (!ctx) return startPt;
 
-  // Measure in px at 96 DPI with 97% safety margin against browser subpixel kerning
   const mmToPx = 96 / 25.4;
   const ptToPx = 96 / 72;
-  const maxWidthPx = TEXT_SAFE_WIDTH_MM * 0.97 * mmToPx;
+  const maxWidthPx = TEXT_SAFE_WIDTH_MM * s * 0.97 * mmToPx;
+  const minPt = Math.max(1.8, Number((MIN_FONT_PT * s).toFixed(1)));
 
   let sizePt = startPt;
-  while (sizePt > MIN_FONT_PT) {
+  while (sizePt > minPt) {
     ctx.font = `${weight} ${sizePt * ptToPx}px "Open Sans", Arial, sans-serif`;
     if (measureTextSafeWidthPx(ctx, clean) <= maxWidthPx) {
       return sizePt;
     }
-    sizePt = Number((sizePt - 0.5).toFixed(1));
+    sizePt = Number((sizePt - 0.3).toFixed(1));
   }
 
-  ctx.font = `${weight} ${MIN_FONT_PT * ptToPx}px "Open Sans", Arial, sans-serif`;
+  ctx.font = `${weight} ${minPt * ptToPx}px "Open Sans", Arial, sans-serif`;
   const minW = measureTextSafeWidthPx(ctx, clean);
   if (minW > maxWidthPx && minW > 0) {
-    return Math.max(2, Number(((MIN_FONT_PT * maxWidthPx) / minW).toFixed(1)));
+    return Math.max(1.5, Number(((minPt * maxWidthPx) / minW).toFixed(1)));
   }
-  return MIN_FONT_PT;
+  return minPt;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -154,14 +335,74 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function drawExternalCropMarks(
+  ctx: CanvasRenderingContext2D,
+  layout: PrismaGridLayout,
+  mmToPx: (mm: number) => number
+) {
+  const offsetMm = 1.4;
+  const tickMm = 3.2;
+
+  ctx.save();
+  ctx.strokeStyle = '#6B7280';
+  ctx.lineWidth = mmToPx(0.22);
+
+  // Top & Bottom vertical cut marks
+  for (const xMm of layout.verticalCutLinesMm) {
+    const x = mmToPx(xMm);
+    const topEnd = Math.max(1.2, layout.blockYMm - offsetMm);
+    const topStart = Math.max(0.6, topEnd - tickMm);
+    if (topEnd > topStart + 0.5) {
+      ctx.beginPath();
+      ctx.moveTo(x, mmToPx(topStart));
+      ctx.lineTo(x, mmToPx(topEnd));
+      ctx.stroke();
+    }
+
+    const botStart = Math.min(A4_HEIGHT_MM - 1.2, layout.blockYMm + layout.blockHMm + offsetMm);
+    const botEnd = Math.min(A4_HEIGHT_MM - 0.6, botStart + tickMm);
+    if (botEnd > botStart + 0.5) {
+      ctx.beginPath();
+      ctx.moveTo(x, mmToPx(botStart));
+      ctx.lineTo(x, mmToPx(botEnd));
+      ctx.stroke();
+    }
+  }
+
+  // Left & Right horizontal cut marks
+  for (const yMm of layout.horizontalCutLinesMm) {
+    const y = mmToPx(yMm);
+    const leftEnd = Math.max(1.2, layout.blockXMm - offsetMm);
+    const leftStart = Math.max(0.6, leftEnd - tickMm);
+    if (leftEnd > leftStart + 0.5) {
+      ctx.beginPath();
+      ctx.moveTo(mmToPx(leftStart), y);
+      ctx.lineTo(mmToPx(leftEnd), y);
+      ctx.stroke();
+    }
+
+    const rightStart = Math.min(A4_WIDTH_MM - 1.2, layout.blockXMm + layout.blockWMm + offsetMm);
+    const rightEnd = Math.min(A4_WIDTH_MM - 0.6, rightStart + tickMm);
+    if (rightEnd > rightStart + 0.5) {
+      ctx.beginPath();
+      ctx.moveTo(mmToPx(rightStart), y);
+      ctx.lineTo(mmToPx(rightEnd), y);
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
 /**
  * Renders the exact A4 page at 300 DPI (2480 x 3508 px) on an HTML5 canvas.
  */
 export async function renderA4PrismaCanvas(
-  count: 1 | 2,
-  prismas: [PrismaData, PrismaData],
+  count: number,
+  prismas: PrismaData[],
   uppercase: boolean,
-  fontSettings: PrismaFontSettings = DEFAULT_PRISMA_FONT_SETTINGS
+  fontSettings: PrismaFontSettings = DEFAULT_PRISMA_FONT_SETTINGS,
+  scale: number = DEFAULT_PRISMA_SCALE
 ): Promise<HTMLCanvasElement> {
   if (typeof document !== 'undefined' && document.fonts) {
     await document.fonts.ready;
@@ -191,37 +432,40 @@ export async function renderA4PrismaCanvas(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, widthPx, heightPx);
 
-  const topsMm = getPrismaTopPositionsMm(count);
-  const activePrismas = count === 1 ? [prismas[0]] : [prismas[0], prismas[1]];
+  const layout = computePrismaGridLayout(count, scale);
+  const { metrics } = layout;
 
-  const rectX = mmToPx(PRISMA_LEFT_MM);
-  const rectW = mmToPx(PRISMA_WIDTH_MM);
-  const rectH = mmToPx(PRISMA_HEIGHT_MM);
-  const faceH = mmToPx(FACE_HEIGHT_MM);
-  const strokePx = mmToPx(BORDER_MM);
+  const rectW = mmToPx(metrics.widthMm);
+  const rectH = mmToPx(metrics.heightMm);
+  const faceH = mmToPx(metrics.faceHeightMm);
+  const strokePx = mmToPx(metrics.borderMm);
 
-  const leftCrestW = mmToPx(LEFT_CREST.widthMm);
-  const leftCrestH = mmToPx(LEFT_CREST.heightMm);
-  const leftCrestX = rectX + mmToPx(LEFT_CREST.insetLeftMm);
+  const leftCrestW = mmToPx(metrics.leftCrest.widthMm);
+  const leftCrestH = mmToPx(metrics.leftCrest.heightMm);
+  const rightCrestW = mmToPx(metrics.rightCrest.widthMm);
+  const rightCrestH = mmToPx(metrics.rightCrest.heightMm);
 
-  const rightCrestW = mmToPx(RIGHT_CREST.widthMm);
-  const rightCrestH = mmToPx(RIGHT_CREST.heightMm);
-  const rightCrestX = rectX + rectW - mmToPx(RIGHT_CREST.insetRightMm) - rightCrestW;
+  for (const unit of layout.placed) {
+    const item = prismas[unit.index] ?? { nome: '', funcao: '' };
+    const rectX = mmToPx(unit.xMm);
+    const rectY = mmToPx(unit.yMm);
 
-  const textCenterX = rectX + mmToPx(TEXT_CENTER_X_MM);
-
-  for (let idx = 0; idx < activePrismas.length; idx++) {
-    const item = activePrismas[idx];
-    const rectY = mmToPx(topsMm[idx]);
+    const leftCrestX = rectX + mmToPx(metrics.leftCrest.insetLeftMm);
+    const rightCrestX = rectX + rectW - mmToPx(metrics.rightCrest.insetRightMm) - rightCrestW;
+    const textCenterX = rectX + mmToPx(metrics.textCenterXMm);
 
     const rawNome = item.nome.trim();
     const rawFuncao = item.funcao.trim();
     const nome = uppercase ? rawNome.toUpperCase() : rawNome;
     const funcao = uppercase ? rawFuncao.toUpperCase() : rawFuncao;
 
-    const nomePt = computeFittedFontPt(nome, '700', fontSettings.nomePt);
-    const funcaoPt = computeFittedFontPt(funcao, '400', fontSettings.funcaoPt);
-    const { nomeOffsetMm, funcaoOffsetMm } = computePrismaLineOffsetsMm(nomePt, funcaoPt);
+    const nomePt = computeFittedFontPt(nome, '700', fontSettings.nomePt, metrics.scale);
+    const funcaoPt = computeFittedFontPt(funcao, '400', fontSettings.funcaoPt, metrics.scale);
+    const { nomeOffsetMm, funcaoOffsetMm } = computePrismaLineOffsetsMm(
+      nomePt,
+      funcaoPt,
+      metrics.scale
+    );
 
     const nomePx = ptToPx(nomePt);
     const funcaoPx = ptToPx(funcaoPt);
@@ -294,6 +538,11 @@ export async function renderA4PrismaCanvas(
     ctx.restore();
   }
 
+  // Subtle external crop ticks outside the aligned block so 1 cut cleanly separates 2 prismas
+  if (layout.effectiveCount > 1) {
+    drawExternalCropMarks(ctx, layout, mmToPx);
+  }
+
   return canvas;
 }
 
@@ -310,12 +559,13 @@ function base64ToBytes(base64: string): Uint8Array {
  * Wraps the 300-DPI A4 JPEG render inside a clean, valid PDF 1.4 A4 document (595.2756 x 841.8898 pt).
  */
 export async function generateA4PdfBlob(
-  count: 1 | 2,
-  prismas: [PrismaData, PrismaData],
+  count: number,
+  prismas: PrismaData[],
   uppercase: boolean,
-  fontSettings: PrismaFontSettings = DEFAULT_PRISMA_FONT_SETTINGS
+  fontSettings: PrismaFontSettings = DEFAULT_PRISMA_FONT_SETTINGS,
+  scale: number = DEFAULT_PRISMA_SCALE
 ): Promise<Blob> {
-  const canvas = await renderA4PrismaCanvas(count, prismas, uppercase, fontSettings);
+  const canvas = await renderA4PrismaCanvas(count, prismas, uppercase, fontSettings, scale);
   const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.96);
   const jpegBytes = base64ToBytes(jpegDataUrl.split(',')[1]);
 
@@ -370,12 +620,13 @@ export async function generateA4PdfBlob(
 }
 
 export async function generateA4PngBlob(
-  count: 1 | 2,
-  prismas: [PrismaData, PrismaData],
+  count: number,
+  prismas: PrismaData[],
   uppercase: boolean,
-  fontSettings: PrismaFontSettings = DEFAULT_PRISMA_FONT_SETTINGS
+  fontSettings: PrismaFontSettings = DEFAULT_PRISMA_FONT_SETTINGS,
+  scale: number = DEFAULT_PRISMA_SCALE
 ): Promise<Blob> {
-  const canvas = await renderA4PrismaCanvas(count, prismas, uppercase, fontSettings);
+  const canvas = await renderA4PrismaCanvas(count, prismas, uppercase, fontSettings, scale);
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);

@@ -51,6 +51,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../shared/PinchZoomSheetFrame';
+import { ProportionalDimensionSlider } from '../../shared/ProportionalDimensionSlider';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -1656,6 +1657,25 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
                 />
               </div>
             </div>
+            <ProportionalDimensionSlider
+              compact
+              width={config.widthMm}
+              height={config.heightMm}
+              minWidth={30}
+              maxWidth={200}
+              minHeight={25}
+              maxHeight={280}
+              referenceWidth={95}
+              precision={1}
+              ariaLabel="Redimensionar proporcionalmente o crachá"
+              onChange={(nextW, nextH) =>
+                updateCurrentConfig((prev) => ({
+                  ...prev,
+                  widthMm: nextW,
+                  heightMm: nextH,
+                }))
+              }
+            />
             {layout.oversizedWarning && (
               <SiscomAlert tone="warning" className="text-[11px]">
                 {layout.oversizedWarning}
@@ -2434,6 +2454,25 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
               />
             </div>
           </div>
+
+          <ProportionalDimensionSlider
+            width={config.widthMm}
+            height={config.heightMm}
+            minWidth={30}
+            maxWidth={200}
+            minHeight={25}
+            maxHeight={280}
+            referenceWidth={95}
+            precision={1}
+            ariaLabel="Redimensionar proporcionalmente o crachá"
+            onChange={(nextW, nextH) =>
+              updateCurrentConfig((prev) => ({
+                ...prev,
+                widthMm: nextW,
+                heightMm: nextH,
+              }))
+            }
+          />
 
           <AnimatePresence>
             {layout.oversizedWarning && (

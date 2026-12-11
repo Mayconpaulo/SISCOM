@@ -14,6 +14,7 @@ import type {
   CartaoLivreConfig,
   CartaoLivreTitleFont,
 } from './cartaoLivreTypes';
+import { parseBodyParagraphs, stripBodyAlignmentMarkers } from './bodyAlignment';
 
 export function getLivreFontFamilyCss(
   family: CartaoLivreTitleFont | CartaoLivreBodyFont
@@ -274,11 +275,12 @@ export function layoutLivreBodyText(
 
   const maxWidthPx = Math.max(20, maxWidthMm * pxScale);
   const spacePx = measurePx(' ');
-  const paragraphs = text.replace(/\r\n/g, '\n').split('\n');
+  const paragraphs = parseBodyParagraphs(text, align);
   const lines: LivreWrappedLine[] = [];
 
-  for (const rawPara of paragraphs) {
-    const trimmed = rawPara.trim();
+  for (const para of paragraphs) {
+    const trimmed = para.text.trim();
+    const paraAlign = para.align;
     if (!trimmed) {
       lines.push({
         words: [],
@@ -310,7 +312,7 @@ export function layoutLivreBodyText(
       const naturalStr = lineWords.join(' ');
       const naturalWidthPx = measurePx(naturalStr);
 
-      if (align === 'justify' && !isLast && lineWords.length > 1) {
+      if (paraAlign === 'justify' && !isLast && lineWords.length > 1) {
         const sumWordsPx = wordWidthsPx.reduce((acc, v) => acc + v, 0);
         const gapPx = Math.max(spacePx * 0.65, (maxWidthPx - sumWordsPx) / (lineWords.length - 1));
         let cursorPx = 0;
@@ -328,9 +330,9 @@ export function layoutLivreBodyText(
       } else {
         const lineWidthMm = naturalWidthPx / pxScale;
         const startOffsetMm =
-          align === 'center'
+          paraAlign === 'center'
             ? (maxWidthMm - lineWidthMm) / 2
-            : align === 'right'
+            : paraAlign === 'right'
               ? maxWidthMm - lineWidthMm
               : 0;
         let cursorPx = startOffsetMm * pxScale;
@@ -515,7 +517,7 @@ export function drawSingleCartaoLivreOnCanvas(
   }
 
   // Body text
-  if (config.bodyText.trim()) {
+  if (stripBodyAlignmentMarkers(config.bodyText).trim()) {
     const bodyLayout = layoutLivreBodyText(
       config.bodyText,
       m.bodyMaxW,

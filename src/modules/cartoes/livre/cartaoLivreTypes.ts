@@ -206,7 +206,7 @@ export function sanitizeCartaoLivreConfig(
     titleOffsetX: clampNum(src.titleOffsetX, -60, 60, d.titleOffsetX, 1),
     titleOffsetY: clampNum(src.titleOffsetY, -45, 60, d.titleOffsetY, 1),
 
-    bodyText: clampStr(src.bodyText, 3000, d.bodyText),
+    bodyText: clampStr(src.bodyText, 4500, d.bodyText),
     bodyFontFamily,
     bodySizeScale: clampNum(src.bodySizeScale, 0.4, 2.0, d.bodySizeScale, 2),
     bodyBold: typeof src.bodyBold === 'boolean' ? src.bodyBold : d.bodyBold,

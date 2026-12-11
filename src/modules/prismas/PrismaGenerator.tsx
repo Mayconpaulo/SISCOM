@@ -1,32 +1,44 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { Download, Image as ImageIcon, Minus, PencilLine, Plus, Printer, RotateCcw } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
+import {
+  Download,
+  Image as ImageIcon,
+  Minus,
+  PencilLine,
+  Plus,
+  Printer,
+  RotateCcw,
+  Scissors,
+  SlidersHorizontal,
+} from 'lucide-react';
 import {
   A4_HEIGHT_MM,
   A4_WIDTH_MM,
-  BORDER_MM,
   clampPrismaFontPt,
+  clampPrismaScale,
   computeFittedFontPt,
+  computePrismaGridLayout,
   computePrismaLineOffsetsMm,
   DEFAULT_PRISMA_FONT_SETTINGS,
-  FACE_HEIGHT_MM,
+  DEFAULT_PRISMA_SCALE,
   generateA4PdfBlob,
   generateA4PngBlob,
-  getPrismaTopPositionsMm,
-  LEFT_CREST,
   MAX_CUSTOM_FONT_PT,
+  MAX_PRISMA_SCALE,
   MIN_CUSTOM_FONT_PT,
+  MIN_PRISMA_SCALE,
   PRISMA_HEIGHT_MM,
-  PRISMA_LEFT_MM,
   PRISMA_WIDTH_MM,
-  RIGHT_CREST,
+  scaleFromHeightMm,
+  scaleFromWidthMm,
   STANDARD_FONT_PT,
-  TEXT_CENTER_X_MM,
   type PrismaData,
   type PrismaFontSettings,
 } from './prismaPdf';
+import { RanchoPrismaWorkspace } from './RanchoPrismaWorkspace';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../shared/PinchZoomSheetFrame';
+import { ProportionalDimensionSlider } from '../../shared/ProportionalDimensionSlider';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -39,22 +51,46 @@ import {
   TabletRibbonRow,
   TabletRibbonSegment,
 } from '../../shared/TabletRibbonPrimitives';
-import { fadeSlideVariants } from '../../shared/motion';
 import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
 
-const DEFAULT_PRISMAS: [PrismaData, PrismaData] = [
+const DEFAULT_PRISMAS: PrismaData[] = [
   { nome: 'TEN NETO', funcao: 'CHEFE COMSOC' },
   { nome: 'CEL SANSEVERINO', funcao: 'ANTIGO COMANDANTE' },
 ];
 
 const STORAGE_KEY = 'siscom_prisma_state_v1';
+const MODE_STORAGE_KEY = 'siscom_prisma_mode_v1';
+
+type PrismaMode = 'mesa' | 'rancho';
 
 interface StoredPrismaState {
-  count: 1 | 2;
-  prismas: [PrismaData, PrismaData];
+  count: number;
+  prismas: PrismaData[];
   uppercase: boolean;
   fontSettings: PrismaFontSettings;
+  scale: number;
+}
+
+function loadInitialMode(): PrismaMode {
+  try {
+    const raw = getSecureVaultItem(MODE_STORAGE_KEY);
+    return raw === 'rancho' ? 'rancho' : 'mesa';
+  } catch {
+    return 'mesa';
+  }
+}
+
+function ensurePrismaListLength(list: PrismaData[], needed: number): PrismaData[] {
+  const next = list.map((p) => ({
+    nome: typeof p?.nome === 'string' ? p.nome : '',
+    funcao: typeof p?.funcao === 'string' ? p.funcao : '',
+  }));
+  while (next.length < needed) {
+    const fallback = DEFAULT_PRISMAS[next.length];
+    next.push(fallback ? { ...fallback } : { nome: '', funcao: '' });
+  }
+  return next;
 }
 
 function loadInitialPrismaState(): StoredPrismaState {
@@ -63,25 +99,22 @@ function loadInitialPrismaState(): StoredPrismaState {
     if (!raw) {
       return {
         count: 2,
-        prismas: DEFAULT_PRISMAS,
+        prismas: DEFAULT_PRISMAS.map((p) => ({ ...p })),
         uppercase: true,
         fontSettings: { ...DEFAULT_PRISMA_FONT_SETTINGS },
+        scale: DEFAULT_PRISMA_SCALE,
       };
     }
     const parsed = JSON.parse(raw) as Partial<StoredPrismaState>;
-    const count = parsed.count === 1 || parsed.count === 2 ? parsed.count : 2;
-    const p0 = parsed.prismas?.[0];
-    const p1 = parsed.prismas?.[1];
-    const prismas: [PrismaData, PrismaData] = [
-      {
-        nome: typeof p0?.nome === 'string' ? p0.nome : DEFAULT_PRISMAS[0].nome,
-        funcao: typeof p0?.funcao === 'string' ? p0.funcao : DEFAULT_PRISMAS[0].funcao,
-      },
-      {
-        nome: typeof p1?.nome === 'string' ? p1.nome : DEFAULT_PRISMAS[1].nome,
-        funcao: typeof p1?.funcao === 'string' ? p1.funcao : DEFAULT_PRISMAS[1].funcao,
-      },
-    ];
+    const scale =
+      typeof parsed.scale === 'number' ? clampPrismaScale(parsed.scale) : DEFAULT_PRISMA_SCALE;
+    const layout = computePrismaGridLayout(
+      typeof parsed.count === 'number' && parsed.count >= 1 ? parsed.count : 2,
+      scale
+    );
+    const count = layout.effectiveCount;
+    const rawList = Array.isArray(parsed.prismas) ? parsed.prismas : DEFAULT_PRISMAS;
+    const prismas = ensurePrismaListLength(rawList, Math.max(2, count));
     const uppercase = typeof parsed.uppercase === 'boolean' ? parsed.uppercase : true;
     const fontSettings: PrismaFontSettings = {
       nomePt:
@@ -93,22 +126,24 @@ function loadInitialPrismaState(): StoredPrismaState {
           ? clampPrismaFontPt(parsed.fontSettings.funcaoPt)
           : STANDARD_FONT_PT,
     };
-    return { count, prismas, uppercase, fontSettings };
+    return { count, prismas, uppercase, fontSettings, scale };
   } catch {
     return {
       count: 2,
-      prismas: DEFAULT_PRISMAS,
+      prismas: DEFAULT_PRISMAS.map((p) => ({ ...p })),
       uppercase: true,
       fontSettings: { ...DEFAULT_PRISMA_FONT_SETTINGS },
+      scale: DEFAULT_PRISMA_SCALE,
     };
   }
 }
 
 interface PrismaSheetPreviewProps {
-  count: 1 | 2;
-  prismas: [PrismaData, PrismaData];
+  count: number;
+  prismas: PrismaData[];
   uppercase: boolean;
   fontSettings: PrismaFontSettings;
+  scale: number;
 }
 
 const PrismaSheetPreview: React.FC<PrismaSheetPreviewProps> = ({
@@ -116,10 +151,13 @@ const PrismaSheetPreview: React.FC<PrismaSheetPreviewProps> = ({
   prismas,
   uppercase,
   fontSettings,
+  scale,
 }) => {
-  const topsMm = getPrismaTopPositionsMm(count);
-  const activePrismas = count === 1 ? [prismas[0]] : [prismas[0], prismas[1]];
+  const layout = computePrismaGridLayout(count, scale);
+  const { metrics } = layout;
   const viewBox = `0 0 ${A4_WIDTH_MM} ${A4_HEIGHT_MM}`;
+  const offsetMm = 1.4;
+  const tickMm = 3.2;
 
   return (
     <svg
@@ -130,57 +168,61 @@ const PrismaSheetPreview: React.FC<PrismaSheetPreviewProps> = ({
     >
       <rect x={0} y={0} width={A4_WIDTH_MM} height={A4_HEIGHT_MM} fill="#FFFFFF" />
 
-      {activePrismas.map((item, idx) => {
-        const topY = topsMm[idx];
+      {layout.placed.map((unit) => {
+        const item = prismas[unit.index] ?? { nome: '', funcao: '' };
         const rawNome = item.nome.trim();
         const rawFuncao = item.funcao.trim();
         const nome = uppercase ? rawNome.toUpperCase() : rawNome;
         const funcao = uppercase ? rawFuncao.toUpperCase() : rawFuncao;
 
-        const nomePt = computeFittedFontPt(nome, '700', fontSettings.nomePt);
-        const funcaoPt = computeFittedFontPt(funcao, '400', fontSettings.funcaoPt);
-        const { nomeOffsetMm, funcaoOffsetMm } = computePrismaLineOffsetsMm(nomePt, funcaoPt);
+        const nomePt = computeFittedFontPt(nome, '700', fontSettings.nomePt, metrics.scale);
+        const funcaoPt = computeFittedFontPt(funcao, '400', fontSettings.funcaoPt, metrics.scale);
+        const { nomeOffsetMm, funcaoOffsetMm } = computePrismaLineOffsetsMm(
+          nomePt,
+          funcaoPt,
+          metrics.scale
+        );
 
         const nomeMm = (nomePt * 25.4) / 72;
         const funcaoMm = (funcaoPt * 25.4) / 72;
 
         const renderFace = (faceTopY: number, rotated: boolean) => {
-          const leftCrestX = PRISMA_LEFT_MM + LEFT_CREST.insetLeftMm;
-          const leftCrestY = faceTopY + (FACE_HEIGHT_MM - LEFT_CREST.heightMm) / 2;
+          const leftCrestX = unit.xMm + metrics.leftCrest.insetLeftMm;
+          const leftCrestY = faceTopY + (metrics.faceHeightMm - metrics.leftCrest.heightMm) / 2;
 
           const rightCrestX =
-            PRISMA_LEFT_MM + PRISMA_WIDTH_MM - RIGHT_CREST.insetRightMm - RIGHT_CREST.widthMm;
-          const rightCrestY = faceTopY + (FACE_HEIGHT_MM - RIGHT_CREST.heightMm) / 2;
+            unit.xMm + metrics.widthMm - metrics.rightCrest.insetRightMm - metrics.rightCrest.widthMm;
+          const rightCrestY = faceTopY + (metrics.faceHeightMm - metrics.rightCrest.heightMm) / 2;
 
-          const textX = PRISMA_LEFT_MM + TEXT_CENTER_X_MM;
-          const faceCenterY = faceTopY + FACE_HEIGHT_MM / 2;
+          const textX = unit.xMm + metrics.textCenterXMm;
+          const faceCenterY = faceTopY + metrics.faceHeightMm / 2;
 
           return (
             <g key={rotated ? 'top' : 'bottom'}>
               <image
-                href={LEFT_CREST.src}
+                href={metrics.leftCrest.src}
                 x={leftCrestX}
                 y={leftCrestY}
-                width={LEFT_CREST.widthMm}
-                height={LEFT_CREST.heightMm}
+                width={metrics.leftCrest.widthMm}
+                height={metrics.leftCrest.heightMm}
                 preserveAspectRatio="xMidYMid meet"
                 transform={
                   rotated
-                    ? `rotate(180 ${leftCrestX + LEFT_CREST.widthMm / 2} ${leftCrestY + LEFT_CREST.heightMm / 2})`
+                    ? `rotate(180 ${leftCrestX + metrics.leftCrest.widthMm / 2} ${leftCrestY + metrics.leftCrest.heightMm / 2})`
                     : undefined
                 }
               />
 
               <image
-                href={RIGHT_CREST.src}
+                href={metrics.rightCrest.src}
                 x={rightCrestX}
                 y={rightCrestY}
-                width={RIGHT_CREST.widthMm}
-                height={RIGHT_CREST.heightMm}
+                width={metrics.rightCrest.widthMm}
+                height={metrics.rightCrest.heightMm}
                 preserveAspectRatio="xMidYMid meet"
                 transform={
                   rotated
-                    ? `rotate(180 ${rightCrestX + RIGHT_CREST.widthMm / 2} ${rightCrestY + RIGHT_CREST.heightMm / 2})`
+                    ? `rotate(180 ${rightCrestX + metrics.rightCrest.widthMm / 2} ${rightCrestY + metrics.rightCrest.heightMm / 2})`
                     : undefined
                 }
               />
@@ -245,22 +287,52 @@ const PrismaSheetPreview: React.FC<PrismaSheetPreviewProps> = ({
         };
 
         return (
-          <g key={`prisma-${idx}`}>
-            {renderFace(topY, true)}
-            {renderFace(topY + FACE_HEIGHT_MM, false)}
+          <g key={`prisma-${unit.index}`}>
+            {renderFace(unit.yMm, true)}
+            {renderFace(unit.yMm + metrics.faceHeightMm, false)}
 
             <rect
-              x={PRISMA_LEFT_MM + BORDER_MM / 2}
-              y={topY + BORDER_MM / 2}
-              width={PRISMA_WIDTH_MM - BORDER_MM}
-              height={PRISMA_HEIGHT_MM - BORDER_MM}
+              x={unit.xMm + metrics.borderMm / 2}
+              y={unit.yMm + metrics.borderMm / 2}
+              width={metrics.widthMm - metrics.borderMm}
+              height={metrics.heightMm - metrics.borderMm}
               fill="none"
               stroke="#000000"
-              strokeWidth={BORDER_MM}
+              strokeWidth={metrics.borderMm}
             />
           </g>
         );
       })}
+
+      {/* External crop ticks for 1-cut separation */}
+      {layout.effectiveCount > 1 && (
+        <g stroke="#6B7280" strokeWidth={0.22}>
+          {layout.verticalCutLinesMm.map((xMm, idx) => {
+            const topEnd = Math.max(1.2, layout.blockYMm - offsetMm);
+            const topStart = Math.max(0.6, topEnd - tickMm);
+            const botStart = Math.min(A4_HEIGHT_MM - 1.2, layout.blockYMm + layout.blockHMm + offsetMm);
+            const botEnd = Math.min(A4_HEIGHT_MM - 0.6, botStart + tickMm);
+            return (
+              <React.Fragment key={`vcut-${idx}`}>
+                {topEnd > topStart + 0.5 && <line x1={xMm} y1={topStart} x2={xMm} y2={topEnd} />}
+                {botEnd > botStart + 0.5 && <line x1={xMm} y1={botStart} x2={xMm} y2={botEnd} />}
+              </React.Fragment>
+            );
+          })}
+          {layout.horizontalCutLinesMm.map((yMm, idx) => {
+            const leftEnd = Math.max(1.2, layout.blockXMm - offsetMm);
+            const leftStart = Math.max(0.6, leftEnd - tickMm);
+            const rightStart = Math.min(A4_WIDTH_MM - 1.2, layout.blockXMm + layout.blockWMm + offsetMm);
+            const rightEnd = Math.min(A4_WIDTH_MM - 0.6, rightStart + tickMm);
+            return (
+              <React.Fragment key={`hcut-${idx}`}>
+                {leftEnd > leftStart + 0.5 && <line x1={leftStart} y1={yMm} x2={leftEnd} y2={yMm} />}
+                {rightEnd > rightStart + 0.5 && <line x1={rightStart} y1={yMm} x2={rightEnd} y2={yMm} />}
+              </React.Fragment>
+            );
+          })}
+        </g>
+      )}
     </svg>
   );
 };
@@ -354,38 +426,51 @@ export interface PrismaGeneratorProps {
   externalDownloadSignal?: number;
 }
 
+const MIN_WIDTH_MM = Math.round(PRISMA_WIDTH_MM * MIN_PRISMA_SCALE * 10) / 10;
+const MAX_WIDTH_MM = Math.round(PRISMA_WIDTH_MM * MAX_PRISMA_SCALE * 10) / 10;
+const MIN_HEIGHT_MM = Math.round(PRISMA_HEIGHT_MM * MIN_PRISMA_SCALE * 10) / 10;
+const MAX_HEIGHT_MM = Math.round(PRISMA_HEIGHT_MM * MAX_PRISMA_SCALE * 10) / 10;
+
 export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownloadSignal }) => {
+  const [mode, setMode] = useState<PrismaMode>(() => loadInitialMode());
   const initial = useMemo(() => loadInitialPrismaState(), []);
-  const [count, setCount] = useState<1 | 2>(initial.count);
-  const [prismas, setPrismas] = useState<[PrismaData, PrismaData]>(initial.prismas);
+  const [count, setCount] = useState<number>(initial.count);
+  const [prismas, setPrismas] = useState<PrismaData[]>(initial.prismas);
   const [uppercase, setUppercase] = useState(initial.uppercase);
   const [fontSettings, setFontSettings] = useState<PrismaFontSettings>(initial.fontSettings);
+  const [scale, setScale] = useState<number>(initial.scale);
   const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [fontsTick, setFontsTick] = useState(0);
-  const [tabletDrawer, setTabletDrawer] = useState<'prisma1' | 'prisma2' | null>(null);
+  const [tabletDrawer, setTabletDrawer] = useState<'dimensoes' | 'itens' | null>(null);
 
-  const toggleTabletDrawer = (key: 'prisma1' | 'prisma2') => {
-    setTabletDrawer((prev) => (prev === key ? null : key));
+  const handleModeChange = (nextMode: PrismaMode) => {
+    setMode(nextMode);
+    try {
+      setSecureVaultItem(MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   useEffect(() => {
     try {
       setSecureVaultItem(
         STORAGE_KEY,
-        JSON.stringify({ count, prismas, uppercase, fontSettings })
+        JSON.stringify({ count, prismas, uppercase, fontSettings, scale })
       );
     } catch {
       // Ignore storage quota issues cleanly
     }
-  }, [count, prismas, uppercase, fontSettings]);
+  }, [count, prismas, uppercase, fontSettings, scale]);
 
   useEffect(() => {
     const handlePurged = () => {
       setCount(2);
-      setPrismas(DEFAULT_PRISMAS);
+      setPrismas(DEFAULT_PRISMAS.map((p) => ({ ...p })));
       setUppercase(true);
       setFontSettings({ ...DEFAULT_PRISMA_FONT_SETTINGS });
+      setScale(DEFAULT_PRISMA_SCALE);
       setNotice(null);
     };
     window.addEventListener('siscom:vault-purged', handlePurged);
@@ -404,32 +489,52 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
     };
   }, []);
 
-  const updatePrisma = (index: 0 | 1, field: keyof PrismaData, value: string) => {
+  const layout = useMemo(() => computePrismaGridLayout(count, scale), [count, scale]);
+  const currentWidthMm = Math.round(layout.metrics.widthMm * 10) / 10;
+  const currentHeightMm = Math.round(layout.metrics.heightMm * 10) / 10;
+
+  const applyCount = (nextRaw: number) => {
+    const clamped = Math.max(1, Math.min(layout.maxPerPage, Math.floor(nextRaw) || 1));
+    setCount(clamped);
+    setPrismas((prev) => ensurePrismaListLength(prev, clamped));
+  };
+
+  const applyScale = (nextScale: number) => {
+    const clampedScale = clampPrismaScale(nextScale);
+    setScale(clampedScale);
+    const nextLayout = computePrismaGridLayout(count, clampedScale);
+    if (count > nextLayout.maxPerPage) {
+      setCount(nextLayout.maxPerPage);
+    }
+  };
+
+  const updatePrisma = (index: number, field: keyof PrismaData, value: string) => {
     setPrismas((prev) => {
-      const next: [PrismaData, PrismaData] = [{ ...prev[0] }, { ...prev[1] }];
-      next[index][field] = value;
+      const next = ensurePrismaListLength(prev, index + 1);
+      next[index] = { ...next[index], [field]: value };
       return next;
     });
   };
 
   const sizeDiagnostics = useMemo(() => {
     void fontsTick;
-    const list = count === 1 ? [prismas[0]] : prismas;
-    return list.map((p) => {
+    return layout.placed.map((unit) => {
+      const p = prismas[unit.index] ?? { nome: '', funcao: '' };
       const n = uppercase ? p.nome.trim().toUpperCase() : p.nome.trim();
       const f = uppercase ? p.funcao.trim().toUpperCase() : p.funcao.trim();
-      const nomePt = computeFittedFontPt(n, '700', fontSettings.nomePt);
-      const funcaoPt = computeFittedFontPt(f, '400', fontSettings.funcaoPt);
+      const nomePt = computeFittedFontPt(n, '700', fontSettings.nomePt, layout.metrics.scale);
+      const funcaoPt = computeFittedFontPt(f, '400', fontSettings.funcaoPt, layout.metrics.scale);
       return {
         nomePt,
         funcaoPt,
         sameSize: nomePt === funcaoPt,
       };
     });
-  }, [count, prismas, uppercase, fontSettings, fontsTick]);
+  }, [layout, prismas, uppercase, fontSettings, fontsTick]);
 
   const isCustomFontSize =
     fontSettings.nomePt !== STANDARD_FONT_PT || fontSettings.funcaoPt !== STANDARD_FONT_PT;
+  const isCustomScale = Math.abs(scale - DEFAULT_PRISMA_SCALE) > 0.005;
 
   const updateFontPt = (field: keyof PrismaFontSettings, rawValue: number) => {
     if (!Number.isFinite(rawValue)) return;
@@ -443,18 +548,24 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
     setExporting('pdf');
     setNotice(null);
     try {
-      const blob = await generateA4PdfBlob(count, prismas, uppercase, fontSettings);
+      const blob = await generateA4PdfBlob(
+        layout.effectiveCount,
+        prismas,
+        uppercase,
+        fontSettings,
+        scale
+      );
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `prismas-a4-${count}x.pdf`;
+      a.download = `prismas-a4-${layout.effectiveCount}x.pdf`;
       a.click();
       URL.revokeObjectURL(url);
       setNotice('PDF gerado.');
       void logActivity({
         module: 'prismas',
         action: 'export_pdf',
-        summary: `Exportou PDF de ${count} prisma(s)`,
+        summary: `Exportou PDF de ${layout.effectiveCount} prisma(s)`,
       });
     } catch {
       setNotice('Erro ao gerar PDF.');
@@ -464,28 +575,34 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
   };
 
   useEffect(() => {
-    if (externalDownloadSignal && externalDownloadSignal > 0) {
+    if (mode === 'mesa' && externalDownloadSignal && externalDownloadSignal > 0) {
       void handleDownloadPdf();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [externalDownloadSignal]);
+  }, [externalDownloadSignal, mode]);
 
   const handleDownloadPng = async () => {
     setExporting('png');
     setNotice(null);
     try {
-      const blob = await generateA4PngBlob(count, prismas, uppercase, fontSettings);
+      const blob = await generateA4PngBlob(
+        layout.effectiveCount,
+        prismas,
+        uppercase,
+        fontSettings,
+        scale
+      );
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `prismas-a4-${count}x.png`;
+      a.download = `prismas-a4-${layout.effectiveCount}x.png`;
       a.click();
       URL.revokeObjectURL(url);
       setNotice('PNG gerado.');
       void logActivity({
         module: 'prismas',
         action: 'export_png',
-        summary: `Exportou PNG de ${count} prisma(s)`,
+        summary: `Exportou PNG de ${layout.effectiveCount} prisma(s)`,
       });
     } catch {
       setNotice('Erro ao gerar PNG.');
@@ -499,83 +616,156 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
     void logActivity({
       module: 'prismas',
       action: 'print',
-      summary: `Imprimiu ${count} prisma(s)`,
+      summary: `Imprimiu ${layout.effectiveCount} prisma(s)`,
     });
     window.print();
   };
 
+  const toggleTabletDrawer = (key: 'dimensoes' | 'itens') => {
+    setTabletDrawer((prev) => (prev === key ? null : key));
+  };
+
   const activeTabletDrawer: TabletWorkspaceDrawer | null = useMemo(() => {
     if (!tabletDrawer) return null;
-    if (tabletDrawer === 'prisma2' && count === 1) return null;
-    const idx: 0 | 1 = tabletDrawer === 'prisma2' ? 1 : 0;
-    const diag = sizeDiagnostics[idx];
-    const diagLabel = diag
-      ? diag.sameSize
-        ? `${diag.nomePt} pt`
-        : `${diag.nomePt} / ${diag.funcaoPt} pt`
-      : `${fontSettings.nomePt} pt`;
+
+    if (tabletDrawer === 'dimensoes') {
+      return {
+        title: 'Tamanho Proporcional do Prisma',
+        anchor: 'bottom',
+        onClose: () => setTabletDrawer(null),
+        headerAction: isCustomScale ? (
+          <button
+            type="button"
+            onClick={() => applyScale(DEFAULT_PRISMA_SCALE)}
+            className="inline-flex items-center gap-1 text-[11px] font-mono text-[#83B499] hover:text-[#F4E6C4] cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            100%
+          </button>
+        ) : undefined,
+        content: (
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="space-y-1">
+                <label className="siscom-field-label !text-[11px]">Largura (mm)</label>
+                <input
+                  type="number"
+                  min={MIN_WIDTH_MM}
+                  max={MAX_WIDTH_MM}
+                  step={1}
+                  value={currentWidthMm}
+                  onChange={(e) => applyScale(scaleFromWidthMm(Number(e.target.value)))}
+                  className="siscom-input !py-1.5 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="siscom-field-label !text-[11px]">Altura (mm)</label>
+                <input
+                  type="number"
+                  min={MIN_HEIGHT_MM}
+                  max={MAX_HEIGHT_MM}
+                  step={1}
+                  value={currentHeightMm}
+                  onChange={(e) => applyScale(scaleFromHeightMm(Number(e.target.value)))}
+                  className="siscom-input !py-1.5 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="siscom-field-label !text-[11px]">
+                  Por folha (máx {layout.maxPerPage})
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={layout.maxPerPage}
+                  value={layout.effectiveCount}
+                  onChange={(e) => applyCount(Number(e.target.value))}
+                  className="siscom-input !py-1.5 font-mono text-xs"
+                />
+              </div>
+            </div>
+            <ProportionalDimensionSlider
+              compact
+              width={currentWidthMm}
+              height={currentHeightMm}
+              minWidth={MIN_WIDTH_MM}
+              maxWidth={MAX_WIDTH_MM}
+              minHeight={MIN_HEIGHT_MM}
+              maxHeight={MAX_HEIGHT_MM}
+              referenceWidth={PRISMA_WIDTH_MM}
+              precision={0.5}
+              onChange={(nextW) => applyScale(scaleFromWidthMm(nextW))}
+            />
+          </div>
+        ),
+      };
+    }
 
     return {
-      title: count === 1 ? 'Prisma' : idx === 0 ? 'Prisma 1' : 'Prisma 2',
+      title: `Prismas (${layout.effectiveCount})`,
       anchor: 'bottom',
       onClose: () => setTabletDrawer(null),
-      headerAction: (
-        <span className="font-mono text-[11px] text-[#83B499] px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.08]">
-          {diagLabel}
-        </span>
-      ),
       content: (
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <label htmlFor={`tablet-p${idx + 1}-nome`} className="siscom-field-label">
-              Nome
-            </label>
-            <input
-              id={`tablet-p${idx + 1}-nome`}
-              type="text"
-              value={prismas[idx].nome}
-              onChange={(e) => updatePrisma(idx, 'nome', e.target.value)}
-              placeholder={idx === 0 ? 'TEN NETO' : 'CEL SANSEVERINO'}
-              className="siscom-input"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor={`tablet-p${idx + 1}-funcao`} className="siscom-field-label">
-              Função
-            </label>
-            <input
-              id={`tablet-p${idx + 1}-funcao`}
-              type="text"
-              value={prismas[idx].funcao}
-              onChange={(e) => updatePrisma(idx, 'funcao', e.target.value)}
-              placeholder={idx === 0 ? 'CHEFE COMSOC' : 'ANTIGO COMANDANTE'}
-              className="siscom-input"
-            />
-          </div>
+        <div className="max-h-60 overflow-y-auto space-y-3 pr-1">
+          {layout.placed.map((unit) => {
+            const p = prismas[unit.index] ?? { nome: '', funcao: '' };
+            return (
+              <div key={`tablet-p-${unit.index}`} className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label className="siscom-field-label !text-[11px]">
+                    Prisma {unit.index + 1} — Nome
+                  </label>
+                  <input
+                    type="text"
+                    value={p.nome}
+                    onChange={(e) => updatePrisma(unit.index, 'nome', e.target.value)}
+                    placeholder="TEN NETO"
+                    className="siscom-input !py-1.5 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="siscom-field-label !text-[11px]">Função</label>
+                  <input
+                    type="text"
+                    value={p.funcao}
+                    onChange={(e) => updatePrisma(unit.index, 'funcao', e.target.value)}
+                    placeholder="CHEFE COMSOC"
+                    className="siscom-input !py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+            );
+          })}
         </div>
       ),
     };
-  }, [tabletDrawer, count, prismas, sizeDiagnostics, fontSettings.nomePt]);
+  }, [tabletDrawer, isCustomScale, currentWidthMm, currentHeightMm, layout, prismas]);
+
+  if (mode === 'rancho') {
+    return (
+      <RanchoPrismaWorkspace
+        mode={mode}
+        onModeChange={handleModeChange}
+        externalDownloadSignal={externalDownloadSignal}
+      />
+    );
+  }
 
   return (
     <WorkspaceSplitLayout
-      sidebarWidthClass="lg:w-[285px] xl:w-[310px]"
-      rightSidebarWidthClass="lg:w-[285px] xl:w-[315px]"
+      sidebarWidthClass="lg:w-[295px] xl:w-[320px]"
+      rightSidebarWidthClass="lg:w-[295px] xl:w-[325px]"
       tabletDrawer={activeTabletDrawer}
       tabletTopBar={
         <TabletRibbonRow className="justify-between">
           <TabletRibbonGroup>
             <TabletRibbonSegment
-              ariaLabel="Quantidade de prismas por folha"
-              value={String(count) as '1' | '2'}
-              onChange={(val) => {
-                const next = val === '1' ? 1 : 2;
-                setCount(next);
-                if (next === 1 && tabletDrawer === 'prisma2') setTabletDrawer(null);
-              }}
+              ariaLabel="Tipo de prisma"
+              value={mode}
+              onChange={(val) => handleModeChange(val as PrismaMode)}
               options={[
-                { value: '1', label: '1 Prisma' },
-                { value: '2', label: '2 Prismas' },
+                { value: 'mesa', label: 'Mesa' },
+                { value: 'rancho', label: 'Rancho' },
               ]}
             />
             {notice && (
@@ -635,25 +825,23 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
           <TabletRibbonGroup>
             <TabletRibbonButton
               chevron
-              open={tabletDrawer === 'prisma1'}
-              onClick={() => toggleTabletDrawer('prisma1')}
-              icon={<PencilLine className="w-3.5 h-3.5 text-[#E5C17B]" />}
-              badge={prismas[0].nome.trim().slice(0, 14) || 'Vazio'}
+              open={tabletDrawer === 'dimensoes'}
+              onClick={() => toggleTabletDrawer('dimensoes')}
+              icon={<SlidersHorizontal className="w-3.5 h-3.5 text-[#E5C17B]" />}
+              badge={`${Math.round(scale * 100)}%`}
             >
-              {count === 1 ? 'Prisma' : 'Prisma 1'}
+              Tamanho
             </TabletRibbonButton>
 
-            {count === 2 && (
-              <TabletRibbonButton
-                chevron
-                open={tabletDrawer === 'prisma2'}
-                onClick={() => toggleTabletDrawer('prisma2')}
-                icon={<PencilLine className="w-3.5 h-3.5 text-[#E5C17B]" />}
-                badge={prismas[1].nome.trim().slice(0, 14) || 'Vazio'}
-              >
-                Prisma 2
-              </TabletRibbonButton>
-            )}
+            <TabletRibbonButton
+              chevron
+              open={tabletDrawer === 'itens'}
+              onClick={() => toggleTabletDrawer('itens')}
+              icon={<PencilLine className="w-3.5 h-3.5 text-[#E5C17B]" />}
+              badge={`${layout.effectiveCount}x`}
+            >
+              Prismas
+            </TabletRibbonButton>
           </TabletRibbonGroup>
 
           <TabletRibbonDivider />
@@ -729,77 +917,216 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
       }
       sidebar={
         <div className="metal-surface lg:bg-transparent lg:border-0 lg:shadow-none rounded-xl lg:rounded-none p-4 sm:p-5 lg:p-1 space-y-5">
-        {/* 1 or 2 Prismas per Page */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="siscom-field-label">Modelo / Quantidade</span>
-            <span className="font-mono text-[10px] text-[#E5C17B]">A4 210×297mm</span>
+          {/* Mode Switcher */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="siscom-field-label">Tipo de Prisma</span>
+              <span className="font-mono text-[10px] text-[#E5C17B]">A4 210×297mm</span>
+            </div>
+            <SiscomSegmentedTabs
+              layoutId="prisma-mode-tabs"
+              ariaLabel="Tipo de prisma"
+              value={mode}
+              onChange={(val) => handleModeChange(val as PrismaMode)}
+              options={[
+                { value: 'mesa', label: 'Mesa / Autoridade' },
+                { value: 'rancho', label: 'Rancho' },
+              ]}
+            />
           </div>
-          <SiscomSegmentedTabs
-            layoutId="prisma-count-tabs"
-            ariaLabel="Quantidade de prismas por folha"
-            value={String(count) as '1' | '2'}
-            onChange={(val) => setCount(val === '1' ? 1 : 2)}
-            options={[
-              { value: '1', label: '1 Prisma' },
-              { value: '2', label: '2 Prismas' },
-            ]}
-          />
-        </div>
 
-        {/* Export / Print Actions */}
-        <div className="pt-4 border-t border-white/8 space-y-2.5">
-          <span className="siscom-field-label">Exportar</span>
-          <button
-            type="button"
-            disabled={exporting !== null}
-            onClick={handleDownloadPdf}
-            className="siscom-btn siscom-btn-primary w-full text-xs"
-          >
-            {exporting === 'pdf' ? (
-              <SiscomSpinner className="w-3.5 h-3.5" />
+          {/* Proportional Whole-Prisma Dimensions */}
+          <div className="pt-4 border-t border-white/8 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="siscom-field-label">Tamanho do Prisma</span>
+              {isCustomScale && (
+                <button
+                  type="button"
+                  onClick={() => applyScale(DEFAULT_PRISMA_SCALE)}
+                  className="inline-flex items-center gap-1 text-[11px] font-mono text-[#83B499] hover:text-[#F4E6C4] transition-colors cursor-pointer"
+                  title="Restaurar tamanho padrão (153,8 × 102,5 mm)"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>100%</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label htmlFor="prisma-width-mm" className="siscom-field-label !text-[11px]">
+                  Largura (mm)
+                </label>
+                <input
+                  id="prisma-width-mm"
+                  type="number"
+                  min={MIN_WIDTH_MM}
+                  max={MAX_WIDTH_MM}
+                  step={1}
+                  value={currentWidthMm}
+                  onChange={(e) => applyScale(scaleFromWidthMm(Number(e.target.value)))}
+                  className="siscom-input !py-1.5 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="prisma-height-mm" className="siscom-field-label !text-[11px]">
+                  Altura (mm)
+                </label>
+                <input
+                  id="prisma-height-mm"
+                  type="number"
+                  min={MIN_HEIGHT_MM}
+                  max={MAX_HEIGHT_MM}
+                  step={1}
+                  value={currentHeightMm}
+                  onChange={(e) => applyScale(scaleFromHeightMm(Number(e.target.value)))}
+                  className="siscom-input !py-1.5 font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            <ProportionalDimensionSlider
+              width={currentWidthMm}
+              height={currentHeightMm}
+              minWidth={MIN_WIDTH_MM}
+              maxWidth={MAX_WIDTH_MM}
+              minHeight={MIN_HEIGHT_MM}
+              maxHeight={MAX_HEIGHT_MM}
+              referenceWidth={PRISMA_WIDTH_MM}
+              precision={0.5}
+              ariaLabel="Redimensionar proporcionalmente todo o prisma"
+              onChange={(nextW) => applyScale(scaleFromWidthMm(nextW))}
+            />
+
+            <p className="text-[11px] text-[#98A89F]">
+              Brasões, borda e texto escalam proporcionalmente juntos.
+            </p>
+          </div>
+
+          {/* Dynamic Quantity per Page */}
+          <div className="pt-4 border-t border-white/8 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="siscom-field-label">Quantidade por folha</span>
+              <button
+                type="button"
+                onClick={() => applyCount(layout.maxPerPage)}
+                className="font-mono text-[11px] text-[#E5C17B] hover:underline cursor-pointer"
+              >
+                Máx: {layout.maxPerPage}
+              </button>
+            </div>
+
+            {layout.maxPerPage <= 2 ? (
+              <SiscomSegmentedTabs
+                layoutId="prisma-count-tabs"
+                ariaLabel="Quantidade de prismas por folha"
+                value={String(layout.effectiveCount) as '1' | '2'}
+                onChange={(val) => applyCount(Number(val))}
+                options={
+                  layout.maxPerPage === 1
+                    ? [{ value: '1', label: '1 Prisma' }]
+                    : [
+                        { value: '1', label: '1 Prisma' },
+                        { value: '2', label: '2 Prismas' },
+                      ]
+                }
+              />
             ) : (
-              <Download className="w-3.5 h-3.5" />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="Diminuir quantidade por folha"
+                  disabled={layout.effectiveCount <= 1}
+                  onClick={() => applyCount(layout.effectiveCount - 1)}
+                  className="siscom-btn siscom-btn-secondary !px-2.5 !min-h-[36px] disabled:opacity-40"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  max={layout.maxPerPage}
+                  value={layout.effectiveCount}
+                  onChange={(e) => applyCount(Number(e.target.value))}
+                  aria-label="Quantidade de prismas por folha"
+                  className="siscom-input !py-1.5 text-center font-mono text-sm flex-1"
+                />
+                <button
+                  type="button"
+                  aria-label="Aumentar quantidade por folha"
+                  disabled={layout.effectiveCount >= layout.maxPerPage}
+                  onClick={() => applyCount(layout.effectiveCount + 1)}
+                  className="siscom-btn siscom-btn-secondary !px-2.5 !min-h-[36px] disabled:opacity-40"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
             )}
-            <span>{exporting === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>
-          </button>
 
-          <div className="grid grid-cols-2 gap-2">
+            <div className="siscom-liquid-subcard rounded-lg px-3 py-2 flex items-center justify-between text-[11px] text-[#C8D6CE]">
+              <span className="inline-flex items-center gap-1.5">
+                <Scissors className="w-3 h-3 text-[#83B499]" />
+                Corte único alinhado
+              </span>
+              <span className="font-mono text-[#F4E6C4]">
+                {layout.cols} col × {layout.rows} lin
+              </span>
+            </div>
+          </div>
+
+          {/* Export / Print Actions */}
+          <div className="pt-4 border-t border-white/8 space-y-2.5">
+            <span className="siscom-field-label">Exportar</span>
             <button
               type="button"
               disabled={exporting !== null}
-              onClick={handleDownloadPng}
-              className="siscom-btn siscom-btn-secondary text-xs"
+              onClick={handleDownloadPdf}
+              className="siscom-btn siscom-btn-primary w-full text-xs"
             >
-              {exporting === 'png' ? (
-                <SiscomSpinner className="w-3.5 h-3.5" tone="olive" />
+              {exporting === 'pdf' ? (
+                <SiscomSpinner className="w-3.5 h-3.5" />
               ) : (
-                <ImageIcon className="w-3.5 h-3.5 text-[#83B499]" />
+                <Download className="w-3.5 h-3.5" />
               )}
-              <span>{exporting === 'png' ? 'Gerando...' : 'PNG'}</span>
+              <span>{exporting === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="siscom-btn siscom-btn-secondary text-xs"
-            >
-              <Printer className="w-3.5 h-3.5 text-[#83B499]" />
-              <span>Imprimir</span>
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={handleDownloadPng}
+                className="siscom-btn siscom-btn-secondary text-xs"
+              >
+                {exporting === 'png' ? (
+                  <SiscomSpinner className="w-3.5 h-3.5" tone="olive" />
+                ) : (
+                  <ImageIcon className="w-3.5 h-3.5 text-[#83B499]" />
+                )}
+                <span>{exporting === 'png' ? 'Gerando...' : 'PNG'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="siscom-btn siscom-btn-secondary text-xs"
+              >
+                <Printer className="w-3.5 h-3.5 text-[#83B499]" />
+                <span>Imprimir</span>
+              </button>
+            </div>
           </div>
-        </div>
 
-        <AnimatePresence>
-          {notice && (
-            <SiscomAlert
-              tone={notice.startsWith('Erro') ? 'error' : 'success'}
-              onDismiss={() => setNotice(null)}
-            >
-              {notice}
-            </SiscomAlert>
-          )}
-        </AnimatePresence>
+          <AnimatePresence>
+            {notice && (
+              <SiscomAlert
+                tone={notice.startsWith('Erro') ? 'error' : 'success'}
+                onDismiss={() => setNotice(null)}
+              >
+                {notice}
+              </SiscomAlert>
+            )}
+          </AnimatePresence>
         </div>
       }
       rightSidebar={
@@ -851,98 +1178,60 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
             />
           </div>
 
-          {/* Prisma 1 Inputs */}
-          <div className="space-y-3 pt-4 border-t border-white/8">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-display font-semibold text-[#F4E6C4]">
-                {count === 1 ? 'Prisma' : 'Prisma 1'}
-              </span>
-              <span className="font-mono text-[11px] text-[#83B499]">
-                {sizeDiagnostics[0].sameSize
-                  ? `${sizeDiagnostics[0].nomePt} pt`
-                  : `${sizeDiagnostics[0].nomePt} / ${sizeDiagnostics[0].funcaoPt} pt`}
-              </span>
-            </div>
+          {/* Dynamic Prisma Inputs for all placed prismas */}
+          <div className="space-y-4">
+            {layout.placed.map((unit, diagIdx) => {
+              const item = prismas[unit.index] ?? { nome: '', funcao: '' };
+              const diag = sizeDiagnostics[diagIdx];
+              return (
+                <div
+                  key={`prisma-input-${unit.index}`}
+                  className="space-y-3 pt-4 border-t border-white/8"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-display font-semibold text-[#F4E6C4]">
+                      {layout.effectiveCount === 1 ? 'Prisma' : `Prisma ${unit.index + 1}`}
+                    </span>
+                    <span className="font-mono text-[11px] text-[#83B499]">
+                      {diag
+                        ? diag.sameSize
+                          ? `${diag.nomePt} pt`
+                          : `${diag.nomePt} / ${diag.funcaoPt} pt`
+                        : `${fontSettings.nomePt} pt`}
+                    </span>
+                  </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="p1-nome" className="siscom-field-label">
-                Nome
-              </label>
-              <input
-                id="p1-nome"
-                type="text"
-                value={prismas[0].nome}
-                onChange={(e) => updatePrisma(0, 'nome', e.target.value)}
-                placeholder="TEN NETO"
-                className="siscom-input"
-              />
-            </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor={`p${unit.index + 1}-nome`} className="siscom-field-label">
+                      Nome
+                    </label>
+                    <input
+                      id={`p${unit.index + 1}-nome`}
+                      type="text"
+                      value={item.nome}
+                      onChange={(e) => updatePrisma(unit.index, 'nome', e.target.value)}
+                      placeholder={unit.index === 0 ? 'TEN NETO' : 'CEL SANSEVERINO'}
+                      className="siscom-input"
+                    />
+                  </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="p1-funcao" className="siscom-field-label">
-                Função
-              </label>
-              <input
-                id="p1-funcao"
-                type="text"
-                value={prismas[0].funcao}
-                onChange={(e) => updatePrisma(0, 'funcao', e.target.value)}
-                placeholder="CHEFE COMSOC"
-                className="siscom-input"
-              />
-            </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor={`p${unit.index + 1}-funcao`} className="siscom-field-label">
+                      Função
+                    </label>
+                    <input
+                      id={`p${unit.index + 1}-funcao`}
+                      type="text"
+                      value={item.funcao}
+                      onChange={(e) => updatePrisma(unit.index, 'funcao', e.target.value)}
+                      placeholder={unit.index === 0 ? 'CHEFE COMSOC' : 'ANTIGO COMANDANTE'}
+                      className="siscom-input"
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
-
-          {/* Prisma 2 Inputs */}
-          <AnimatePresence initial={false}>
-            {count === 2 && (
-              <motion.div
-                key="prisma-2-fields"
-                variants={fadeSlideVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                className="space-y-3 pt-4 border-t border-white/8"
-              >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-display font-semibold text-[#F4E6C4]">Prisma 2</span>
-                  <span className="font-mono text-[11px] text-[#83B499]">
-                    {sizeDiagnostics[1]?.sameSize
-                      ? `${sizeDiagnostics[1].nomePt} pt`
-                      : `${sizeDiagnostics[1]?.nomePt ?? fontSettings.nomePt} / ${sizeDiagnostics[1]?.funcaoPt ?? fontSettings.funcaoPt} pt`}
-                  </span>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="p2-nome" className="siscom-field-label">
-                    Nome
-                  </label>
-                  <input
-                    id="p2-nome"
-                    type="text"
-                    value={prismas[1].nome}
-                    onChange={(e) => updatePrisma(1, 'nome', e.target.value)}
-                    placeholder="CEL SANSEVERINO"
-                    className="siscom-input"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="p2-funcao" className="siscom-field-label">
-                    Função
-                  </label>
-                  <input
-                    id="p2-funcao"
-                    type="text"
-                    value={prismas[1].funcao}
-                    onChange={(e) => updatePrisma(1, 'funcao', e.target.value)}
-                    placeholder="ANTIGO COMANDANTE"
-                    className="siscom-input"
-                  />
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
         </div>
       }
     >
@@ -953,10 +1242,11 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
         >
           <div className="print-page-item w-full bg-white">
             <PrismaSheetPreview
-              count={count}
+              count={layout.effectiveCount}
               prismas={prismas}
               uppercase={uppercase}
               fontSettings={fontSettings}
+              scale={scale}
             />
           </div>
         </PinchZoomSheetFrame>

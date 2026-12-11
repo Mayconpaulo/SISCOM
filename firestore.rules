@@ -122,7 +122,7 @@ service cloud.firestore {
     }
 
     function canAccessCartoes() {
-      return isBootstrappedAdmin()
+      return isAdmin()
         || (
           isSignedIn()
           && exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -1248,25 +1248,25 @@ service cloud.firestore {
           'signerTitle',
           'signerSizeScale'
         ])
-        && cfg.cardWidthMm is number && cfg.cardWidthMm >= 45 && cfg.cardWidthMm <= 290
-        && cfg.cardHeightMm is number && cfg.cardHeightMm >= 35 && cfg.cardHeightMm <= 290
-        && cfg.countPerPage is int && cfg.countPerPage >= 1 && cfg.countPerPage <= 24
+        && cfg.cardWidthMm is number && cfg.cardWidthMm >= 45 && cfg.cardWidthMm <= 297
+        && cfg.cardHeightMm is number && cfg.cardHeightMm >= 35 && cfg.cardHeightMm <= 297
+        && cfg.countPerPage is number && cfg.countPerPage >= 1 && cfg.countPerPage <= 24
         && cfg.showWatermark is bool
         && cfg.showPatches is bool
         && cfg.borderStyle in ['oficial', 'luto', 'sem_borda']
         && cfg.showTitle is bool
         && cfg.titleText is string && cfg.titleText.size() <= 220
         && cfg.titleFontFamily in ['serif', 'sans', 'cursive']
-        && cfg.titleSizeScale is number && cfg.titleSizeScale >= 0.4 && cfg.titleSizeScale <= 2.4
+        && cfg.titleSizeScale is number && cfg.titleSizeScale >= 0.4 && cfg.titleSizeScale <= 2.5
         && cfg.titleBold is bool
         && cfg.titleItalic is bool
         && cfg.titleAlign in ['left', 'center', 'right']
         && cfg.titleColor is string && cfg.titleColor.size() >= 4 && cfg.titleColor.size() <= 16 && cfg.titleColor.matches('^#[0-9a-fA-F]{3,8}$')
         && cfg.titleOffsetX is number && cfg.titleOffsetX >= -60 && cfg.titleOffsetX <= 60
         && cfg.titleOffsetY is number && cfg.titleOffsetY >= -45 && cfg.titleOffsetY <= 60
-        && cfg.bodyText is string && cfg.bodyText.size() <= 3000
+        && cfg.bodyText is string && cfg.bodyText.size() <= 4500
         && cfg.bodyFontFamily in ['serif', 'sans']
-        && cfg.bodySizeScale is number && cfg.bodySizeScale >= 0.4 && cfg.bodySizeScale <= 2.0
+        && cfg.bodySizeScale is number && cfg.bodySizeScale >= 0.4 && cfg.bodySizeScale <= 2.5
         && cfg.bodyBold is bool
         && cfg.bodyItalic is bool
         && cfg.bodyAlign in ['justify', 'center', 'left', 'right']
@@ -1275,17 +1275,17 @@ service cloud.firestore {
         && cfg.bodyOffsetY is number && cfg.bodyOffsetY >= -40 && cfg.bodyOffsetY <= 50
         && cfg.showDate is bool
         && cfg.dateText is string && cfg.dateText.size() <= 220
-        && cfg.dateSizeScale is number && cfg.dateSizeScale >= 0.5 && cfg.dateSizeScale <= 1.8
+        && cfg.dateSizeScale is number && cfg.dateSizeScale >= 0.4 && cfg.dateSizeScale <= 2.5
         && cfg.dateOffsetX is number && cfg.dateOffsetX >= -50 && cfg.dateOffsetX <= 50
         && cfg.dateOffsetY is number && cfg.dateOffsetY >= -45 && cfg.dateOffsetY <= 45
         && cfg.showSignatureBlock is bool
         && cfg.includeCommanderSignature is bool
-        && cfg.signatureScale is number && cfg.signatureScale >= 0.5 && cfg.signatureScale <= 2.0
+        && cfg.signatureScale is number && cfg.signatureScale >= 0.4 && cfg.signatureScale <= 2.5
         && cfg.signatureOffsetX is number && cfg.signatureOffsetX >= -50 && cfg.signatureOffsetX <= 50
         && cfg.signatureOffsetY is number && cfg.signatureOffsetY >= -45 && cfg.signatureOffsetY <= 45
         && cfg.signerName is string && cfg.signerName.size() <= 180
         && cfg.signerTitle is string && cfg.signerTitle.size() <= 220
-        && cfg.signerSizeScale is number && cfg.signerSizeScale >= 0.5 && cfg.signerSizeScale <= 1.8;
+        && cfg.signerSizeScale is number && cfg.signerSizeScale >= 0.4 && cfg.signerSizeScale <= 2.5;
     }
 
     function isValidCustomCardTemplate(data, templateId) {

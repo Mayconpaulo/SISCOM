@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence } from 'motion/react';
 import {
   AlignCenter,
-  AlignJustify,
   AlignLeft,
   AlignRight,
   Bold,
@@ -28,6 +27,7 @@ import {
 import { useAuth } from '../../../core/auth/AuthContext';
 import { getSecureVaultItem, setSecureVaultItem } from '../../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../../shared/PinchZoomSheetFrame';
+import { ProportionalDimensionSlider } from '../../../shared/ProportionalDimensionSlider';
 import {
   TabletRibbonButton,
   TabletRibbonDivider,
@@ -56,6 +56,8 @@ import {
   CartaoModelSwitcherSidebar,
   CartaoModelSwitcherTablet,
 } from '../shared/CartaoModelSwitcher';
+import { AlignedBodyEditor } from './AlignedBodyEditor';
+import { stripBodyAlignmentMarkers } from './bodyAlignment';
 import {
   generateCartaoLivreA4PdfBlob,
   generateCartaoLivreA4PngBlob,
@@ -73,7 +75,6 @@ import {
   DEFAULT_CARTAO_LIVRE_CONFIG,
   DEFAULT_LIVRE_SIGNER_NAME,
   DEFAULT_LIVRE_SIGNER_TITLE,
-  type CartaoLivreBodyAlign,
   type CartaoLivreBodyFont,
   type CartaoLivreBorderStyle,
   type CartaoLivreConfig,
@@ -104,8 +105,25 @@ const SIZE_PRESETS: { label: string; w: number; h: number; count: number }[] = [
   { label: 'Padrão', w: 134, h: 95, count: 4 },
   { label: 'Vertical', w: 95, h: 134, count: 4 },
   { label: 'A5', w: 204, h: 145, count: 2 },
-  { label: 'A4', w: 204, h: 291, count: 1 },
+  { label: 'A4', w: 204, h: 290, count: 1 },
 ];
+
+function formatTemplateOperationError(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  const msg = err.message || '';
+  if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
+    return 'Permissão insuficiente para alterar este modelo. Atualize a página ou verifique se sua conta tem acesso ao módulo Cartões.';
+  }
+  if (msg.startsWith('{') && msg.includes('"error"')) {
+    try {
+      const parsed = JSON.parse(msg) as { error?: string };
+      if (parsed.error) return parsed.error;
+    } catch {
+      // Fall through to fallback
+    }
+  }
+  return msg || fallback;
+}
 
 function loadDraftFromVault(): CartaoLivreConfig {
   try {
@@ -319,6 +337,26 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
     });
   };
 
+  const handleProportionalSizeChange = (nextW: number, nextH: number) => {
+    const clampedW = Math.min(290, Math.max(45, Math.round(nextW)));
+    const clampedH = Math.min(290, Math.max(35, Math.round(nextH)));
+    setConfig((prev) => {
+      const limits = getMaxCardsPerPage(clampedW, clampedH);
+      const nextCount = Math.min(prev.countPerPage, limits.maxPerPage);
+      if (nextCount < prev.countPerPage) {
+        setCapNotice(`Quantidade ajustada para ${nextCount} por folha devido às medidas.`);
+      } else {
+        setCapNotice(null);
+      }
+      return {
+        ...prev,
+        cardWidthMm: clampedW,
+        cardHeightMm: clampedH,
+        countPerPage: Math.max(1, nextCount),
+      };
+    });
+  };
+
   const handleCountChange = (nextCount: number) => {
     const maxAllowed = layout.maxPerPage;
     if (nextCount > maxAllowed) {
@@ -426,6 +464,7 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
     try {
       if (saveModalMode === 'rename' && activeTemplate) {
         const updated = await updateCustomCardTemplate(activeTemplate, trimmed, config, account);
+        registerAndSelectTemplate(updated, false);
         setSaveModalMode(null);
         setStatusNotice({
           tone: 'success',
@@ -443,7 +482,7 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
     } catch (err) {
       setStatusNotice({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Não foi possível salvar o modelo.',
+        text: formatTemplateOperationError(err, 'Não foi possível salvar o modelo.'),
       });
     } finally {
       setIsSavingTemplate(false);
@@ -455,15 +494,21 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
     setIsSavingTemplate(true);
     setStatusNotice(null);
     try {
-      await updateCustomCardTemplate(activeTemplate, activeTemplate.name, config, account);
+      const updated = await updateCustomCardTemplate(
+        activeTemplate,
+        activeTemplate.name,
+        config,
+        account
+      );
+      registerAndSelectTemplate(updated, false);
       setStatusNotice({
         tone: 'success',
-        text: `Alterações salvas no modelo "${activeTemplate.name}".`,
+        text: `Alterações salvas no modelo "${updated.name}".`,
       });
     } catch (err) {
       setStatusNotice({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao atualizar o modelo.',
+        text: formatTemplateOperationError(err, 'Erro ao atualizar o modelo.'),
       });
     } finally {
       setIsSavingTemplate(false);
@@ -486,7 +531,7 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
     } catch (err) {
       setStatusNotice({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao excluir o modelo.',
+        text: formatTemplateOperationError(err, 'Erro ao excluir o modelo.'),
       });
     } finally {
       setIsDeletingTemplate(false);
@@ -831,7 +876,7 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
           )}
 
           {/* Body text */}
-          {effectiveCardConfig.bodyText.trim() && (
+          {stripBodyAlignmentMarkers(effectiveCardConfig.bodyText).trim() && (
             <g {...bodyDragProps}>
               {canDrag && (
                 <rect
@@ -1208,14 +1253,22 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
       {/* Body Text Controls */}
       <div className="space-y-2.5 border-t border-white/8 pt-3.5">
         <span className="siscom-field-label">Texto principal</span>
-        <textarea
-          rows={5}
-          aria-label="Texto principal do cartão"
+        <AlignedBodyEditor
           value={config.bodyText}
-          maxLength={3000}
+          defaultAlign={config.bodyAlign}
+          bold={config.bodyBold}
+          italic={config.bodyItalic}
+          maxLength={4500}
           placeholder="Escreva livremente o texto do seu cartão..."
-          onChange={(e) => updateConfig({ bodyText: e.target.value })}
-          className="siscom-input !min-h-[116px] py-2 text-xs leading-relaxed resize-y"
+          onChange={(nextBodyText, nextDefaultAlign) => {
+            if (nextDefaultAlign && nextDefaultAlign !== config.bodyAlign) {
+              updateConfig({ bodyText: nextBodyText, bodyAlign: nextDefaultAlign });
+            } else {
+              updateConfig({ bodyText: nextBodyText });
+            }
+          }}
+          onToggleBold={() => updateConfig({ bodyBold: !config.bodyBold })}
+          onToggleItalic={() => updateConfig({ bodyItalic: !config.bodyItalic })}
         />
 
         <div className="grid grid-cols-2 gap-1 siscom-tab-track">
@@ -1238,63 +1291,6 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
               {f.label}
             </button>
           ))}
-        </div>
-
-        <div className="flex items-center justify-between gap-1.5">
-          <div className="inline-flex items-center gap-1">
-            <button
-              type="button"
-              title="Negrito"
-              onClick={() => updateConfig({ bodyBold: !config.bodyBold })}
-              className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                config.bodyBold
-                  ? 'bg-[#2D5A43] border-[#83B499]/50 text-white'
-                  : 'bg-white/[0.04] border-white/[0.1] text-[#98A89F] hover:text-white'
-              }`}
-            >
-              <Bold className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              title="Itálico"
-              onClick={() => updateConfig({ bodyItalic: !config.bodyItalic })}
-              className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                config.bodyItalic
-                  ? 'bg-[#2D5A43] border-[#83B499]/50 text-white'
-                  : 'bg-white/[0.04] border-white/[0.1] text-[#98A89F] hover:text-white'
-              }`}
-            >
-              <Italic className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="inline-flex items-center gap-1">
-            {(
-              [
-                { id: 'justify', icon: AlignJustify, label: 'Justificado' },
-                { id: 'center', icon: AlignCenter, label: 'Centralizado' },
-                { id: 'left', icon: AlignLeft, label: 'Esquerda' },
-                { id: 'right', icon: AlignRight, label: 'Direita' },
-              ] as { id: CartaoLivreBodyAlign; icon: typeof AlignJustify; label: string }[]
-            ).map((a) => {
-              const Icon = a.icon;
-              return (
-                <button
-                  key={a.id}
-                  type="button"
-                  title={a.label}
-                  onClick={() => updateConfig({ bodyAlign: a.id })}
-                  className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                    config.bodyAlign === a.id
-                      ? 'bg-[#2D5A43] border-[#83B499]/50 text-white'
-                      : 'bg-white/[0.04] border-white/[0.1] text-[#98A89F] hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         <div className="flex items-center justify-between gap-2">
@@ -1786,6 +1782,19 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
           />
         </label>
       </div>
+
+      <ProportionalDimensionSlider
+        width={config.cardWidthMm}
+        height={config.cardHeightMm}
+        minWidth={45}
+        maxWidth={290}
+        minHeight={35}
+        maxHeight={290}
+        referenceWidth={140}
+        precision={1}
+        ariaLabel="Redimensionar proporcionalmente o cartão"
+        onChange={handleProportionalSizeChange}
+      />
 
       <div className="siscom-liquid-subcard flex items-center justify-between rounded-lg px-3 py-2 text-xs">
         <span className="text-[#98A89F]">Cartões por folha A4</span>
