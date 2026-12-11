@@ -36,8 +36,10 @@ export interface ApresentacaoMilitary {
   rank: string;
   branch: string;
   fullName: string;
+  warName?: string;
   originOm: string;
   reasonOrRole: string;
+  formResponseId?: string;
 }
 
 export interface DespedidaMilitary {

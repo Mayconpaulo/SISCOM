@@ -96,6 +96,11 @@ import {
   extractAniversariantesFromFile,
   sortAniversariantesByHierarchy,
 } from './roteiroAniversariantesImporter';
+import { ApresentacaoFormsPicker } from './ApresentacaoFormsPicker';
+import {
+  FormApresentacaoSubmission,
+  normalizeMilitaryFullNameKey,
+} from './apresentacaoFormsService';
 
 type LeftTab = 'abertura' | 'solenidades' | 'fecho';
 type TabletDrawerKind = 'abertura' | 'solenidades' | 'fecho' | 'estilo' | null;
@@ -698,6 +703,145 @@ export const RoteirosGenerator: React.FC = () => {
       apresentacaoList: prev.apresentacaoList.filter((m) => m.id !== id),
     }));
   };
+
+  const clearApresentacaoBoxOverrides = (overrides: Record<string, string>) => {
+    const cleaned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(overrides)) {
+      if (k !== 'ceremony_apresentacao' && !k.startsWith('ceremony_apresentacao_')) {
+        cleaned[k] = v;
+      }
+    }
+    return cleaned;
+  };
+
+  const handleToggleFormApresentacaoSubmission = useCallback(
+    (
+      submission: FormApresentacaoSubmission,
+      isCurrentlySelected: boolean,
+      militaryEntry: ApresentacaoMilitary
+    ) => {
+      const targetNameKey = normalizeMilitaryFullNameKey(submission.fullName);
+
+      setState((prev) => {
+        const cleanedOverrides = clearApresentacaoBoxOverrides(prev.manualBoxOverrides);
+
+        if (isCurrentlySelected) {
+          const nextList = prev.apresentacaoList.filter((item) => {
+            if (item.formResponseId && item.formResponseId === submission.responseId) {
+              return false;
+            }
+            const itemNameKey = normalizeMilitaryFullNameKey(item.fullName);
+            if (targetNameKey && itemNameKey === targetNameKey) {
+              return false;
+            }
+            return true;
+          });
+          return {
+            ...prev,
+            apresentacaoList: nextList,
+            manualBoxOverrides: cleanedOverrides,
+          };
+        }
+
+        // Replace blank placeholder or untouched default sample row when selecting real Form entries
+        const isDefaultSampleRow = (item: ApresentacaoMilitary) =>
+          !item.formResponseId &&
+          item.fullName.trim().toUpperCase() === 'JOÃO CARLOS MENDES' &&
+          item.originOm.trim().toUpperCase() ===
+            '2º BATALHÃO DE INFANTARIA MOTORIZADO (ESCOLA)';
+
+        const meaningfulExisting = prev.apresentacaoList.filter(
+          (item) =>
+            !isDefaultSampleRow(item) &&
+            (item.fullName.trim() || item.rank.trim() || item.originOm.trim())
+        );
+
+        const alreadyPresent = meaningfulExisting.some(
+          (item) =>
+            (item.formResponseId && item.formResponseId === submission.responseId) ||
+            (targetNameKey && normalizeMilitaryFullNameKey(item.fullName) === targetNameKey)
+        );
+        if (alreadyPresent) return prev;
+
+        return {
+          ...prev,
+          apresentacaoList: [...meaningfulExisting, militaryEntry],
+          manualBoxOverrides: cleanedOverrides,
+        };
+      });
+    },
+    []
+  );
+
+  const handleAddMultipleFormSubmissions = useCallback(
+    (entries: ApresentacaoMilitary[]) => {
+      if (entries.length === 0) return;
+      setState((prev) => {
+        const isDefaultSampleRow = (item: ApresentacaoMilitary) =>
+          !item.formResponseId &&
+          item.fullName.trim().toUpperCase() === 'JOÃO CARLOS MENDES' &&
+          item.originOm.trim().toUpperCase() ===
+            '2º BATALHÃO DE INFANTARIA MOTORIZADO (ESCOLA)';
+
+        const meaningfulExisting = prev.apresentacaoList.filter(
+          (item) =>
+            !isDefaultSampleRow(item) &&
+            (item.fullName.trim() || item.rank.trim() || item.originOm.trim())
+        );
+        const existingRespIds = new Set(
+          meaningfulExisting.map((m) => m.formResponseId).filter(Boolean)
+        );
+        const existingNameKeys = new Set(
+          meaningfulExisting.map((m) => normalizeMilitaryFullNameKey(m.fullName)).filter(Boolean)
+        );
+
+        const freshEntries = entries.filter((entry) => {
+          if (entry.formResponseId && existingRespIds.has(entry.formResponseId)) return false;
+          const k = normalizeMilitaryFullNameKey(entry.fullName);
+          if (k && existingNameKeys.has(k)) return false;
+          if (entry.formResponseId) existingRespIds.add(entry.formResponseId);
+          if (k) existingNameKeys.add(k);
+          return true;
+        });
+
+        if (freshEntries.length === 0) return prev;
+
+        return {
+          ...prev,
+          apresentacaoList: [...meaningfulExisting, ...freshEntries],
+          manualBoxOverrides: clearApresentacaoBoxOverrides(prev.manualBoxOverrides),
+        };
+      });
+      showStatus(`${entries.length} militar(es) incluído(s) no roteiro de apresentação.`);
+      void logActivity({
+        module: 'roteiros',
+        action: 'import_apresentacao_forms',
+        summary: `Selecionou ${entries.length} militar(es) do formulário para o roteiro de apresentação`,
+        detail: entries
+          .slice(0, 4)
+          .map((e) => e.warName || e.fullName)
+          .join(', '),
+      });
+    },
+    [showStatus]
+  );
+
+  const handleClearFormSubmissionsFromScript = useCallback(
+    (responseIds: Set<string>, fullNameKeys: Set<string>) => {
+      setState((prev) => ({
+        ...prev,
+        apresentacaoList: prev.apresentacaoList.filter((item) => {
+          if (item.formResponseId && responseIds.has(item.formResponseId)) return false;
+          const k = normalizeMilitaryFullNameKey(item.fullName);
+          if (k && fullNameKeys.has(k)) return false;
+          return true;
+        }),
+        manualBoxOverrides: clearApresentacaoBoxOverrides(prev.manualBoxOverrides),
+      }));
+      showStatus('Militares do formulário removidos do roteiro.');
+    },
+    [showStatus]
+  );
 
   const moveListItem = <T extends { id: string }>(
     list: T[],
@@ -1726,6 +1870,15 @@ export const RoteirosGenerator: React.FC = () => {
                     {state.apresentacaoList.length} militar(es)
                   </span>
                 </div>
+
+                {/* Live Google Forms submissions selector */}
+                <ApresentacaoFormsPicker
+                  apresentacaoList={state.apresentacaoList}
+                  onToggleSubmission={handleToggleFormApresentacaoSubmission}
+                  onAddMultipleSubmissions={handleAddMultipleFormSubmissions}
+                  onClearFormSubmissions={handleClearFormSubmissionsFromScript}
+                  onNotify={showStatus}
+                />
 
                 <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer">
                   <input

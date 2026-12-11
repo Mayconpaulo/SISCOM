@@ -75,7 +75,7 @@ const GOOGLE_CALENDAR_OAUTH_CONFIG = resolveGoogleCalendarOAuthConfig();
 
 const CALENDAR_APP_NAME = 'siscom-google-calendar';
 
-// Strict least-privilege scopes: Calendar + Contacts autocomplete + Drive app-created files + Google Sheets sync (ZERO Gmail)
+// Strict least-privilege scopes: Calendar + Contacts autocomplete + Drive app-created files + Drive metadata discovery + Google Sheets + Google Forms responses (ZERO Gmail)
 export const GOOGLE_WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
@@ -83,6 +83,9 @@ export const GOOGLE_WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/contacts.other.readonly',
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/forms.body.readonly',
+  'https://www.googleapis.com/auth/forms.responses.readonly',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
 ] as const;
 
 const CALENDAR_API_BASE = 'https://www.googleapis.com/calendar/v3';
@@ -176,13 +179,14 @@ export class CalendarUnauthorizedDomainError extends Error {
 }
 
 export async function connectGoogleCalendar(
-  loginHintEmail = DEFAULT_INSTITUTIONAL_CALENDAR_EMAIL
+  loginHintEmail = DEFAULT_INSTITUTIONAL_CALENDAR_EMAIL,
+  options?: { forceConsent?: boolean }
 ): Promise<GoogleCalendarSession> {
   const authInstance = getCalendarAuth();
   const provider = new GoogleAuthProvider();
   GOOGLE_WORKSPACE_SCOPES.forEach((scope) => provider.addScope(scope));
   provider.setCustomParameters({
-    prompt: 'select_account',
+    prompt: options?.forceConsent ? 'consent select_account' : 'select_account',
     ...(loginHintEmail ? { login_hint: loginHintEmail } : {}),
   });
 
