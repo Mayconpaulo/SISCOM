@@ -14,6 +14,7 @@ import {
   FileDown,
   FilePlus2,
   FileText,
+  FolderOpen,
   Highlighter,
   IndentDecrease,
   IndentIncrease,
@@ -41,8 +42,11 @@ import {
   X,
 } from 'lucide-react';
 import { auth } from '../../core/auth/firebase';
+import { useAuth } from '../../core/auth/AuthContext';
 import { logActivity } from '../../core/audit/activityLogger';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
+import { ModuleArchivePanel } from '../../shared/ModuleArchivePanel';
+import { ModuleArchiveDoc } from '../../shared/moduleArchiveService';
 import {
   TabletWorkspaceDrawer,
   WorkspaceSplitLayout,
@@ -106,8 +110,8 @@ import {
 } from './referenciaTypes';
 import { exportReferenciaToWordDoc } from './referenciaExport';
 
-type LeftPanelTab = 'documento' | 'fecho' | 'corretor';
-type TabletDrawerKind = 'documento' | 'fecho' | 'corretor' | 'estilo' | 'localizar' | null;
+type LeftPanelTab = 'documento' | 'fecho' | 'corretor' | 'salvos';
+type TabletDrawerKind = 'documento' | 'fecho' | 'corretor' | 'salvos' | 'estilo' | 'localizar' | null;
 
 const FONT_OPTIONS = [
   'Courier New',
@@ -1068,10 +1072,17 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
 };
 
 export function ReferenciaElogiosaGenerator() {
+  const { firebaseUser } = useAuth();
+  const userUid = firebaseUser?.uid || auth.currentUser?.uid || null;
   const isTabletPortrait = useTabletPortrait();
   const [doc, setDoc] = useState<ReferenciaDocumentState>(() => loadInitialReferenciaState());
   const [leftTab, setLeftTab] = useState<LeftPanelTab>('fecho');
   const [tabletDrawer, setTabletDrawer] = useState<TabletDrawerKind>(null);
+  const [activeArchiveMeta, setActiveArchiveMeta] = useState<{
+    id: string;
+    title: string;
+    folderId: string;
+  } | null>(null);
   const [activePageIndex, setActivePageIndex] = useState<number>(0);
   const [syncVersion, setSyncVersion] = useState<number>(0);
   const [zoomPct, setZoomPct] = useState<number>(100);
@@ -3803,12 +3814,70 @@ export function ReferenciaElogiosaGenerator() {
             value: 'corretor',
             label: allSpellIssues.length > 0 ? `Corretor (${allSpellIssues.length})` : 'Corretor',
           },
+          { value: 'salvos', label: 'Salvos' },
         ]}
       />
 
       {leftTab === 'fecho' && renderFechoSection()}
       {leftTab === 'documento' && renderDocumentoSection()}
       {leftTab === 'corretor' && renderCorretorSection()}
+      {leftTab === 'salvos' && (
+        <ModuleArchivePanel<ReferenciaDocumentState>
+          moduleKind="referencia"
+          uid={userUid}
+          itemLabelSingular="Referência"
+          itemLabelPlural="Referências"
+          activeDocId={activeArchiveMeta?.id || null}
+          activeDocTitle={activeArchiveMeta?.title || null}
+          activeDocFolderId={activeArchiveMeta?.folderId || ''}
+          getSuggestedTitle={() => {
+            const honoree = (docRef.current.honoreeName || '').trim();
+            const rank = (docRef.current.honoreeRank || '').trim();
+            const label = [rank, honoree].filter(Boolean).join(' ').trim();
+            return label ? `Ref. Elogiosa — ${label}` : 'Referência Elogiosa';
+          }}
+          getSummary={() => {
+            const count = docRef.current.pagesHtml.length;
+            return `${count} ${count === 1 ? 'folha' : 'folhas'}`;
+          }}
+          getCurrentPayload={() => {
+            const current = docRef.current;
+            const livePages = current.pagesHtml.map((fallbackHtml, idx) => {
+              const el = editorRefs.current[idx];
+              return el ? sanitizeAlteracaoHtml(el.innerHTML) : fallbackHtml;
+            });
+            return JSON.parse(
+              JSON.stringify({
+                ...current,
+                pagesHtml: livePages,
+              })
+            ) as ReferenciaDocumentState;
+          }}
+          onOpenDoc={(archived: ModuleArchiveDoc<ReferenciaDocumentState>) => {
+            const defaults = createDefaultReferenciaState();
+            const payload = archived.payload || ({} as Partial<ReferenciaDocumentState>);
+            const merged: ReferenciaDocumentState = {
+              ...defaults,
+              ...payload,
+              pagesHtml:
+                Array.isArray(payload.pagesHtml) && payload.pagesHtml.length > 0
+                  ? payload.pagesHtml.map((h) => sanitizeAlteracaoHtml(h))
+                  : defaults.pagesHtml,
+            };
+            setDoc(merged);
+            setActivePageIndex(0);
+            setSyncVersion((v) => v + 1);
+            setActiveArchiveMeta({
+              id: archived.id,
+              title: archived.title,
+              folderId: archived.folderId,
+            });
+            setNotice(`Referência "${archived.title}" aberta para continuar editando.`);
+          }}
+          onActiveDocChange={setActiveArchiveMeta}
+          onNotify={(msg) => setNotice(msg)}
+        />
+      )}
 
       {/* Export Bar */}
       <div className="pt-2 border-t border-white/[0.09] grid grid-cols-2 gap-2">
@@ -3880,6 +3949,14 @@ export function ReferenciaElogiosaGenerator() {
           onClick={() => toggleDrawer('corretor')}
         >
           Corretor
+        </TabletRibbonButton>
+        <TabletRibbonButton
+          icon={<FolderOpen className="w-4 h-4" />}
+          chevron
+          open={tabletDrawer === 'salvos'}
+          onClick={() => toggleDrawer('salvos')}
+        >
+          Salvos
         </TabletRibbonButton>
       </TabletRibbonGroup>
 
@@ -4030,6 +4107,71 @@ export function ReferenciaElogiosaGenerator() {
         content: renderCorretorSection(),
       };
     }
+    if (tabletDrawer === 'salvos') {
+      return {
+        position: 'top',
+        title: 'Pastas e Referências Salvas',
+        onClose: () => setTabletDrawer(null),
+        content: (
+          <ModuleArchivePanel<ReferenciaDocumentState>
+            moduleKind="referencia"
+            uid={userUid}
+            itemLabelSingular="Referência"
+            itemLabelPlural="Referências"
+            activeDocId={activeArchiveMeta?.id || null}
+            activeDocTitle={activeArchiveMeta?.title || null}
+            activeDocFolderId={activeArchiveMeta?.folderId || ''}
+            getSuggestedTitle={() => {
+              const honoree = (docRef.current.honoreeName || '').trim();
+              const rank = (docRef.current.honoreeRank || '').trim();
+              const label = [rank, honoree].filter(Boolean).join(' ').trim();
+              return label ? `Ref. Elogiosa — ${label}` : 'Referência Elogiosa';
+            }}
+            getSummary={() => {
+              const count = docRef.current.pagesHtml.length;
+              return `${count} ${count === 1 ? 'folha' : 'folhas'}`;
+            }}
+            getCurrentPayload={() => {
+              const current = docRef.current;
+              const livePages = current.pagesHtml.map((fallbackHtml, idx) => {
+                const el = editorRefs.current[idx];
+                return el ? sanitizeAlteracaoHtml(el.innerHTML) : fallbackHtml;
+              });
+              return JSON.parse(
+                JSON.stringify({
+                  ...current,
+                  pagesHtml: livePages,
+                })
+              ) as ReferenciaDocumentState;
+            }}
+            onOpenDoc={(archived: ModuleArchiveDoc<ReferenciaDocumentState>) => {
+              const defaults = createDefaultReferenciaState();
+              const payload = archived.payload || ({} as Partial<ReferenciaDocumentState>);
+              const merged: ReferenciaDocumentState = {
+                ...defaults,
+                ...payload,
+                pagesHtml:
+                  Array.isArray(payload.pagesHtml) && payload.pagesHtml.length > 0
+                    ? payload.pagesHtml.map((h) => sanitizeAlteracaoHtml(h))
+                    : defaults.pagesHtml,
+              };
+              setDoc(merged);
+              setActivePageIndex(0);
+              setSyncVersion((v) => v + 1);
+              setActiveArchiveMeta({
+                id: archived.id,
+                title: archived.title,
+                folderId: archived.folderId,
+              });
+              setNotice(`Referência "${archived.title}" aberta para continuar editando.`);
+              setTabletDrawer(null);
+            }}
+            onActiveDocChange={setActiveArchiveMeta}
+            onNotify={(msg) => setNotice(msg)}
+          />
+        ),
+      };
+    }
     if (tabletDrawer === 'estilo') {
       return {
         position: 'bottom',
@@ -4061,6 +4203,8 @@ export function ReferenciaElogiosaGenerator() {
     highlightColor,
     zoomPct,
     importingFile,
+    activeArchiveMeta,
+    userUid,
   ]);
 
   return (

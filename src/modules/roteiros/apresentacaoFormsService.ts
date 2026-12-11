@@ -1,5 +1,6 @@
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { googleWorkspaceApiFetch } from '../agenda/googleCalendarService';
+import { organizeCoursesAndInternshipsByYear } from './coursesOrganizer';
 import { ApresentacaoMilitary, MilitaryGender, createRoteiroId } from './roteirosTypes';
 
 export const DEFAULT_APRESENTACAO_FORM_SHORT_URL = 'https://forms.gle/MJDDZkaVWKMkKupn8';
@@ -43,6 +44,7 @@ export interface FormApresentacaoSubmission {
   birthCityState: string;
   birthDate: string;
   phone: string;
+  coursesAndInternships: string;
   rawRank: string;
   rawBranch: string;
 }
@@ -221,7 +223,8 @@ export function submissionToApresentacaoMilitary(
     fullName: submission.fullName.toUpperCase(),
     warName: submission.warName.toUpperCase(),
     originOm: submission.originOm.toUpperCase(),
-    reasonOrRole: 'POR MOVIMENTAÇÃO',
+    reasonOrRole: '',
+    coursesAndInternships: submission.coursesAndInternships || '',
     formResponseId: submission.responseId,
   };
 }
@@ -598,6 +601,7 @@ type FieldKey =
   | 'birthCityState'
   | 'birthDate'
   | 'phone'
+  | 'coursesAndInternships'
   | 'timestamp';
 
 function classifyQuestionTitle(rawTitle: string): FieldKey | null {
@@ -648,6 +652,14 @@ function classifyQuestionTitle(rawTitle: string): FieldKey | null {
   if (norm.includes('telefone') || norm.includes('celular') || norm.includes('whatsapp')) {
     return 'phone';
   }
+  if (
+    norm.includes('curso') ||
+    norm.includes('estagio') ||
+    norm.includes('especializacao') ||
+    norm.includes('capacitacao')
+  ) {
+    return 'coursesAndInternships';
+  }
   return null;
 }
 
@@ -675,6 +687,9 @@ function buildSubmissionFromFields(
     birthCityState: (fields.birthCityState || '').trim(),
     birthDate: (fields.birthDate || '').trim(),
     phone: (fields.phone || '').trim(),
+    coursesAndInternships: fields.coursesAndInternships
+      ? organizeCoursesAndInternshipsByYear(fields.coursesAndInternships)
+      : '',
     rawRank,
     rawBranch,
   };
@@ -752,7 +767,7 @@ async function fetchResponsesFromGoogleForm(
       const joined = (ans.textAnswers?.answers || [])
         .map((a) => a.value?.trim() || '')
         .filter(Boolean)
-        .join(', ');
+        .join(fieldKey === 'coursesAndInternships' ? '\n' : ', ');
       if (joined && !fields[fieldKey]) {
         fields[fieldKey] = joined;
       }

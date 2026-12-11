@@ -108,6 +108,94 @@ service cloud.firestore {
         );
     }
 
+    function canAccessOwnRoteiros(userId) {
+      return isOwner(userId)
+        && isValidId(userId)
+        && (
+          isBootstrappedAdmin()
+          || (
+            exists(/databases/$(database)/documents/users/$(userId))
+            && get(/databases/$(database)/documents/users/$(userId)).data.active == true
+            && (
+              get(/databases/$(database)/documents/users/$(userId)).data.role == 'admin'
+              || !('permRoteiros' in get(/databases/$(database)/documents/users/$(userId)).data)
+              || get(/databases/$(database)/documents/users/$(userId)).data.permRoteiros == true
+            )
+          )
+        );
+    }
+
+    function canAccessOwnReferencia(userId) {
+      return isOwner(userId)
+        && isValidId(userId)
+        && (
+          isBootstrappedAdmin()
+          || (
+            exists(/databases/$(database)/documents/users/$(userId))
+            && get(/databases/$(database)/documents/users/$(userId)).data.active == true
+            && (
+              get(/databases/$(database)/documents/users/$(userId)).data.role == 'admin'
+              || !('permReferencia' in get(/databases/$(database)/documents/users/$(userId)).data)
+              || get(/databases/$(database)/documents/users/$(userId)).data.permReferencia == true
+            )
+          )
+        );
+    }
+
+    function isValidModuleArchiveFolder(d, userId, folderId) {
+      return d.keys().hasOnly(['id', 'ownerUid', 'name', 'parentId', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['id', 'ownerUid', 'name', 'parentId', 'createdAt', 'updatedAt'])
+        && d.id is string && d.id == folderId && isValidId(d.id)
+        && d.ownerUid is string && d.ownerUid == userId && isValidId(d.ownerUid)
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+        && d.parentId is string && d.parentId.size() <= 128
+        && (d.parentId == '' || isValidId(d.parentId))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidModuleArchiveDoc(d, userId, docId) {
+      return d.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'folderId',
+          'title',
+          'summary',
+          'payloadJson',
+          'createdAt',
+          'updatedAt'
+        ])
+        && d.keys().hasAll([
+          'id',
+          'ownerUid',
+          'folderId',
+          'title',
+          'summary',
+          'payloadJson',
+          'createdAt',
+          'updatedAt'
+        ])
+        && d.id is string && d.id == docId && isValidId(d.id)
+        && d.ownerUid is string && d.ownerUid == userId && isValidId(d.ownerUid)
+        && d.folderId is string && d.folderId.size() <= 128
+        && (d.folderId == '' || isValidId(d.folderId))
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.summary is string && d.summary.size() <= 200
+        && d.payloadJson is string && d.payloadJson.size() >= 2 && d.payloadJson.size() <= 350000
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidRoteiroStandardDoc(d, userId, standardId) {
+      return d.keys().hasOnly(['id', 'ownerUid', 'label', 'standardJson', 'updatedAt'])
+        && d.keys().hasAll(['id', 'ownerUid', 'label', 'standardJson', 'updatedAt'])
+        && d.id is string && d.id == standardId && isValidId(d.id)
+        && d.ownerUid is string && d.ownerUid == userId && isValidId(d.ownerUid)
+        && d.label is string && d.label.size() >= 1 && d.label.size() <= 160
+        && d.standardJson is string && d.standardJson.size() >= 2 && d.standardJson.size() <= 120000
+        && d.updatedAt is timestamp;
+    }
+
     function canAccessAgenda() {
       return isBootstrappedAdmin()
         || (
@@ -2123,6 +2211,125 @@ service cloud.firestore {
           ])
           && canAccessOwnRelatorios(userId);
         allow delete: if canAccessOwnRelatorios(userId) && isValidId(relatorioId);
+      }
+
+      match /roteiro_folders/{folderId} {
+        allow get: if canAccessOwnRoteiros(userId) && isValidId(folderId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if canAccessOwnRoteiros(userId)
+          && isValidId(folderId)
+          && isValidModuleArchiveFolder(incoming(), userId, folderId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if canAccessOwnRoteiros(userId)
+          && isValidId(folderId)
+          && isValidModuleArchiveFolder(incoming(), userId, folderId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId', 'updatedAt']);
+        allow delete: if canAccessOwnRoteiros(userId) && isValidId(folderId);
+      }
+
+      match /roteiro_docs/{docId} {
+        allow get: if canAccessOwnRoteiros(userId) && isValidId(docId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if canAccessOwnRoteiros(userId)
+          && isValidId(docId)
+          && isValidModuleArchiveDoc(incoming(), userId, docId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if canAccessOwnRoteiros(userId)
+          && isValidId(docId)
+          && isValidModuleArchiveDoc(incoming(), userId, docId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'folderId',
+            'title',
+            'summary',
+            'payloadJson',
+            'updatedAt'
+          ]);
+        allow delete: if canAccessOwnRoteiros(userId) && isValidId(docId);
+      }
+
+      match /roteiro_standards/{standardId} {
+        allow get: if canAccessOwnRoteiros(userId) && isValidId(standardId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if canAccessOwnRoteiros(userId)
+          && isValidId(standardId)
+          && isValidRoteiroStandardDoc(incoming(), userId, standardId)
+          && incoming().updatedAt == request.time;
+        allow update: if canAccessOwnRoteiros(userId)
+          && isValidId(standardId)
+          && isValidRoteiroStandardDoc(incoming(), userId, standardId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'label',
+            'standardJson',
+            'updatedAt'
+          ]);
+        allow delete: if canAccessOwnRoteiros(userId) && isValidId(standardId);
+      }
+
+      match /referencia_folders/{folderId} {
+        allow get: if canAccessOwnReferencia(userId) && isValidId(folderId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if canAccessOwnReferencia(userId)
+          && isValidId(folderId)
+          && isValidModuleArchiveFolder(incoming(), userId, folderId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if canAccessOwnReferencia(userId)
+          && isValidId(folderId)
+          && isValidModuleArchiveFolder(incoming(), userId, folderId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId', 'updatedAt']);
+        allow delete: if canAccessOwnReferencia(userId) && isValidId(folderId);
+      }
+
+      match /referencia_docs/{docId} {
+        allow get: if canAccessOwnReferencia(userId) && isValidId(docId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if canAccessOwnReferencia(userId)
+          && isValidId(docId)
+          && isValidModuleArchiveDoc(incoming(), userId, docId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if canAccessOwnReferencia(userId)
+          && isValidId(docId)
+          && isValidModuleArchiveDoc(incoming(), userId, docId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'folderId',
+            'title',
+            'summary',
+            'payloadJson',
+            'updatedAt'
+          ]);
+        allow delete: if canAccessOwnReferencia(userId) && isValidId(docId);
       }
     }
 

@@ -39,6 +39,7 @@ export interface ApresentacaoMilitary {
   warName?: string;
   originOm: string;
   reasonOrRole: string;
+  coursesAndInternships?: string;
   formResponseId?: string;
 }
 
@@ -111,6 +112,7 @@ export interface RoteiroDocumentState {
   includeDoorGreetings: boolean;
   closingTextOverride: string;
   customBoxes: CustomRoteiroBox[];
+  boxOrder?: string[];
   manualBoxOverrides: Record<string, string>;
   fontFamily: string;
   fontSizePt: string;
@@ -280,7 +282,8 @@ export function createDefaultRoteiroState(): RoteiroDocumentState {
         branch: 'DE INFANTARIA',
         fullName: 'JOÃO CARLOS MENDES',
         originOm: '2º BATALHÃO DE INFANTARIA MOTORIZADO (ESCOLA)',
-        reasonOrRole: 'POR MOVIMENTAÇÃO, PARA EXERCER A FUNÇÃO DE COMANDANTE DE PELOTÃO',
+        reasonOrRole: '',
+        coursesAndInternships: '',
       },
     ],
     apresentacaoSeparateBoxes: false,
@@ -340,6 +343,7 @@ export function createDefaultRoteiroState(): RoteiroDocumentState {
     includeDoorGreetings: true,
     closingTextOverride: '',
     customBoxes: [],
+    boxOrder: [],
     manualBoxOverrides: {},
     fontFamily: 'Arial',
     fontSizePt: '12pt',
@@ -589,6 +593,27 @@ function formatApresentacaoSentence(m: ApresentacaoMilitary): string {
   return text.endsWith('.') ? text : `${text}.`;
 }
 
+function buildApresentacaoMilitaryLines(m: ApresentacaoMilitary): string[] {
+  const lines: string[] = [];
+  const sentence = formatApresentacaoSentence(m);
+  if (sentence) lines.push(sentence);
+
+  const coursesRaw = (m.coursesAndInternships || '').trim();
+  if (coursesRaw) {
+    const courseLines = coursesRaw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l, idx, arr) => l.length > 0 || (idx > 0 && arr[idx - 1].trim().length > 0));
+    const startsWithHeading =
+      courseLines.length > 0 && /^CURSOS\s+E\s+EST[ÁA]GIOS\b/i.test(courseLines[0]);
+    if (!startsWithHeading) {
+      lines.push('CURSOS E ESTÁGIOS:');
+    }
+    lines.push(...courseLines);
+  }
+  return lines;
+}
+
 function buildApresentacaoBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[] {
   const valid = state.apresentacaoList.filter(
     (m) => m.fullName.trim() || m.rank.trim() || m.originOm.trim()
@@ -603,7 +628,8 @@ function buildApresentacaoBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[
             ? 'APRESENTA-SE A ESTA ORGANIZAÇÃO MILITAR O SEGUINTE MILITAR:'
             : 'APRESENTAM-SE A ESTA ORGANIZAÇÃO MILITAR OS SEGUINTES MILITARES:'
           : '';
-      const lines = [prefix, formatApresentacaoSentence(m)].filter(Boolean);
+      const milLines = buildApresentacaoMilitaryLines(m);
+      const lines = prefix ? [prefix, ...milLines] : milLines;
       const autoHtml = linesToBoxHtml(lines);
       const override = state.manualBoxOverrides[id];
       return {
@@ -622,10 +648,19 @@ function buildApresentacaoBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[
     valid.length === 1
       ? 'APRESENTA-SE A ESTA ORGANIZAÇÃO MILITAR O SEGUINTE MILITAR:'
       : 'APRESENTAM-SE A ESTA ORGANIZAÇÃO MILITAR OS SEGUINTES MILITARES:';
-  const lines =
-    valid.length === 0
-      ? [heading, '(ADICIONE OS MILITARES QUE SE APRESENTAM NO PAINEL LATERAL)']
-      : [heading, ...valid.map(formatApresentacaoSentence).filter(Boolean)];
+  const lines: string[] = [heading];
+  if (valid.length === 0) {
+    lines.push('(ADICIONE OS MILITARES QUE SE APRESENTAM NO PAINEL LATERAL)');
+  } else {
+    valid.forEach((m, idx) => {
+      const milLines = buildApresentacaoMilitaryLines(m);
+      if (milLines.length === 0) return;
+      if (idx > 0 && valid.some((item) => (item.coursesAndInternships || '').trim().length > 0)) {
+        lines.push('');
+      }
+      lines.push(...milLines);
+    });
+  }
   const autoHtml = linesToBoxHtml(lines);
   const override = state.manualBoxOverrides[id];
 
@@ -1158,7 +1193,48 @@ export function buildLogicalRoteiroBoxes(state: RoteiroDocumentState): LogicalRo
     });
   }
 
-  return boxes;
+  if (!Array.isArray(state.boxOrder) || state.boxOrder.length === 0) {
+    return boxes;
+  }
+
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const ordered: LogicalRoteiroBox[] = [];
+  const placed = new Set<string>();
+
+  for (const id of state.boxOrder) {
+    const found = byId.get(id);
+    if (found && !placed.has(id)) {
+      ordered.push(found);
+      placed.add(id);
+    }
+  }
+
+  // Insert any newly created boxes near their natural neighbor (or right before closing)
+  for (let i = 0; i < boxes.length; i += 1) {
+    const box = boxes[i];
+    if (placed.has(box.id)) continue;
+
+    let inserted = false;
+    for (let prevIdx = i - 1; prevIdx >= 0; prevIdx -= 1) {
+      const prevPlacedIdx = ordered.findIndex((b) => b.id === boxes[prevIdx].id);
+      if (prevPlacedIdx !== -1) {
+        ordered.splice(prevPlacedIdx + 1, 0, box);
+        inserted = true;
+        break;
+      }
+    }
+    if (!inserted) {
+      const closingIdx = ordered.findIndex((b) => b.id === 'closing');
+      if (closingIdx !== -1 && box.id !== 'closing') {
+        ordered.splice(closingIdx, 0, box);
+      } else {
+        ordered.push(box);
+      }
+    }
+    placed.add(box.id);
+  }
+
+  return ordered;
 }
 
 /**

@@ -38,7 +38,10 @@ import {
   X,
 } from 'lucide-react';
 import { logActivity } from '../../core/audit/activityLogger';
+import { useAuth } from '../../core/auth/AuthContext';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
+import { ModuleArchivePanel } from '../../shared/ModuleArchivePanel';
+import { ModuleArchiveDoc } from '../../shared/moduleArchiveService';
 import {
   TabletWorkspaceDrawer,
   WorkspaceSplitLayout,
@@ -101,9 +104,19 @@ import {
   FormApresentacaoSubmission,
   normalizeMilitaryFullNameKey,
 } from './apresentacaoFormsService';
+import { organizeCoursesAndInternshipsByYearDetailed } from './coursesOrganizer';
+import {
+  RoteiroCeremonyStandard,
+  applyStandardToRoteiroState,
+  getRoteiroStandardKey,
+  getRoteiroStandardLabel,
+  resetRoteiroStandardToFactory,
+  subscribeRoteiroStandards,
+  updateRoteiroStandardInPlace,
+} from './roteiroStandardsService';
 
-type LeftTab = 'abertura' | 'solenidades' | 'fecho';
-type TabletDrawerKind = 'abertura' | 'solenidades' | 'fecho' | 'estilo' | null;
+type LeftTab = 'abertura' | 'solenidades' | 'fecho' | 'salvos';
+type TabletDrawerKind = 'abertura' | 'solenidades' | 'fecho' | 'salvos' | 'estilo' | null;
 
 const ALL_CEREMONY_KINDS: readonly CeremonyKind[] = [
   'aniversariantes',
@@ -128,10 +141,13 @@ interface EditableRoteiroBoxProps {
   lineHeight: string;
   uppercaseMode: boolean;
   isSelected: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
   registerEl: (sliceKey: string, el: HTMLDivElement | null) => void;
   onSelect: (boxId: string, sliceKey: string) => void;
   onCommitSliceEdit: (boxId: string) => void;
   onRestoreAuto: (boxId: string) => void;
+  onMoveBox: (boxId: string, direction: -1 | 1) => void;
 }
 
 const EditableRoteiroBox: React.FC<EditableRoteiroBoxProps> = React.memo(
@@ -143,10 +159,13 @@ const EditableRoteiroBox: React.FC<EditableRoteiroBoxProps> = React.memo(
     lineHeight,
     uppercaseMode,
     isSelected,
+    canMoveUp,
+    canMoveDown,
     registerEl,
     onSelect,
     onCommitSliceEdit,
     onRestoreAuto,
+    onMoveBox,
   }) => {
     const innerRef = useRef<HTMLDivElement | null>(null);
     const isFocusedRef = useRef(false);
@@ -189,7 +208,7 @@ const EditableRoteiroBox: React.FC<EditableRoteiroBoxProps> = React.memo(
       >
         {/* Non-printing helper bar on hover/selection */}
         <div
-          className={`no-print absolute -top-6 right-0 flex items-center gap-1.5 transition-opacity ${
+          className={`no-print absolute -top-6 right-0 flex items-center gap-1 transition-opacity ${
             isSelected || slice.isManualOverride
               ? 'opacity-100'
               : 'opacity-0 group-hover:opacity-100'
@@ -199,6 +218,30 @@ const EditableRoteiroBox: React.FC<EditableRoteiroBoxProps> = React.memo(
             {slice.label}
             {slice.isManualOverride ? ' • Editado na folha' : ''}
           </span>
+          {slice.partIndex === 0 && (canMoveUp || canMoveDown) && (
+            <div className="inline-flex items-center rounded bg-[#111B16]/90 border border-white/15 shadow-sm overflow-hidden">
+              <button
+                type="button"
+                disabled={!canMoveUp}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onMoveBox(slice.boxId, -1)}
+                title="Mover quadrado para cima"
+                className="px-1.5 py-0.5 text-[#D8E5DD] hover:bg-white/15 disabled:opacity-30 cursor-pointer"
+              >
+                <ArrowUp className="w-2.5 h-2.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!canMoveDown}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onMoveBox(slice.boxId, 1)}
+                title="Mover quadrado para baixo"
+                className="px-1.5 py-0.5 text-[#D8E5DD] hover:bg-white/15 disabled:opacity-30 cursor-pointer border-l border-white/10"
+              >
+                <ArrowDown className="w-2.5 h-2.5" />
+              </button>
+            </div>
+          )}
           {slice.isManualOverride && (
             <button
               type="button"
@@ -246,9 +289,20 @@ const EditableRoteiroBox: React.FC<EditableRoteiroBoxProps> = React.memo(
 EditableRoteiroBox.displayName = 'EditableRoteiroBox';
 
 export const RoteirosGenerator: React.FC = () => {
+  const { firebaseUser } = useAuth();
+  const userUid = firebaseUser?.uid || null;
   const isTabletPortrait = useTabletPortrait();
   const [state, setState] = useState<RoteiroDocumentState>(() => createDefaultRoteiroState());
   const [vaultHydrated, setVaultHydrated] = useState(false);
+
+  // Per-ceremony updated standards + saved archive doc state
+  const [standardsMap, setStandardsMap] = useState<Record<string, RoteiroCeremonyStandard>>({});
+  const [savingStandard, setSavingStandard] = useState(false);
+  const [activeArchiveMeta, setActiveArchiveMeta] = useState<{
+    id: string;
+    title: string;
+    folderId: string;
+  } | null>(null);
 
   const [leftTab, setLeftTab] = useState<LeftTab>('abertura');
   const [tabletDrawer, setTabletDrawer] = useState<TabletDrawerKind>(null);
@@ -354,6 +408,7 @@ export const RoteirosGenerator: React.FC = () => {
             ? saved.apresentacaoList.map((item) => ({
                 ...item,
                 gender: item.gender === 'F' ? 'F' : 'M',
+                coursesAndInternships: item.coursesAndInternships ?? '',
               }))
             : defaults.apresentacaoList,
           despedidaList: Array.isArray(saved.despedidaList)
@@ -385,6 +440,7 @@ export const RoteirosGenerator: React.FC = () => {
               ? saved.promocaoIncludeReturn
               : defaults.promocaoIncludeReturn,
           customBoxes: Array.isArray(saved.customBoxes) ? saved.customBoxes : [],
+          boxOrder: Array.isArray(saved.boxOrder) ? saved.boxOrder : [],
           manualBoxOverrides:
             saved.manualBoxOverrides && typeof saved.manualBoxOverrides === 'object'
               ? saved.manualBoxOverrides
@@ -398,6 +454,11 @@ export const RoteirosGenerator: React.FC = () => {
       setVaultHydrated(true);
     }
   }, []);
+
+  // Subscribe to per-ceremony updated standards (Firestore + local encrypted vault)
+  useEffect(() => {
+    return subscribeRoteiroStandards(userUid, setStandardsMap);
+  }, [userUid]);
 
   // Persist draft to encrypted vault (debounced)
   useEffect(() => {
@@ -534,16 +595,121 @@ export const RoteirosGenerator: React.FC = () => {
     [handleCommitSliceEdit, selectedBoxId, selectedSliceKey]
   );
 
-  // Ceremony toggling & ordering
-  const toggleCeremony = useCallback((kind: CeremonyKind) => {
+  const currentStandardKey = useMemo(
+    () => getRoteiroStandardKey(state.enabledCeremonies),
+    [state.enabledCeremonies]
+  );
+  const currentStandardLabel = useMemo(
+    () => getRoteiroStandardLabel(state.enabledCeremonies),
+    [state.enabledCeremonies]
+  );
+  const activeCustomStandard = standardsMap[currentStandardKey] || null;
+
+  // Move any box up or down in the roteiro order
+  const handleMoveBox = useCallback(
+    (boxId: string, direction: -1 | 1) => {
+      setState((prev) => {
+        const currentIds = buildLogicalRoteiroBoxes(prev).map((b) => b.id);
+        const idx = currentIds.indexOf(boxId);
+        if (idx === -1) return prev;
+        const target = idx + direction;
+        if (target < 0 || target >= currentIds.length) return prev;
+        const reordered = [...currentIds];
+        const [moved] = reordered.splice(idx, 1);
+        reordered.splice(target, 0, moved);
+        return {
+          ...prev,
+          boxOrder: reordered,
+        };
+      });
+    },
+    []
+  );
+
+  // Update the existing built-in standard IN PLACE for the active ceremony/combination
+  const handleUpdateStandardInPlace = async () => {
+    setSavingStandard(true);
+    try {
+      const updated = await updateRoteiroStandardInPlace(userUid, state);
+      showStatus(`Padrão de "${updated.label}" atualizado!`);
+      void logActivity({
+        module: 'roteiros',
+        action: 'update_standard',
+        summary: `Atualizou padrão oficial do roteiro: ${updated.label}`,
+        detail: `Chave: ${updated.standardKey}`,
+      });
+    } catch {
+      showStatus('Não foi possível atualizar o padrão agora.');
+    } finally {
+      setSavingStandard(false);
+    }
+  };
+
+  const handleApplySavedStandard = () => {
+    if (!activeCustomStandard) return;
+    setState((prev) => applyStandardToRoteiroState(prev, activeCustomStandard));
+    showStatus(`Padrão atualizado de "${activeCustomStandard.label}" aplicado.`);
+  };
+
+  const handleResetStandardToOriginal = async () => {
+    await resetRoteiroStandardToFactory(userUid, currentStandardKey);
     setState((prev) => {
-      const exists = prev.enabledCeremonies.includes(kind);
-      const next = exists
-        ? prev.enabledCeremonies.filter((c) => c !== kind)
-        : [...prev.enabledCeremonies, kind];
-      return { ...prev, enabledCeremonies: next };
+      const factory = createDefaultRoteiroState();
+      return {
+        ...prev,
+        titleOverride: '',
+        opening: factory.opening,
+        boxOrder: [],
+        apresentacaoSeparateBoxes: factory.apresentacaoSeparateBoxes,
+        despedidaSeparateBoxes: factory.despedidaSeparateBoxes,
+        despedidaIncludeTribute: factory.despedidaIncludeTribute,
+        promocaoHeaderTitle: factory.promocaoHeaderTitle,
+        promocaoSeparateBoxes: factory.promocaoSeparateBoxes,
+        promocaoIncludeInsignia: factory.promocaoIncludeInsignia,
+        promocaoIncludeReturn: factory.promocaoIncludeReturn,
+        includeSpeech: factory.includeSpeech,
+        speechTextOverride: '',
+        includeClosing: factory.includeClosing,
+        includeDoorGreetings: factory.includeDoorGreetings,
+        closingTextOverride: '',
+        customBoxes: [],
+        manualBoxOverrides: {},
+        fontFamily: factory.fontFamily,
+        fontSizePt: factory.fontSizePt,
+        lineHeight: factory.lineHeight,
+        uppercaseMode: factory.uppercaseMode,
+        borderWidthPx: factory.borderWidthPx,
+      };
     });
-  }, []);
+    showStatus(`Padrão original de "${currentStandardLabel}" restaurado.`);
+  };
+
+  // Ceremony toggling & ordering (auto-applies updated standard for that ceremony while keeping people)
+  const toggleCeremony = useCallback(
+    (kind: CeremonyKind) => {
+      setState((prev) => {
+        const exists = prev.enabledCeremonies.includes(kind);
+        const nextCeremonies = exists
+          ? prev.enabledCeremonies.filter((c) => c !== kind)
+          : [...prev.enabledCeremonies, kind];
+        const nextKey = getRoteiroStandardKey(nextCeremonies);
+        const matchingStandard = standardsMap[nextKey];
+        const baseNext: RoteiroDocumentState = {
+          ...prev,
+          enabledCeremonies: nextCeremonies,
+          boxOrder: [],
+        };
+        if (matchingStandard && nextCeremonies.length > 0) {
+          return applyStandardToRoteiroState(baseNext, {
+            ...matchingStandard,
+            enabledCeremonies: nextCeremonies,
+          });
+        }
+        return baseNext;
+      });
+    },
+    [standardsMap]
+  );
 
   const moveCeremonyOrder = useCallback((kind: CeremonyKind, direction: -1 | 1) => {
     setState((prev) => {
@@ -554,7 +720,7 @@ export const RoteirosGenerator: React.FC = () => {
       const copy = [...prev.enabledCeremonies];
       const [moved] = copy.splice(idx, 1);
       copy.splice(targetIdx, 0, moved);
-      return { ...prev, enabledCeremonies: copy };
+      return { ...prev, enabledCeremonies: copy, boxOrder: [] };
     });
   }, []);
 
@@ -712,12 +878,29 @@ export const RoteirosGenerator: React.FC = () => {
       branch: 'DE INFANTARIA',
       fullName: '',
       originOm: '',
-      reasonOrRole: 'POR MOVIMENTAÇÃO',
+      reasonOrRole: '',
+      coursesAndInternships: '',
     };
     setState((prev) => ({
       ...prev,
       apresentacaoList: [...prev.apresentacaoList, nextItem],
     }));
+  };
+
+  const handleOrganizeCoursesByYear = (militaryId: string, rawText: string) => {
+    const result = organizeCoursesAndInternshipsByYearDetailed(rawText);
+    if (!result.formatted) {
+      showStatus('Cole ou digite os cursos e estágios antes de organizar.');
+      return;
+    }
+    updateApresentacaoMilitary(militaryId, { coursesAndInternships: result.formatted });
+    if (result.yearsCount > 0) {
+      showStatus(
+        `Cursos organizados por ano: ${result.yearsCount} ano(s), ${result.itemsCount} item(ns).`
+      );
+    } else {
+      showStatus(`Lista limpa (${result.itemsCount} item(ns), nenhum ano identificado).`);
+    }
   };
 
   const updateApresentacaoMilitary = (
@@ -1276,14 +1459,75 @@ export const RoteirosGenerator: React.FC = () => {
     window.print();
   };
 
-  const handleResetDocument = () => {
-    const fresh = createDefaultRoteiroState();
+  const handleOpenArchivedRoteiro = (
+    archived: ModuleArchiveDoc<Omit<RoteiroDocumentState, 'savedTemplates'>>
+  ) => {
+    const defaults = createDefaultRoteiroState();
+    const payload = archived.payload || ({} as Partial<RoteiroDocumentState>);
     setState((prev) => ({
-      ...fresh,
+      ...defaults,
+      ...payload,
+      opening: {
+        ...defaults.opening,
+        ...(payload.opening || {}),
+      },
+      apresentacaoList: Array.isArray(payload.apresentacaoList)
+        ? payload.apresentacaoList.map((item) => ({
+            ...item,
+            gender: item.gender === 'F' ? 'F' : 'M',
+            coursesAndInternships: item.coursesAndInternships ?? '',
+          }))
+        : [],
+      despedidaList: Array.isArray(payload.despedidaList)
+        ? payload.despedidaList.map((item) => ({
+            ...item,
+            gender: item.gender === 'F' ? 'F' : 'M',
+            readerGender: item.readerGender === 'F' ? 'F' : 'M',
+            readerRank: item.readerRank ?? 'TENENTE-CORONEL',
+            readerWarName: item.readerWarName ?? 'FERREIRA GOMES',
+            readerRole: item.readerRole ?? 'COMANDANTE DO BATALHÃO',
+            giftPresenterOverride: item.giftPresenterOverride ?? '',
+          }))
+        : [],
+      promocaoList: Array.isArray(payload.promocaoList)
+        ? payload.promocaoList.map((item) => ({
+            ...item,
+            warName: item.warName ?? '',
+          }))
+        : [],
+      promocaoBulletins: Array.isArray(payload.promocaoBulletins)
+        ? payload.promocaoBulletins
+        : [],
+      customBoxes: Array.isArray(payload.customBoxes) ? payload.customBoxes : [],
+      boxOrder: Array.isArray(payload.boxOrder) ? payload.boxOrder : [],
+      manualBoxOverrides:
+        payload.manualBoxOverrides && typeof payload.manualBoxOverrides === 'object'
+          ? payload.manualBoxOverrides
+          : {},
       savedTemplates: prev.savedTemplates,
     }));
+    setActiveArchiveMeta({
+      id: archived.id,
+      title: archived.title,
+      folderId: archived.folderId,
+    });
+    showStatus(`Roteiro "${archived.title}" aberto para continuar editando.`);
+  };
+
+  const handleResetDocument = () => {
+    const fresh = createDefaultRoteiroState();
+    setState((prev) => {
+      const baseFresh: RoteiroDocumentState = {
+        ...fresh,
+        enabledCeremonies: [...prev.enabledCeremonies],
+        savedTemplates: prev.savedTemplates,
+      };
+      const std = standardsMap[getRoteiroStandardKey(prev.enabledCeremonies)];
+      return std ? applyStandardToRoteiroState(baseFresh, std) : baseFresh;
+    });
+    setActiveArchiveMeta(null);
     setConfirmReset(false);
-    showStatus('Novo roteiro iniciado.');
+    showStatus('Novo roteiro iniciado com o padrão atual.');
   };
 
   const manualOverrideCount = Object.keys(state.manualBoxOverrides).length;
@@ -2039,9 +2283,59 @@ export const RoteirosGenerator: React.FC = () => {
                         onChange={(e) =>
                           updateApresentacaoMilitary(m.id, { reasonOrRole: e.target.value })
                         }
-                        placeholder="Motivo / Função na OM"
+                        placeholder="Observação / Função na OM (opcional)"
                         className="siscom-input w-full text-xs"
                       />
+
+                      <div className="pt-1.5 border-t border-white/[0.08] space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#D8B870]">
+                            Cursos e Estágios
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleOrganizeCoursesByYear(m.id, m.coursesAndInternships || '')
+                            }
+                            title="Organizar texto colado por ano em ordem cronológica"
+                            className="px-2 py-0.5 rounded bg-[#2A5740]/75 hover:bg-[#356C50] border border-[#7CB698]/40 text-[10.5px] font-medium text-[#E5F4EC] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ArrowUpDown className="w-3 h-3" />
+                            Organizar por ano
+                          </button>
+                        </div>
+                        <textarea
+                          rows={4}
+                          value={m.coursesAndInternships || ''}
+                          onChange={(e) =>
+                            updateApresentacaoMilitary(m.id, {
+                              coursesAndInternships: e.target.value,
+                            })
+                          }
+                          onPaste={(e) => {
+                            const pasted = e.clipboardData.getData('text/plain');
+                            const el = e.currentTarget;
+                            const isReplacingAll =
+                              !(m.coursesAndInternships || '').trim() ||
+                              (el.selectionStart === 0 &&
+                                el.selectionEnd === el.value.length);
+                            if (pasted && isReplacingAll) {
+                              const organized = organizeCoursesAndInternshipsByYearDetailed(pasted);
+                              if (organized.yearsCount > 0 && organized.formatted) {
+                                e.preventDefault();
+                                updateApresentacaoMilitary(m.id, {
+                                  coursesAndInternships: organized.formatted,
+                                });
+                                showStatus(
+                                  `Cursos organizados automaticamente em ${organized.yearsCount} ano(s).`
+                                );
+                              }
+                            }
+                          }}
+                          placeholder={'Cole aqui os cursos e estágios (ex.: 2021 - Curso...)\nAo colar ou clicar em "Organizar por ano", o texto é ordenado por ano.'}
+                          className="siscom-input w-full text-xs leading-relaxed resize-y"
+                        />
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2887,6 +3181,29 @@ export const RoteirosGenerator: React.FC = () => {
     </div>
   );
 
+  const renderSalvosForm = () => (
+    <ModuleArchivePanel<Omit<RoteiroDocumentState, 'savedTemplates'>>
+      moduleKind="roteiros"
+      uid={userUid}
+      itemLabelSingular="Roteiro"
+      itemLabelPlural="Roteiros"
+      activeDocId={activeArchiveMeta?.id || null}
+      activeDocTitle={activeArchiveMeta?.title || null}
+      activeDocFolderId={activeArchiveMeta?.folderId || ''}
+      getSuggestedTitle={() => effectiveTitle}
+      getSummary={() =>
+        state.enabledCeremonies.map((c) => CEREMONY_META[c].shortLabel).join(' + ') || 'Roteiro'
+      }
+      getCurrentPayload={() => {
+        const { savedTemplates: _ignored, ...rest } = state;
+        return JSON.parse(JSON.stringify(rest)) as Omit<RoteiroDocumentState, 'savedTemplates'>;
+      }}
+      onOpenDoc={handleOpenArchivedRoteiro}
+      onActiveDocChange={setActiveArchiveMeta}
+      onNotify={showStatus}
+    />
+  );
+
   // ── Left Sidebar Shell ─────────────────────────────────────────────────────
   const leftSidebarContent = (
     <div className="p-3.5 space-y-3.5">
@@ -2911,15 +3228,17 @@ export const RoteirosGenerator: React.FC = () => {
           { value: 'abertura', label: 'Abertura' },
           {
             value: 'solenidades',
-            label: `Solenidades (${state.enabledCeremonies.length})`,
+            label: `Solen. (${state.enabledCeremonies.length})`,
           },
           { value: 'fecho', label: 'Fecho' },
+          { value: 'salvos', label: 'Salvos' },
         ]}
       />
 
       {leftTab === 'abertura' && renderAberturaForm()}
       {leftTab === 'solenidades' && renderSolenidadesForm()}
       {leftTab === 'fecho' && renderFechoForm()}
+      {leftTab === 'salvos' && renderSalvosForm()}
 
       <datalist id="roteiro-rank-datalist">
         {RANK_SUGGESTIONS.map((rank) => (
@@ -3196,6 +3515,56 @@ export const RoteirosGenerator: React.FC = () => {
         </label>
       </div>
 
+      {/* Padrão do Roteiro (atualiza o padrão oficial deste tipo de solenidade) */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2">
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+            Padrão deste Roteiro
+          </span>
+          {activeCustomStandard && (
+            <span className="px-1.5 py-0.5 rounded bg-[#224432]/75 border border-[#7CB698]/40 text-[9.5px] font-medium text-[#BFE5CF]">
+              Personalizado
+            </span>
+          )}
+        </div>
+        <p className="text-[11px] text-[#9EB0A6] leading-snug">
+          Atualiza o padrão de <strong className="text-[#E6EFEA]">{currentStandardLabel}</strong>{' '}
+          (ordem dos quadrados, abertura, fecho, extras e estilo), sem salvar nomes de militares.
+        </p>
+
+        <button
+          type="button"
+          disabled={savingStandard}
+          onClick={() => void handleUpdateStandardInPlace()}
+          className="w-full text-xs py-2 px-3 rounded-lg bg-[#C9A961]/22 hover:bg-[#C9A961]/32 border border-[#D8B870]/45 text-[#F6E6BD] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-[#D8B870]" />
+          {savingStandard ? 'Atualizando padrão...' : 'Atualizar padrão deste roteiro'}
+        </button>
+
+        {activeCustomStandard && (
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={handleApplySavedStandard}
+              className="siscom-btn-secondary text-[11px] py-1.5 inline-flex items-center justify-center gap-1"
+            >
+              <Check className="w-3 h-3 text-[#9BC9AE]" />
+              Aplicar padrão
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleResetStandardToOriginal()}
+              className="siscom-btn-secondary text-[11px] py-1.5 inline-flex items-center justify-center gap-1"
+              title="Voltar ao padrão original do sistema"
+            >
+              <RotateCcw className="w-3 h-3 text-amber-300" />
+              Original
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Export & Document Actions */}
       <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2">
         <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
@@ -3305,6 +3674,14 @@ export const RoteirosGenerator: React.FC = () => {
           onClick={() => setTabletDrawer((d) => (d === 'fecho' ? null : 'fecho'))}
         >
           Fecho
+        </TabletRibbonButton>
+        <TabletRibbonButton
+          icon={<FolderOpen className="w-4 h-4" />}
+          chevron
+          open={tabletDrawer === 'salvos'}
+          onClick={() => setTabletDrawer((d) => (d === 'salvos' ? null : 'salvos'))}
+        >
+          Salvos
         </TabletRibbonButton>
       </TabletRibbonGroup>
 
@@ -3449,14 +3826,22 @@ export const RoteirosGenerator: React.FC = () => {
     if (tabletDrawer === 'fecho') {
       return {
         anchor: 'top',
-        title: 'Encerramento, Extras e Salvos',
+        title: 'Encerramento e Quadrados Extras',
         onClose: () => setTabletDrawer(null),
         content: renderFechoForm(),
       };
     }
+    if (tabletDrawer === 'salvos') {
+      return {
+        anchor: 'top',
+        title: 'Pastas e Roteiros Salvos',
+        onClose: () => setTabletDrawer(null),
+        content: renderSalvosForm(),
+      };
+    }
     return {
       anchor: 'bottom',
-      title: 'Tipografia, Bordas e Exportação',
+      title: 'Padrão, Tipografia e Exportação',
       onClose: () => setTabletDrawer(null),
       content: renderStylePanelBody(),
     };
@@ -3477,6 +3862,10 @@ export const RoteirosGenerator: React.FC = () => {
     promocaoImportError,
     promocaoImportMode,
     promocaoDragOver,
+    standardsMap,
+    savingStandard,
+    activeArchiveMeta,
+    userUid,
   ]);
 
   // ── Center Stage (Paginated A4 Sheets) ─────────────────────────────────────
@@ -3590,22 +3979,28 @@ export const RoteirosGenerator: React.FC = () => {
 
                   {/* Boxes on this A4 sheet */}
                   <div>
-                    {page.slices.map((slice) => (
-                      <EditableRoteiroBox
-                        key={slice.sliceKey}
-                        slice={slice}
-                        borderWidthPx={state.borderWidthPx}
-                        fontFamily={state.fontFamily}
-                        fontSizePt={state.fontSizePt}
-                        lineHeight={state.lineHeight}
-                        uppercaseMode={state.uppercaseMode}
-                        isSelected={selectedSliceKey === slice.sliceKey}
-                        registerEl={registerSliceEl}
-                        onSelect={handleSelectBox}
-                        onCommitSliceEdit={handleCommitSliceEdit}
-                        onRestoreAuto={handleRestoreBoxAuto}
-                      />
-                    ))}
+                    {page.slices.map((slice) => {
+                      const logicalIdx = logicalBoxes.findIndex((b) => b.id === slice.boxId);
+                      return (
+                        <EditableRoteiroBox
+                          key={slice.sliceKey}
+                          slice={slice}
+                          borderWidthPx={state.borderWidthPx}
+                          fontFamily={state.fontFamily}
+                          fontSizePt={state.fontSizePt}
+                          lineHeight={state.lineHeight}
+                          uppercaseMode={state.uppercaseMode}
+                          isSelected={selectedSliceKey === slice.sliceKey}
+                          canMoveUp={logicalIdx > 0}
+                          canMoveDown={logicalIdx !== -1 && logicalIdx < logicalBoxes.length - 1}
+                          registerEl={registerSliceEl}
+                          onSelect={handleSelectBox}
+                          onCommitSliceEdit={handleCommitSliceEdit}
+                          onRestoreAuto={handleRestoreBoxAuto}
+                          onMoveBox={handleMoveBox}
+                        />
+                      );
+                    })}
                   </div>
                 </div>
               </div>

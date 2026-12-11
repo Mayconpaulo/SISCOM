@@ -2238,6 +2238,156 @@
         "updatedByName",
         "updatedAt"
       ]
+    },
+    "ModuleArchiveFolder": {
+      "title": "ModuleArchiveFolder",
+      "description": "Pasta ou subpasta pessoal para organizar Roteiros de Solenidades ou Referências Elogiosas salvas.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador único da pasta"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do proprietário da conta"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome da pasta ou subpasta"
+        },
+        "parentId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]+$",
+          "description": "ID da pasta pai ou string vazia para raiz"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação no servidor"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização no servidor"
+        }
+      },
+      "required": ["id", "ownerUid", "name", "parentId", "createdAt", "updatedAt"]
+    },
+    "ModuleArchiveDoc": {
+      "title": "ModuleArchiveDoc",
+      "description": "Roteiro de solenidade ou Referência Elogiosa salvo em pasta para continuar edição posteriormente.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador único do documento salvo"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do proprietário da conta"
+        },
+        "folderId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]+$",
+          "description": "ID da pasta de destino ou string vazia para raiz"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Título do documento salvo"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Resumo curto exibido na listagem"
+        },
+        "payloadJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 350000,
+          "description": "Estado JSON completo do documento salvo para retomada da edição"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação no servidor"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização no servidor"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "folderId",
+        "title",
+        "summary",
+        "payloadJson",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoteiroCeremonyStandard": {
+      "title": "RoteiroCeremonyStandard",
+      "description": "Padrão estrutural atualizado pelo usuário para cada tipo de roteiro (sem dados nominais de militares).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Chave canônica do tipo de solenidade (ex.: apresentacao, despedida)"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do proprietário da conta"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Nome legível do tipo de solenidade"
+        },
+        "standardJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120000,
+          "description": "JSON da estrutura, ordem dos quadrados, abertura, fecho e estilo do padrão"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização no servidor"
+        }
+      },
+      "required": ["id", "ownerUid", "label", "standardJson", "updatedAt"]
     }
   },
   "firestore": {
@@ -2264,6 +2414,26 @@
     "/users/{userId}/relatorios/{relatorioId}": {
       "schema": { "$ref": "#/entities/RelatorioSemanalDoc" },
       "description": "Relatórios semanais sincronizados na nuvem entre dispositivos"
+    },
+    "/users/{userId}/roteiro_folders/{folderId}": {
+      "schema": { "$ref": "#/entities/ModuleArchiveFolder" },
+      "description": "Pastas e subpastas pessoais para organizar Roteiros de Solenidades salvos"
+    },
+    "/users/{userId}/roteiro_docs/{docId}": {
+      "schema": { "$ref": "#/entities/ModuleArchiveDoc" },
+      "description": "Roteiros de Solenidades salvos em andamento para continuar depois"
+    },
+    "/users/{userId}/roteiro_standards/{standardId}": {
+      "schema": { "$ref": "#/entities/RoteiroCeremonyStandard" },
+      "description": "Padrões estruturais atualizados para cada tipo de roteiro (sem nomes de militares)"
+    },
+    "/users/{userId}/referencia_folders/{folderId}": {
+      "schema": { "$ref": "#/entities/ModuleArchiveFolder" },
+      "description": "Pastas e subpastas pessoais para organizar Referências Elogiosas salvas"
+    },
+    "/users/{userId}/referencia_docs/{docId}": {
+      "schema": { "$ref": "#/entities/ModuleArchiveDoc" },
+      "description": "Referências Elogiosas salvas em andamento para continuar depois"
     },
     "/recovery/{username}": {
       "schema": { "$ref": "#/entities/RecoverySecret" },
