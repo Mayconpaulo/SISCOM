@@ -463,25 +463,51 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
           )
         );
 
-        const freshToken = (await auth.currentUser?.getIdToken().catch(() => null)) || token;
-        const response = await fetch('/api/bi/extract', {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${freshToken}`,
+        const requestBodyStr = JSON.stringify({
+          military,
+          bulletin: {
+            fileName: item.fileName,
+            pages,
           },
-          body: JSON.stringify({
-            military,
-            bulletin: {
-              fileName: item.fileName,
-              pages,
-            },
-            options: {
-              includeFirstPart,
-            },
-          }),
+          options: {
+            includeFirstPart,
+          },
         });
+
+        let response: Response | null = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const freshToken = (await auth.currentUser?.getIdToken().catch(() => null)) || token;
+          response = await fetch('/api/bi/extract', {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${freshToken}`,
+            },
+            body: requestBodyStr,
+          });
+          if (response.status !== 429 && response.status !== 503) {
+            break;
+          }
+          if (attempt < 2) {
+            const waitMs = 1500 * (attempt + 1);
+            await new Promise<void>((resolve, reject) => {
+              const t = window.setTimeout(resolve, waitMs);
+              controller.signal.addEventListener(
+                'abort',
+                () => {
+                  window.clearTimeout(t);
+                  reject(new DOMException('Aborted', 'AbortError'));
+                },
+                { once: true }
+              );
+            });
+          }
+        }
+
+        if (!response) {
+          throw new Error('Falha de comunicação com o servidor ao analisar o boletim.');
+        }
 
         const rawBodyText = await response.text().catch(() => '');
         let payload: {

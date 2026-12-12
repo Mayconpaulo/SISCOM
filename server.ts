@@ -328,8 +328,13 @@ function securityHeadersMiddleware(req: Request, res: Response, next: NextFuncti
 }
 
 function apiRateLimitMiddleware(req: Request, res: Response, next: NextFunction) {
-  // Exempt lightweight version sync & health endpoints so shared Wi-Fi NATs never block mandatory updates
-  if (req.path === '/version' || req.path === '/version-stream' || req.path === '/health') {
+  // Exempt lightweight version sync, health, and authenticated bulk bulletin extraction (/bi/extract enforces Firebase Auth)
+  if (
+    req.path === '/version' ||
+    req.path === '/version-stream' ||
+    req.path === '/health' ||
+    req.path === '/bi/extract'
+  ) {
     next();
     return;
   }
@@ -422,7 +427,6 @@ async function startServer() {
   app.post(
     '/api/bi/extract',
     verifyFirebaseAuthMiddleware,
-    biExtractRateLimitMiddleware,
     async (req, res) => {
       setNoStoreHeaders(res);
       try {

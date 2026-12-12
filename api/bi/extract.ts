@@ -1,6 +1,4 @@
 import {
-  checkBiExtractRateLimit,
-  getClientIpFromRequest,
   readJsonBody,
   sendJson,
   validateAndNormalizeBiExtractBody,
@@ -27,12 +25,6 @@ export default async function handler(
   const authResult = await verifyFirebaseIdToken(req.headers.authorization);
   if (!authResult.ok) {
     sendJson(res, authResult.status, { error: authResult.error });
-    return;
-  }
-
-  const rateResult = checkBiExtractRateLimit(getClientIpFromRequest(req));
-  if (!rateResult.ok) {
-    sendJson(res, rateResult.status, { error: rateResult.error });
     return;
   }
 
