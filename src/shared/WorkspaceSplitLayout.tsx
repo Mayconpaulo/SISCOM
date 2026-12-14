@@ -225,58 +225,56 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
             {tabletDrawer && (() => {
               const drawerPos = tabletDrawer.position ?? tabletDrawer.anchor ?? 'top';
               const drawerActions = tabletDrawer.headerActions ?? tabletDrawer.headerAction;
-              return (
-                <>
-                  <motion.div
-                    key="tablet-drawer-backdrop"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.15 }}
-                    onClick={tabletDrawer.onClose}
-                    aria-hidden="true"
-                    className="no-print absolute inset-0 z-20 bg-black/48 backdrop-blur-[2px]"
-                  />
-                  <motion.div
-                    key={`tablet-drawer-${drawerPos}-${tabletDrawer.title}`}
-                    role="dialog"
-                    aria-label={tabletDrawer.title}
-                    initial={{
-                      opacity: 0,
-                      y: drawerPos === 'top' ? -12 : 12,
-                    }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{
-                      opacity: 0,
-                      y: drawerPos === 'top' ? -10 : 10,
-                    }}
-                    transition={{ duration: 0.18, ease: SISCOM_EASE }}
-                    className={`no-print absolute left-3 right-3 z-30 metal-elevated rounded-2xl border border-[#C9A961]/32 flex flex-col overflow-hidden max-h-[76%] ${
-                      drawerPos === 'top' ? 'top-2.5' : 'bottom-2.5'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-white/[0.09] bg-white/[0.03] shrink-0">
-                      <span className="font-display text-sm font-semibold text-[#F4E6C4] truncate">
-                        {tabletDrawer.title}
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {drawerActions}
-                        <button
-                          type="button"
-                          onClick={tabletDrawer.onClose}
-                          aria-label="Fechar painel"
-                          className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
+              return [
+                <motion.div
+                  key="tablet-drawer-backdrop"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.15 }}
+                  onClick={tabletDrawer.onClose}
+                  aria-hidden="true"
+                  className="no-print absolute inset-0 z-20 bg-black/48 backdrop-blur-[2px]"
+                />,
+                <motion.div
+                  key={`tablet-drawer-${drawerPos}-${tabletDrawer.title}`}
+                  role="dialog"
+                  aria-label={tabletDrawer.title}
+                  initial={{
+                    opacity: 0,
+                    y: drawerPos === 'top' ? -12 : 12,
+                  }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{
+                    opacity: 0,
+                    y: drawerPos === 'top' ? -10 : 10,
+                  }}
+                  transition={{ duration: 0.18, ease: SISCOM_EASE }}
+                  className={`no-print absolute left-3 right-3 z-30 metal-elevated rounded-2xl border border-[#C9A961]/32 flex flex-col overflow-hidden max-h-[76%] ${
+                    drawerPos === 'top' ? 'top-2.5' : 'bottom-2.5'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-white/[0.09] bg-white/[0.03] shrink-0">
+                    <span className="font-display text-sm font-semibold text-[#F4E6C4] truncate">
+                      {tabletDrawer.title}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {drawerActions}
+                      <button
+                        type="button"
+                        onClick={tabletDrawer.onClose}
+                        aria-label="Fechar painel"
+                        className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
-                    <div className="p-4 overflow-y-auto overscroll-contain">
-                      {tabletDrawer.content}
-                    </div>
-                  </motion.div>
-                </>
-              );
+                  </div>
+                  <div className="p-4 overflow-y-auto overscroll-contain">
+                    {tabletDrawer.content}
+                  </div>
+                </motion.div>,
+              ];
             })()}
           </AnimatePresence>
         </section>

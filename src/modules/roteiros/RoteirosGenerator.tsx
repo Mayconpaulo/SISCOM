@@ -55,7 +55,7 @@ import {
   TabletRibbonRow,
 } from '../../shared/TabletRibbonPrimitives';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
-import { SiscomSegmentedTabs } from '../../shared/ui';
+import { SiscomAlert, SiscomSectionHeader, SiscomSegmentedTabs } from '../../shared/ui';
 import {
   sanitizeAlteracaoHtml,
   sanitizeCssFontFamily,
@@ -3605,32 +3605,30 @@ export const RoteirosGenerator: React.FC = () => {
   const renderStylePanelBody = () => (
     <div className="space-y-3.5">
       {/* Undo / Redo */}
-      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
-          Edição na Folha (Word)
-        </span>
-        <p className="text-[11px] text-[#98A99F] leading-snug">
-          Clique diretamente em qualquer quadrado na folha A4 para editar ou formatar o texto livremente.
-        </p>
+      <div className="siscom-liquid-subcard p-3.5 space-y-2.5">
+        <SiscomSectionHeader
+          title="Edição na Folha"
+          description="Clique em qualquer quadrado na folha A4 para editar ou formatar o texto."
+        />
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execWordCommand('undo')}
-            className="siscom-btn-secondary text-xs py-1.5 inline-flex items-center justify-center gap-1.5"
+            className="siscom-btn-secondary siscom-btn-sm"
           >
-            <Undo2 className="w-3.5 h-3.5" />
-            Desfazer
+            <Undo2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Desfazer</span>
           </button>
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execWordCommand('redo')}
-            className="siscom-btn-secondary text-xs py-1.5 inline-flex items-center justify-center gap-1.5"
+            className="siscom-btn-secondary siscom-btn-sm"
           >
-            <Redo2 className="w-3.5 h-3.5" />
-            Refazer
+            <Redo2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Refazer</span>
           </button>
         </div>
 
@@ -3640,7 +3638,7 @@ export const RoteirosGenerator: React.FC = () => {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execWordCommand('bold')}
             title="Negrito"
-            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer transition-colors"
           >
             <Bold className="w-4 h-4" />
           </button>
@@ -3649,7 +3647,7 @@ export const RoteirosGenerator: React.FC = () => {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execWordCommand('italic')}
             title="Itálico"
-            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer transition-colors"
           >
             <Italic className="w-4 h-4" />
           </button>
@@ -3658,7 +3656,7 @@ export const RoteirosGenerator: React.FC = () => {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execWordCommand('underline')}
             title="Sublinhado"
-            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer transition-colors"
           >
             <Underline className="w-4 h-4" />
           </button>
@@ -3667,7 +3665,7 @@ export const RoteirosGenerator: React.FC = () => {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execWordCommand('strikeThrough')}
             title="Tachado"
-            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer transition-colors"
           >
             <Strikethrough className="w-4 h-4" />
           </button>
@@ -3676,7 +3674,7 @@ export const RoteirosGenerator: React.FC = () => {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execWordCommand('removeFormat')}
             title="Limpar formatação"
-            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer transition-colors"
           >
             <Eraser className="w-4 h-4" />
           </button>
@@ -3689,7 +3687,7 @@ export const RoteirosGenerator: React.FC = () => {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execWordCommand('justifyLeft')}
             title="Alinhar à esquerda"
-            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer transition-colors"
           >
             <AlignLeft className="w-4 h-4" />
           </button>
@@ -3698,7 +3696,7 @@ export const RoteirosGenerator: React.FC = () => {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execWordCommand('justifyCenter')}
             title="Centralizar"
-            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer transition-colors"
           >
             <AlignCenter className="w-4 h-4" />
           </button>
@@ -3707,7 +3705,7 @@ export const RoteirosGenerator: React.FC = () => {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execWordCommand('justifyRight')}
             title="Alinhar à direita"
-            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer transition-colors"
           >
             <AlignRight className="w-4 h-4" />
           </button>
@@ -3716,15 +3714,15 @@ export const RoteirosGenerator: React.FC = () => {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => execWordCommand('justifyFull')}
             title="Justificar"
-            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer"
+            className="h-9 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-[#E8EEEA] cursor-pointer transition-colors"
           >
             <AlignJustify className="w-4 h-4" />
           </button>
         </div>
 
         {/* Text color & Highlight */}
-        <div className="grid grid-cols-2 gap-1.5">
-          <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/25 border border-white/[0.1] text-xs text-[#D5E0DA] cursor-pointer">
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-black/25 border border-white/[0.1] text-xs text-[#D5E0DA] cursor-pointer">
             <span className="inline-flex items-center gap-1.5">
               <Palette className="w-3.5 h-3.5 text-[#D8B870]" />
               Cor
@@ -3739,7 +3737,7 @@ export const RoteirosGenerator: React.FC = () => {
               className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
             />
           </label>
-          <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/25 border border-white/[0.1] text-xs text-[#D5E0DA] cursor-pointer">
+          <label className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-black/25 border border-white/[0.1] text-xs text-[#D5E0DA] cursor-pointer">
             <span className="inline-flex items-center gap-1.5">
               <Highlighter className="w-3.5 h-3.5 text-[#D8B870]" />
               Realce
@@ -3758,10 +3756,8 @@ export const RoteirosGenerator: React.FC = () => {
       </div>
 
       {/* Typography & Boxes */}
-      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
-          Tipografia e Quadrados
-        </span>
+      <div className="siscom-liquid-subcard p-3.5 space-y-2.5">
+        <SiscomSectionHeader title="Tipografia e Quadrados" />
 
         <div>
           <label className="siscom-label mb-1" htmlFor="roteiro-font-select">
@@ -3771,7 +3767,7 @@ export const RoteirosGenerator: React.FC = () => {
             id="roteiro-font-select"
             value={state.fontFamily}
             onChange={(e) => setState((prev) => ({ ...prev, fontFamily: e.target.value }))}
-            className="siscom-input w-full text-xs"
+            className="siscom-select w-full text-xs"
           >
             {FONT_OPTIONS.map((f) => (
               <option key={f} value={f}>
@@ -3781,7 +3777,7 @@ export const RoteirosGenerator: React.FC = () => {
           </select>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="siscom-label mb-1" htmlFor="roteiro-size-select">
               Tamanho
@@ -3790,7 +3786,7 @@ export const RoteirosGenerator: React.FC = () => {
               id="roteiro-size-select"
               value={state.fontSizePt}
               onChange={(e) => setState((prev) => ({ ...prev, fontSizePt: e.target.value }))}
-              className="siscom-input w-full text-xs"
+              className="siscom-select w-full text-xs"
             >
               {SIZE_OPTIONS.map((s) => (
                 <option key={s} value={s}>
@@ -3807,7 +3803,7 @@ export const RoteirosGenerator: React.FC = () => {
               id="roteiro-lh-select"
               value={state.lineHeight}
               onChange={(e) => setState((prev) => ({ ...prev, lineHeight: e.target.value }))}
-              className="siscom-input w-full text-xs"
+              className="siscom-select w-full text-xs"
             >
               {LINE_HEIGHT_OPTIONS.map((lh) => (
                 <option key={lh} value={lh}>
@@ -3818,7 +3814,7 @@ export const RoteirosGenerator: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="siscom-label mb-1" htmlFor="roteiro-border-select">
               Borda dos quadrados
@@ -3829,7 +3825,7 @@ export const RoteirosGenerator: React.FC = () => {
               onChange={(e) =>
                 setState((prev) => ({ ...prev, borderWidthPx: Number(e.target.value) || 1 }))
               }
-              className="siscom-input w-full text-xs"
+              className="siscom-select w-full text-xs"
             >
               <option value="1">Fina (1px)</option>
               <option value="1.5">Média (1,5px)</option>
@@ -3844,7 +3840,7 @@ export const RoteirosGenerator: React.FC = () => {
               id="roteiro-zoom-select"
               value={String(zoomPercent)}
               onChange={(e) => setZoomPercent(Number(e.target.value) || 100)}
-              className="siscom-input w-full text-xs"
+              className="siscom-select w-full text-xs"
             >
               {ZOOM_OPTIONS.map((z) => (
                 <option key={z} value={z}>
@@ -3855,32 +3851,26 @@ export const RoteirosGenerator: React.FC = () => {
           </div>
         </div>
 
-        <label className="flex items-center gap-2 text-[12px] text-[#C8D4CD] cursor-pointer pt-0.5">
+        <label className="flex items-center gap-2 text-xs text-[#C8D4CD] cursor-pointer pt-0.5">
           <input
             type="checkbox"
             checked={state.uppercaseMode}
             onChange={(e) =>
               setState((prev) => ({ ...prev, uppercaseMode: e.target.checked }))
             }
-            className="accent-[#3A7456]"
+            className="h-4 w-4 accent-[#3A7456] cursor-pointer"
           />
           Texto em CAIXA ALTA (padrão solenidade)
         </label>
       </div>
 
       {/* Padrão do Roteiro (atualiza o padrão oficial deste tipo de solenidade) */}
-      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2">
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
-            Padrão deste Roteiro
-          </span>
-          {activeCustomStandard && (
-            <span className="px-1.5 py-0.5 rounded bg-[#224432]/75 border border-[#7CB698]/40 text-[9.5px] font-medium text-[#BFE5CF]">
-              Personalizado
-            </span>
-          )}
-        </div>
-        <p className="text-[11px] text-[#9EB0A6] leading-snug">
+      <div className="siscom-liquid-subcard p-3.5 space-y-2.5">
+        <SiscomSectionHeader
+          title="Padrão deste Roteiro"
+          meta={activeCustomStandard ? 'Personalizado' : undefined}
+        />
+        <p className="text-[11.5px] text-[#9EB0A6] leading-relaxed">
           Atualiza o padrão de <strong className="text-[#E6EFEA]">{currentStandardLabel}</strong>{' '}
           (ordem dos quadrados, abertura, fecho, extras e estilo), sem salvar nomes de militares.
         </p>
@@ -3889,110 +3879,109 @@ export const RoteirosGenerator: React.FC = () => {
           type="button"
           disabled={savingStandard}
           onClick={() => void handleUpdateStandardInPlace()}
-          className="w-full text-xs py-2 px-3 rounded-lg bg-[#C9A961]/22 hover:bg-[#C9A961]/32 border border-[#D8B870]/45 text-[#F6E6BD] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          className="siscom-btn-gold siscom-btn-sm w-full"
         >
-          <Sparkles className="w-3.5 h-3.5 text-[#D8B870]" />
-          {savingStandard ? 'Atualizando padrão...' : 'Atualizar padrão deste roteiro'}
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span>{savingStandard ? 'Atualizando padrão...' : 'Atualizar padrão deste roteiro'}</span>
         </button>
 
         {activeCustomStandard && (
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={handleApplySavedStandard}
-              className="siscom-btn-secondary text-[11px] py-1.5 inline-flex items-center justify-center gap-1"
+              className="siscom-btn-secondary siscom-btn-sm"
             >
-              <Check className="w-3 h-3 text-[#9BC9AE]" />
-              Aplicar padrão
+              <Check className="w-3.5 h-3.5 text-[#9BC9AE] shrink-0" />
+              <span>Aplicar padrão</span>
             </button>
             <button
               type="button"
               onClick={() => void handleResetStandardToOriginal()}
-              className="siscom-btn-secondary text-[11px] py-1.5 inline-flex items-center justify-center gap-1"
+              className="siscom-btn-secondary siscom-btn-sm"
               title="Voltar ao padrão original do sistema"
             >
-              <RotateCcw className="w-3 h-3 text-amber-300" />
-              Original
+              <RotateCcw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>Original</span>
             </button>
           </div>
         )}
       </div>
 
       {/* Export & Document Actions */}
-      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
-          Exportação e Impressão
-        </span>
+      <div className="siscom-liquid-subcard p-3.5 space-y-2">
+        <SiscomSectionHeader title="Exportação e Impressão" />
 
         <button
           type="button"
           onClick={handlePrint}
-          className="siscom-btn-primary w-full text-xs py-2.5 inline-flex items-center justify-center gap-2"
+          className="siscom-btn-primary w-full text-xs"
         >
-          <Printer className="w-4 h-4" />
-          Imprimir / Salvar PDF
+          <Printer className="w-4 h-4 shrink-0" />
+          <span>Imprimir / Salvar PDF</span>
         </button>
 
         <button
           type="button"
           onClick={handleExportWord}
-          className="siscom-btn-secondary w-full text-xs py-2.5 inline-flex items-center justify-center gap-2"
+          className="siscom-btn-secondary w-full text-xs"
         >
-          <FileDown className="w-4 h-4 text-[#D8B870]" />
-          Baixar Word (.doc)
+          <FileDown className="w-4 h-4 text-[#D8B870] shrink-0" />
+          <span>Baixar Word (.doc)</span>
         </button>
 
         {manualOverrideCount > 0 && (
           <button
             type="button"
             onClick={handleRestoreAllManualOverrides}
-            className="w-full text-xs py-2 px-3 rounded-lg bg-amber-950/45 hover:bg-amber-900/55 border border-amber-400/30 text-amber-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="siscom-btn-gold siscom-btn-sm w-full"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Restaurar {manualOverrideCount}{' '}
-            {manualOverrideCount === 1 ? 'edição manual' : 'edições manuais'}
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              Restaurar {manualOverrideCount}{' '}
+              {manualOverrideCount === 1 ? 'edição manual' : 'edições manuais'}
+            </span>
           </button>
         )}
 
-        {!confirmReset ? (
-          <button
-            type="button"
-            onClick={() => setConfirmReset(true)}
-            className="siscom-btn-danger w-full text-xs py-2 inline-flex items-center justify-center gap-1.5"
-          >
-            <FilePlus2 className="w-3.5 h-3.5" />
-            Novo roteiro
-          </button>
-        ) : (
-          <div className="rounded-lg bg-red-950/55 border border-red-400/35 p-2 space-y-1.5">
-            <p className="text-[11px] text-red-100 text-center">
-              Limpar o roteiro atual e começar do zero?
-            </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={handleResetDocument}
-                className="py-1.5 rounded bg-red-600 hover:bg-red-500 text-white text-xs font-medium cursor-pointer"
-              >
-                Confirmar
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="py-1.5 rounded bg-white/10 hover:bg-white/20 text-white text-xs cursor-pointer"
-              >
-                Cancelar
-              </button>
+        <div className="pt-1 border-t border-white/[0.07]">
+          {!confirmReset ? (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="siscom-btn-danger siscom-btn-sm w-full"
+            >
+              <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Novo roteiro</span>
+            </button>
+          ) : (
+            <div className="rounded-xl bg-red-950/55 border border-red-400/35 p-2.5 space-y-2">
+              <p className="text-[11px] text-red-100 text-center leading-relaxed">
+                Limpar o roteiro atual e começar do zero?
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleResetDocument}
+                  className="siscom-btn-danger siscom-btn-sm"
+                >
+                  Confirmar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="siscom-btn-secondary siscom-btn-sm"
+                >
+                  Cancelar
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {statusMessage && (
-        <div className="rounded-lg bg-[#1F4030]/90 border border-[#7CB698]/45 px-3 py-2 text-[11.5px] text-[#E6F5EC] flex items-center gap-2">
-          <Sparkles className="w-3.5 h-3.5 text-[#D8B870] shrink-0" />
-          <span>{statusMessage}</span>
-        </div>
+        <SiscomAlert tone="success">{statusMessage}</SiscomAlert>
       )}
     </div>
   );

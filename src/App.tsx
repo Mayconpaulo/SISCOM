@@ -23,6 +23,7 @@ import {
   ActiveScreen,
   FEATURE_MODULES,
   VALID_SCREENS,
+  getScreenDescription,
   getScreenTitle,
   renderScreenContent,
   renderScreenIcon,
@@ -445,13 +446,18 @@ function WorkspaceShell() {
             >
               {renderScreenIcon(activeScreen, 'w-4 h-4 sm:w-[19px] sm:h-[19px]')}
             </motion.div>
-            <motion.h1
-              layoutId={`module-title-${activeScreen}`}
-              transition={MODULE_LOCKUP_TRANSITION}
-              className="font-display text-sm sm:text-base font-bold tracking-[-0.015em] text-[#F6EAD0] truncate whitespace-nowrap drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]"
-            >
-              {getScreenTitle(activeScreen)}
-            </motion.h1>
+            <div className="min-w-0 text-left">
+              <motion.h1
+                layoutId={`module-title-${activeScreen}`}
+                transition={MODULE_LOCKUP_TRANSITION}
+                className="font-display text-sm sm:text-[15.5px] font-bold leading-tight tracking-[-0.015em] text-[#F6EAD0] truncate whitespace-nowrap drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]"
+              >
+                {getScreenTitle(activeScreen)}
+              </motion.h1>
+              <p className="hidden md:block text-[11px] leading-tight text-[#94A59B] truncate mt-0.5">
+                {getScreenDescription(activeScreen)}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center justify-end" />

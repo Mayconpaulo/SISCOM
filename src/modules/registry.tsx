@@ -573,6 +573,11 @@ export function getScreenTitle(screen: Exclude<ActiveScreen, 'home'>): string {
   return FEATURE_MODULE_MAP[screen].title;
 }
 
+export function getScreenDescription(screen: Exclude<ActiveScreen, 'home'>): string {
+  if (screen === 'admin') return 'Contas, permissões de acesso e histórico';
+  return FEATURE_MODULE_MAP[screen].description;
+}
+
 export function renderScreenIcon(
   screen: Exclude<ActiveScreen, 'home'>,
   className: string

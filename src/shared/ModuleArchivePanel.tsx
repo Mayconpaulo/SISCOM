@@ -32,6 +32,12 @@ import {
   saveModuleArchiveDoc,
   subscribeModuleArchive,
 } from './moduleArchiveService';
+import {
+  SiscomActionMenu,
+  SiscomAlert,
+  SiscomEmptyState,
+  SiscomSectionHeader,
+} from './ui';
 
 interface ModuleArchivePanelProps<TPayload> {
   moduleKind: ArchiveModuleKind;
@@ -317,28 +323,25 @@ export function ModuleArchivePanel<TPayload>({
   return (
     <div className="space-y-3">
       {/* Active saved doc indicator + quick actions */}
-      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
-            Salvar e Continuar Depois
-          </span>
-          <span className="text-[10.5px] text-[#98A89F]">
-            {docs.length} {docs.length === 1 ? 'salvo' : 'salvos'}
-          </span>
-        </div>
+      <div className="siscom-liquid-subcard p-3.5 space-y-3">
+        <SiscomSectionHeader
+          title="Salvar e Continuar Depois"
+          description="Guarde rascunhos em pastas para retomar quando precisar."
+          meta={`${docs.length} ${docs.length === 1 ? 'salvo' : 'salvos'}`}
+        />
 
         {activeDocId && activeDocTitle ? (
-          <div className="rounded-lg bg-[#224432]/45 border border-[#7CB698]/35 p-2 space-y-2">
-            <div className="flex items-start justify-between gap-1.5">
+          <div className="rounded-xl bg-[#1A3828]/50 border border-[#7CB698]/35 p-2.5 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[10px] uppercase tracking-[0.06em] text-[#9BC9AE] font-semibold">
                   Aberto agora
                 </div>
-                <div className="text-[12px] font-medium text-white truncate" title={activeDocTitle}>
+                <div className="text-xs font-medium text-white truncate mt-0.5" title={activeDocTitle}>
                   {activeDocTitle}
                 </div>
                 {activeDocFolderId && folderNameById.get(activeDocFolderId) && (
-                  <div className="text-[10.5px] text-[#B6C8BE] flex items-center gap-1 mt-0.5">
+                  <div className="text-[11px] text-[#B6C8BE] flex items-center gap-1 mt-0.5">
                     <Folder className="w-3 h-3 text-[#D8B870] shrink-0" />
                     <span className="truncate">{folderNameById.get(activeDocFolderId)}</span>
                   </div>
@@ -348,40 +351,41 @@ export function ModuleArchivePanel<TPayload>({
                 type="button"
                 onClick={() => onActiveDocChange(null)}
                 title="Desvincular deste documento salvo"
-                className="p-1 rounded text-[#A6B8AE] hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                aria-label="Desvincular deste documento salvo"
+                className="siscom-btn-ghost siscom-btn-icon !w-7 !h-7 !min-w-[28px] !min-h-[28px]"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => void handleQuickUpdateActive()}
-                className="siscom-btn-primary text-[11.5px] py-1.5 inline-flex items-center justify-center gap-1"
+                className="siscom-btn-primary siscom-btn-sm"
               >
-                <Save className="w-3.5 h-3.5" />
-                {saving ? 'Salvando...' : 'Atualizar'}
+                <Save className="w-3.5 h-3.5 shrink-0" />
+                <span>{saving ? 'Salvando...' : 'Atualizar'}</span>
               </button>
               <button
                 type="button"
                 onClick={openSaveDialog}
-                className="siscom-btn-secondary text-[11.5px] py-1.5 inline-flex items-center justify-center gap-1"
+                className="siscom-btn-secondary siscom-btn-sm"
               >
-                <FolderPlus className="w-3.5 h-3.5" />
-                Salvar cópia
+                <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+                <span>Salvar cópia</span>
               </button>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={openSaveDialog}
-              className="siscom-btn-primary text-xs py-2 inline-flex items-center justify-center gap-1.5"
+              className="siscom-btn-primary siscom-btn-sm"
             >
-              <Save className="w-3.5 h-3.5" />
-              Salvar em pasta
+              <Save className="w-3.5 h-3.5 shrink-0" />
+              <span>Salvar em pasta</span>
             </button>
             <button
               type="button"
@@ -389,10 +393,10 @@ export function ModuleArchivePanel<TPayload>({
                 setShowNewFolderBox((v) => !v);
                 setErrorMsg(null);
               }}
-              className="siscom-btn-secondary text-xs py-2 inline-flex items-center justify-center gap-1.5"
+              className="siscom-btn-secondary siscom-btn-sm"
             >
-              <FolderPlus className="w-3.5 h-3.5 text-[#D8B870]" />
-              Nova pasta
+              <FolderPlus className="w-3.5 h-3.5 text-[#D8B870] shrink-0" />
+              <span>Nova pasta</span>
             </button>
           </div>
         )}
@@ -401,16 +405,17 @@ export function ModuleArchivePanel<TPayload>({
         {showSaveForm && (
           <form
             onSubmit={(e) => void handleConfirmSaveAs(e)}
-            className="rounded-lg bg-black/35 border border-[#D8B870]/35 p-2.5 space-y-2"
+            className="rounded-xl bg-black/35 border border-[#D8B870]/35 p-3 space-y-2.5"
           >
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-[#F3D797]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#F3D797]">
                 Salvar {itemLabelSingular.toLowerCase()}
               </span>
               <button
                 type="button"
                 onClick={() => setShowSaveForm(false)}
-                className="p-0.5 text-[#9AA8A0] hover:text-white cursor-pointer"
+                aria-label="Fechar formulário de salvamento"
+                className="siscom-btn-ghost siscom-btn-icon !w-7 !h-7 !min-w-[28px] !min-h-[28px]"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -425,13 +430,13 @@ export function ModuleArchivePanel<TPayload>({
               autoFocus
             />
 
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <label className="text-[10.5px] text-[#A8B8AF]">Pasta de destino</label>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-medium text-[#A8B8AF]">Pasta de destino</label>
                 <button
                   type="button"
                   onClick={() => setShowInlineNewFolder((v) => !v)}
-                  className="text-[10.5px] text-[#D8B870] hover:underline cursor-pointer"
+                  className="text-[11px] font-medium text-[#DFBC75] hover:text-[#F6DF9F] cursor-pointer transition-colors"
                 >
                   {showInlineNewFolder ? 'Cancelar' : '+ Nova pasta'}
                 </button>
@@ -439,7 +444,7 @@ export function ModuleArchivePanel<TPayload>({
               <select
                 value={saveFolderId}
                 onChange={(e) => setSaveFolderId(e.target.value)}
-                className="siscom-input w-full text-xs"
+                className="siscom-select w-full text-xs"
               >
                 <option value="">Raiz (sem pasta)</option>
                 {allFolderOptions.map((opt) => (
@@ -450,7 +455,7 @@ export function ModuleArchivePanel<TPayload>({
               </select>
 
               {showInlineNewFolder && (
-                <div className="flex items-center gap-1 pt-1">
+                <div className="flex items-center gap-1.5 pt-1">
                   <input
                     type="text"
                     value={inlineNewFolderName}
@@ -461,7 +466,7 @@ export function ModuleArchivePanel<TPayload>({
                   <button
                     type="button"
                     onClick={() => void handleCreateInlineFolder()}
-                    className="siscom-btn-secondary text-xs px-2.5 py-1.5 shrink-0"
+                    className="siscom-btn-secondary siscom-btn-sm shrink-0"
                   >
                     Criar
                   </button>
@@ -469,19 +474,19 @@ export function ModuleArchivePanel<TPayload>({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+            <div className="grid grid-cols-2 gap-2 pt-0.5">
               <button
                 type="submit"
                 disabled={saving}
-                className="siscom-btn-primary text-xs py-1.5 inline-flex items-center justify-center gap-1"
+                className="siscom-btn-primary siscom-btn-sm"
               >
-                <Check className="w-3.5 h-3.5" />
-                {saving ? 'Salvando...' : 'Confirmar'}
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>{saving ? 'Salvando...' : 'Confirmar'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowSaveForm(false)}
-                className="siscom-btn-secondary text-xs py-1.5"
+                className="siscom-btn-secondary siscom-btn-sm"
               >
                 Cancelar
               </button>
@@ -493,13 +498,23 @@ export function ModuleArchivePanel<TPayload>({
         {showNewFolderBox && (
           <form
             onSubmit={(e) => void handleCreateFolderHere(e)}
-            className="rounded-lg bg-black/35 border border-white/[0.14] p-2 space-y-1.5"
+            className="rounded-xl bg-black/35 border border-white/[0.14] p-2.5 space-y-2"
           >
-            <div className="text-[10.5px] text-[#C8D4CD]">
-              Nova pasta em{' '}
-              <strong className="text-[#F3D797]">
-                {breadcrumb.length > 0 ? breadcrumb[breadcrumb.length - 1].name : 'Raiz'}
-              </strong>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[#C8D4CD]">
+                Nova pasta em{' '}
+                <strong className="text-[#F3D797]">
+                  {breadcrumb.length > 0 ? breadcrumb[breadcrumb.length - 1].name : 'Raiz'}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowNewFolderBox(false)}
+                aria-label="Fechar nova pasta"
+                className="siscom-btn-ghost siscom-btn-icon !w-7 !h-7 !min-w-[28px] !min-h-[28px]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
             <div className="flex items-center gap-1.5">
               <input
@@ -510,7 +525,7 @@ export function ModuleArchivePanel<TPayload>({
                 className="siscom-input flex-1 text-xs"
                 autoFocus
               />
-              <button type="submit" className="siscom-btn-primary text-xs px-2.5 py-1.5 shrink-0">
+              <button type="submit" className="siscom-btn-primary siscom-btn-sm shrink-0">
                 Criar
               </button>
             </div>
@@ -518,44 +533,45 @@ export function ModuleArchivePanel<TPayload>({
         )}
 
         {errorMsg && (
-          <div className="rounded-lg bg-red-950/60 border border-red-400/35 px-2.5 py-1.5 text-[11px] text-red-200">
+          <SiscomAlert tone="error" onDismiss={() => setErrorMsg(null)}>
             {errorMsg}
-          </div>
+          </SiscomAlert>
         )}
       </div>
 
       {/* Folder Explorer & Saved Docs List */}
-      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
-            Pastas e {itemLabelPlural}
-          </span>
-          <button
-            type="button"
-            onClick={() => setShowNewFolderBox((v) => !v)}
-            title="Criar pasta aqui"
-            className="text-[11px] text-[#9BC9AE] hover:text-white inline-flex items-center gap-1 cursor-pointer"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-            Pasta
-          </button>
-        </div>
+      <div className="siscom-liquid-subcard p-3.5 space-y-3">
+        <SiscomSectionHeader
+          title={`Pastas e ${itemLabelPlural}`}
+          action={
+            <button
+              type="button"
+              onClick={() => setShowNewFolderBox((v) => !v)}
+              title="Criar pasta aqui"
+              className="siscom-btn-ghost siscom-btn-sm !px-2.5 text-[#9BC9AE] hover:text-white"
+            >
+              <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+              <span>Pasta</span>
+            </button>
+          }
+        />
 
         {/* Search */}
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-[#8E9F96] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-[#8E9F96] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={`Buscar pastas ou ${itemLabelPlural.toLowerCase()}...`}
-            className="siscom-input w-full text-xs !pl-8 !pr-7"
+            className="siscom-input w-full text-xs !pl-9 !pr-8"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#9AA8A0] hover:text-white cursor-pointer"
+              aria-label="Limpar busca"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-[#9AA8A0] hover:text-white cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -637,50 +653,50 @@ export function ModuleArchivePanel<TPayload>({
                     </div>
                   </button>
 
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRenamingFolderId(folder.id);
-                        setRenameFolderInput(folder.name);
-                        setMovingFolderId(null);
-                        setConfirmDeleteFolderId(null);
-                      }}
-                      title="Renomear pasta"
-                      className="p-1 rounded hover:bg-white/10 text-[#9FB0A7] hover:text-white cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMovingFolderId(folder.id);
-                        setMoveFolderTarget(folder.parentId || '');
-                        setRenamingFolderId(null);
-                        setConfirmDeleteFolderId(null);
-                      }}
-                      title="Mover pasta"
-                      className="p-1 rounded hover:bg-white/10 text-[#9FB0A7] hover:text-white cursor-pointer"
-                    >
-                      <FolderInput className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmDeleteFolderId(folder.id);
-                        setRenamingFolderId(null);
-                        setMovingFolderId(null);
-                      }}
-                      title="Excluir pasta"
-                      className="p-1 rounded hover:bg-red-900/40 text-red-300/80 hover:text-red-200 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
+                  <SiscomActionMenu
+                    ariaLabel={`Opções da pasta ${folder.name}`}
+                    triggerClassName="!w-8 !h-8 !min-w-[32px] !min-h-[32px]"
+                    items={[
+                      {
+                        id: 'rename',
+                        label: 'Renomear pasta',
+                        icon: <Pencil className="w-3.5 h-3.5" />,
+                        onSelect: () => {
+                          setRenamingFolderId(folder.id);
+                          setRenameFolderInput(folder.name);
+                          setMovingFolderId(null);
+                          setConfirmDeleteFolderId(null);
+                        },
+                      },
+                      {
+                        id: 'move',
+                        label: 'Mover pasta',
+                        icon: <FolderInput className="w-3.5 h-3.5" />,
+                        onSelect: () => {
+                          setMovingFolderId(folder.id);
+                          setMoveFolderTarget(folder.parentId || '');
+                          setRenamingFolderId(null);
+                          setConfirmDeleteFolderId(null);
+                        },
+                      },
+                      {
+                        id: 'delete',
+                        label: 'Excluir pasta',
+                        icon: <Trash2 className="w-3.5 h-3.5" />,
+                        tone: 'danger',
+                        dividerBefore: true,
+                        onSelect: () => {
+                          setConfirmDeleteFolderId(folder.id);
+                          setRenamingFolderId(null);
+                          setMovingFolderId(null);
+                        },
+                      },
+                    ]}
+                  />
                 </div>
 
                 {isRenaming && (
-                  <div className="flex items-center gap-1 pt-1">
+                  <div className="flex items-center gap-1.5 pt-1">
                     <input
                       type="text"
                       value={renameFolderInput}
@@ -691,26 +707,27 @@ export function ModuleArchivePanel<TPayload>({
                     <button
                       type="button"
                       onClick={() => void handleCommitFolderRename(folder.id)}
-                      className="siscom-btn-primary text-[11px] px-2 py-1"
+                      className="siscom-btn-primary siscom-btn-sm shrink-0"
                     >
-                      OK
+                      Salvar
                     </button>
                     <button
                       type="button"
                       onClick={() => setRenamingFolderId(null)}
-                      className="siscom-btn-secondary text-[11px] px-2 py-1"
+                      aria-label="Cancelar renomeação"
+                      className="siscom-btn-secondary siscom-btn-icon shrink-0"
                     >
-                      X
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
 
                 {isMoving && (
-                  <div className="flex items-center gap-1 pt-1">
+                  <div className="flex items-center gap-1.5 pt-1">
                     <select
                       value={moveFolderTarget}
                       onChange={(e) => setMoveFolderTarget(e.target.value)}
-                      className="siscom-input flex-1 text-xs"
+                      className="siscom-select flex-1 text-xs"
                     >
                       <option value="">Raiz</option>
                       {moveOptions.map((opt) => (
@@ -722,37 +739,38 @@ export function ModuleArchivePanel<TPayload>({
                     <button
                       type="button"
                       onClick={() => void handleCommitFolderMove(folder.id)}
-                      className="siscom-btn-primary text-[11px] px-2 py-1"
+                      className="siscom-btn-primary siscom-btn-sm shrink-0"
                     >
                       Mover
                     </button>
                     <button
                       type="button"
                       onClick={() => setMovingFolderId(null)}
-                      className="siscom-btn-secondary text-[11px] px-2 py-1"
+                      aria-label="Cancelar movimentação"
+                      className="siscom-btn-secondary siscom-btn-icon shrink-0"
                     >
-                      X
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
 
                 {isConfirmDel && (
-                  <div className="rounded bg-red-950/55 border border-red-400/35 p-2 space-y-1.5">
-                    <p className="text-[10.5px] text-red-100">
+                  <div className="rounded-lg bg-red-950/55 border border-red-400/35 p-2.5 space-y-2">
+                    <p className="text-[11px] text-red-100 leading-relaxed">
                       Excluir pasta "{folder.name}" e todo o conteúdo dentro dela?
                     </p>
-                    <div className="grid grid-cols-2 gap-1">
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         onClick={() => void handleCommitFolderDelete(folder.id)}
-                        className="py-1 rounded bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer"
+                        className="siscom-btn-danger siscom-btn-sm"
                       >
                         Excluir
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteFolderId(null)}
-                        className="py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[11px] cursor-pointer"
+                        className="siscom-btn-secondary siscom-btn-sm"
                       >
                         Cancelar
                       </button>
@@ -774,92 +792,90 @@ export function ModuleArchivePanel<TPayload>({
             return (
               <div
                 key={item.id}
-                className={`rounded-lg border px-2.5 py-2 space-y-1.5 transition-colors ${
+                className={`rounded-xl border px-2.5 py-2 space-y-1.5 transition-colors ${
                   isActive
-                    ? 'bg-[#224432]/50 border-[#7CB698]/45'
+                    ? 'bg-[#1D3E2D]/55 border-[#7CB698]/45'
                     : 'bg-black/28 border-white/[0.08] hover:border-white/[0.18]'
                 }`}
               >
-                <div className="flex items-start justify-between gap-1.5">
+                <div className="flex items-start justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => onOpenDoc(item)}
-                    className="flex items-start gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                    className="flex items-start gap-2 min-w-0 flex-1 text-left cursor-pointer py-0.5"
                   >
                     <FileText
-                      className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
+                      className={`w-4 h-4 mt-0.5 shrink-0 ${
                         isActive ? 'text-[#9BC9AE]' : 'text-[#A8B8AF]'
                       }`}
                     />
                     <div className="min-w-0">
-                      <div className="text-[12px] font-medium text-[#EEF3F0] truncate">
+                      <div className="text-[12.5px] font-medium text-[#EEF3F0] truncate">
                         {item.title}
                       </div>
-                      <div className="text-[10px] text-[#8FA197] truncate">
+                      <div className="text-[10.5px] text-[#8FA197] truncate mt-0.5">
                         {formatArchiveTimestampPtBr(item.updatedAtMs)}
                         {item.summary ? ` • ${item.summary}` : ''}
                       </div>
                       {normalizedQuery && folderLabel && (
-                        <div className="text-[10px] text-[#D8B870]/90 inline-flex items-center gap-1 mt-0.5">
-                          <Folder className="w-2.5 h-2.5" />
+                        <div className="text-[10.5px] text-[#D8B870]/90 inline-flex items-center gap-1 mt-0.5">
+                          <Folder className="w-3 h-3" />
                           <span>{folderLabel}</span>
                         </div>
                       )}
                     </div>
                   </button>
 
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onOpenDoc(item)}
-                      title="Abrir para continuar editando"
-                      className="p-1 rounded hover:bg-white/10 text-[#DCE6E0] cursor-pointer"
-                    >
-                      <FolderOpen className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRenamingDocId(item.id);
-                        setRenameDocInput(item.title);
-                        setMovingDocId(null);
-                        setConfirmDeleteDocId(null);
-                      }}
-                      title="Renomear"
-                      className="p-1 rounded hover:bg-white/10 text-[#9FB0A7] hover:text-white cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMovingDocId(item.id);
-                        setMoveDocTarget(item.folderId || '');
-                        setRenamingDocId(null);
-                        setConfirmDeleteDocId(null);
-                      }}
-                      title="Mover para outra pasta"
-                      className="p-1 rounded hover:bg-white/10 text-[#9FB0A7] hover:text-white cursor-pointer"
-                    >
-                      <FolderInput className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmDeleteDocId(item.id);
-                        setRenamingDocId(null);
-                        setMovingDocId(null);
-                      }}
-                      title="Excluir"
-                      className="p-1 rounded hover:bg-red-900/40 text-red-300/80 hover:text-red-200 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
+                  <SiscomActionMenu
+                    ariaLabel={`Opções de ${item.title}`}
+                    triggerClassName="!w-8 !h-8 !min-w-[32px] !min-h-[32px]"
+                    items={[
+                      {
+                        id: 'open',
+                        label: 'Abrir para editar',
+                        icon: <FolderOpen className="w-3.5 h-3.5" />,
+                        onSelect: () => onOpenDoc(item),
+                      },
+                      {
+                        id: 'rename',
+                        label: 'Renomear',
+                        icon: <Pencil className="w-3.5 h-3.5" />,
+                        onSelect: () => {
+                          setRenamingDocId(item.id);
+                          setRenameDocInput(item.title);
+                          setMovingDocId(null);
+                          setConfirmDeleteDocId(null);
+                        },
+                      },
+                      {
+                        id: 'move',
+                        label: 'Mover para pasta',
+                        icon: <FolderInput className="w-3.5 h-3.5" />,
+                        onSelect: () => {
+                          setMovingDocId(item.id);
+                          setMoveDocTarget(item.folderId || '');
+                          setRenamingDocId(null);
+                          setConfirmDeleteDocId(null);
+                        },
+                      },
+                      {
+                        id: 'delete',
+                        label: 'Excluir',
+                        icon: <Trash2 className="w-3.5 h-3.5" />,
+                        tone: 'danger',
+                        dividerBefore: true,
+                        onSelect: () => {
+                          setConfirmDeleteDocId(item.id);
+                          setRenamingDocId(null);
+                          setMovingDocId(null);
+                        },
+                      },
+                    ]}
+                  />
                 </div>
 
                 {isRenaming && (
-                  <div className="flex items-center gap-1 pt-1">
+                  <div className="flex items-center gap-1.5 pt-1">
                     <input
                       type="text"
                       value={renameDocInput}
@@ -870,26 +886,27 @@ export function ModuleArchivePanel<TPayload>({
                     <button
                       type="button"
                       onClick={() => void handleCommitDocRename(item.id)}
-                      className="siscom-btn-primary text-[11px] px-2 py-1"
+                      className="siscom-btn-primary siscom-btn-sm shrink-0"
                     >
-                      OK
+                      Salvar
                     </button>
                     <button
                       type="button"
                       onClick={() => setRenamingDocId(null)}
-                      className="siscom-btn-secondary text-[11px] px-2 py-1"
+                      aria-label="Cancelar renomeação"
+                      className="siscom-btn-secondary siscom-btn-icon shrink-0"
                     >
-                      X
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
 
                 {isMoving && (
-                  <div className="flex items-center gap-1 pt-1">
+                  <div className="flex items-center gap-1.5 pt-1">
                     <select
                       value={moveDocTarget}
                       onChange={(e) => setMoveDocTarget(e.target.value)}
-                      className="siscom-input flex-1 text-xs"
+                      className="siscom-select flex-1 text-xs"
                     >
                       <option value="">Raiz (sem pasta)</option>
                       {allFolderOptions.map((opt) => (
@@ -901,37 +918,38 @@ export function ModuleArchivePanel<TPayload>({
                     <button
                       type="button"
                       onClick={() => void handleCommitDocMove(item.id)}
-                      className="siscom-btn-primary text-[11px] px-2 py-1"
+                      className="siscom-btn-primary siscom-btn-sm shrink-0"
                     >
                       Mover
                     </button>
                     <button
                       type="button"
                       onClick={() => setMovingDocId(null)}
-                      className="siscom-btn-secondary text-[11px] px-2 py-1"
+                      aria-label="Cancelar movimentação"
+                      className="siscom-btn-secondary siscom-btn-icon shrink-0"
                     >
-                      X
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
 
                 {isConfirmDel && (
-                  <div className="rounded bg-red-950/55 border border-red-400/35 p-2 space-y-1.5">
-                    <p className="text-[10.5px] text-red-100">
+                  <div className="rounded-lg bg-red-950/55 border border-red-400/35 p-2.5 space-y-2">
+                    <p className="text-[11px] text-red-100 leading-relaxed">
                       Excluir "{item.title}" permanentemente?
                     </p>
-                    <div className="grid grid-cols-2 gap-1">
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         onClick={() => void handleCommitDocDelete(item.id)}
-                        className="py-1 rounded bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer"
+                        className="siscom-btn-danger siscom-btn-sm"
                       >
                         Excluir
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteDocId(null)}
-                        className="py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[11px] cursor-pointer"
+                        className="siscom-btn-secondary siscom-btn-sm"
                       >
                         Cancelar
                       </button>
@@ -943,18 +961,20 @@ export function ModuleArchivePanel<TPayload>({
           })}
 
           {visibleFolders.length === 0 && visibleDocs.length === 0 && (
-            <div className="rounded-lg border border-dashed border-white/[0.12] px-3 py-4 text-center space-y-1">
-              <p className="text-[11.5px] text-[#9FB0A7]">
-                {normalizedQuery
-                  ? 'Nenhum item encontrado para esta busca.'
-                  : `Nenhum(a) ${itemLabelSingular.toLowerCase()} salvo(a) nesta pasta.`}
-              </p>
-              {!normalizedQuery && (
-                <p className="text-[10.5px] text-[#7E9187]">
-                  Clique em "Salvar em pasta" acima para guardar seu rascunho e continuar depois.
-                </p>
-              )}
-            </div>
+            <SiscomEmptyState
+              compact
+              icon={<FolderOpen className="w-4 h-4" />}
+              title={
+                normalizedQuery
+                  ? 'Nenhum item encontrado'
+                  : `Nenhum(a) ${itemLabelSingular.toLowerCase()} nesta pasta`
+              }
+              description={
+                normalizedQuery
+                  ? 'Tente ajustar o termo pesquisado.'
+                  : 'Clique em "Salvar em pasta" acima para guardar seu rascunho e continuar depois.'
+              }
+            />
           )}
         </div>
       </div>

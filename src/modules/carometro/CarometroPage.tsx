@@ -17,7 +17,7 @@ import {
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { useAuth } from '../../core/auth/AuthContext';
-import { SiscomSpinner } from '../../shared/ui';
+import { SiscomActionMenu, SiscomAlert, SiscomSpinner } from '../../shared/ui';
 import {
   CAROMETRO_LIMITS,
   CarometroConfig,
@@ -670,7 +670,7 @@ export function CarometroPage() {
             <button
               type="button"
               onClick={handleOpenAddEntry}
-              className="siscom-btn siscom-btn-primary !min-h-[38px] !px-3.5 text-xs sm:text-sm"
+              className="siscom-btn siscom-btn-primary siscom-btn-sm"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>Adicionar comandante</span>
@@ -682,7 +682,7 @@ export function CarometroPage() {
                 setEditingTitle(false);
                 setCleanPreview((v) => !v);
               }}
-              className={`siscom-btn !min-h-[38px] !px-3.5 text-xs sm:text-sm ${
+              className={`siscom-btn siscom-btn-sm ${
                 cleanPreview ? 'siscom-btn-gold' : 'siscom-btn-secondary'
               }`}
             >
@@ -705,12 +705,12 @@ export function CarometroPage() {
               type="button"
               onClick={handleExportPdf}
               disabled={exportingPdf}
-              className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-3.5 text-xs sm:text-sm"
+              className="siscom-btn siscom-btn-gold siscom-btn-sm"
             >
               {exportingPdf ? (
                 <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
               ) : (
-                <FileDown className="w-4 h-4 text-[#DFBC75] shrink-0" />
+                <FileDown className="w-4 h-4 shrink-0" />
               )}
               <span>Exportar PDF</span>
             </button>
@@ -718,7 +718,7 @@ export function CarometroPage() {
             <button
               type="button"
               onClick={handlePrint}
-              className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-3.5 text-xs sm:text-sm"
+              className="siscom-btn siscom-btn-secondary siscom-btn-sm"
             >
               <Printer className="w-4 h-4 text-[#DFBC75] shrink-0" />
               <span>Imprimir</span>
@@ -730,50 +730,49 @@ export function CarometroPage() {
                   type="button"
                   onClick={handleResetAllDefaults}
                   disabled={resetting}
-                  className="siscom-btn siscom-btn-danger !min-h-[38px] !px-3 text-xs"
+                  className="siscom-btn siscom-btn-danger siscom-btn-sm"
                 >
-                  {resetting ? <SiscomSpinner className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+                  {resetting ? <SiscomSpinner className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5 shrink-0" />}
                   <span>Confirmar padrão</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmReset(false)}
                   disabled={resetting}
-                  className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-2.5 text-xs"
+                  className="siscom-btn siscom-btn-secondary siscom-btn-icon"
                   aria-label="Cancelar restauração"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmReset(true)}
-                className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-3 text-xs sm:text-sm"
-                title="Restaurar comandantes, título e brasões originais"
-              >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">Restaurar padrão</span>
-              </button>
+              <SiscomActionMenu
+                ariaLabel="Mais opções do carômetro"
+                items={[
+                  {
+                    id: 'reset-defaults',
+                    label: 'Restaurar padrão original',
+                    icon: <RotateCcw className="w-3.5 h-3.5" />,
+                    tone: 'danger',
+                    onSelect: () => setConfirmReset(true),
+                  },
+                ]}
+              />
             )}
           </div>
         </div>
 
-        {/* Contextual edit instruction / feedback line */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#98A9A0]">
-          <span>
+        {/* Contextual edit instruction / feedback */}
+        <div className="no-print space-y-2.5">
+          <p className="px-1 text-xs text-[#98A9A0]">
             {cleanPreview
               ? 'Modo de visualização limpa ativo. Clique em "Voltar a editar" para alterar título, brasões, fotos, nomes ou funções.'
               : 'Clique no título, nos brasões ou em qualquer foto, nome ou função para editar diretamente.'}
-          </span>
+          </p>
           {feedback && (
-            <span
-              className={`font-medium ${
-                feedback.type === 'error' ? 'text-red-300' : 'text-[#A8DEC0]'
-              }`}
-            >
+            <SiscomAlert tone={feedback.type === 'error' ? 'error' : 'success'}>
               {feedback.text}
-            </span>
+            </SiscomAlert>
           )}
         </div>
 

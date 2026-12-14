@@ -95,6 +95,8 @@ export interface ReferenciaSpellIssue {
 }
 
 export const REFERENCIA_STORAGE_KEY = 'siscom_referencia_elogiosa_v1';
+export const STANDARD_REFERENCIA_INDENT_CM = 1.25;
+export const STANDARD_REFERENCIA_SPACING_PT = 10;
 
 export const SHIELD_WATERMARK_URL = '/assets/cartoes/distintivo_1bimec.png';
 export const REGIMENTO_CREST_URL = '/assets/brasao_regimento_sampaio.jpg';
@@ -661,7 +663,6 @@ const COMMON_TYPO_MAP: ReadonlyArray<{ pattern: RegExp; replacement: string; rea
   { pattern: /\bimpecavel\b/g, replacement: 'impecável', reason: 'Falta acento agudo em "impecável".', category: 'ortografia' },
   { pattern: /\bindispensavel\b/g, replacement: 'indispensável', reason: 'Falta acento agudo em "indispensável".', category: 'ortografia' },
   { pattern: /\bincansavel\b/g, replacement: 'incansável', reason: 'Falta acento agudo em "incansável".', category: 'ortografia' },
-  { pattern: /\bexercicio\b/g, replacement: 'exercício', reason: 'Falta acento agudo em "exercício".', category: 'ortografia' },
   { pattern: /\bExercito\b/g, replacement: 'Exército', reason: 'Falta acento agudo em "Exército".', category: 'ortografia' },
   { pattern: /\bexercito\b/g, replacement: 'Exército', reason: 'Falta acento agudo em "Exército".', category: 'ortografia' },
   { pattern: /\bpatria\b/g, replacement: 'pátria', reason: 'Falta acento agudo em "pátria".', category: 'ortografia' },
@@ -673,7 +674,6 @@ const COMMON_TYPO_MAP: ReadonlyArray<{ pattern: RegExp; replacement: string; rea
   { pattern: /\brealizacoes\b/g, replacement: 'realizações', reason: 'Falta acentuação em "realizações".', category: 'ortografia' },
   { pattern: /\bcontinuas\b/g, replacement: 'contínuas', reason: 'Falta acento agudo em "contínuas".', category: 'ortografia' },
   { pattern: /\bexito\b/g, replacement: 'êxito', reason: 'Falta acento circunflexo em "êxito".', category: 'ortografia' },
-  { pattern: /\bdecisivo\b/g, replacement: 'decisivo', reason: '', category: 'ortografia' },
 ];
 
 export function runLocalReferenciaSpellcheck(docState: ReferenciaDocumentState): ReferenciaSpellIssue[] {
@@ -700,6 +700,7 @@ export function runLocalReferenciaSpellcheck(docState: ReferenciaDocumentState):
       globalParagraphIndex: number;
       fieldKey?: 'elogioHeading' | 'closingMotto' | 'signerName' | 'signerRole';
       requireTerminalPunctuation: boolean;
+      requireInitialCapitalization?: boolean;
     }
   ) => {
     if (!text.trim()) return;
@@ -787,10 +788,10 @@ export function runLocalReferenciaSpellcheck(docState: ReferenciaDocumentState):
       });
     }
 
-    // 7. Body paragraph terminal punctuation check
-    if (meta.requireTerminalPunctuation && text.length >= 35) {
+    // 7. Body paragraph terminal punctuation & initial capitalization check
+    if (text.length >= 35) {
       const trimmed = text.trim();
-      if (!/[.!?:;"”»]$/.test(trimmed)) {
+      if (meta.requireTerminalPunctuation && !/[.!?:;"”»]$/.test(trimmed)) {
         const tailWords = trimmed.split(/\s+/).slice(-3).join(' ');
         if (tailWords) {
           addIssue({
@@ -803,8 +804,8 @@ export function runLocalReferenciaSpellcheck(docState: ReferenciaDocumentState):
           });
         }
       }
-      // Check lowercase start
-      if (/^[a-zà-öø-ÿ]/.test(trimmed)) {
+      // Check lowercase start only on standard paragraphs (skip unindented continuations)
+      if (meta.requireInitialCapitalization && /^[a-zà-öø-ÿ]/.test(trimmed)) {
         const firstWord = trimmed.split(/\s+/)[0] || '';
         if (firstWord.length > 1) {
           addIssue({
@@ -845,12 +846,15 @@ export function runLocalReferenciaSpellcheck(docState: ReferenciaDocumentState):
       const paraText = (el.textContent || '').replace(/\u00a0/g, ' ').trim();
       if (!paraText) continue;
       const isClosingRole = Boolean(el.getAttribute('data-ref-role'));
+      const isContinuation = el.getAttribute('data-ref-cont') === 'true';
+      const isSplitEnd = el.getAttribute('data-ref-split-end') === 'true';
       inspectText(paraText, {
         scope: 'body',
         pageIndex,
         paragraphIndex,
         globalParagraphIndex: globalIdx++,
-        requireTerminalPunctuation: !isClosingRole,
+        requireTerminalPunctuation: !isClosingRole && !isSplitEnd,
+        requireInitialCapitalization: !isClosingRole && !isContinuation,
       });
       paragraphIndex += 1;
     }
@@ -1410,9 +1414,6 @@ export function reflowReferenciaPagesWithCaret(
 
       if (clearManualBreaks) {
         el.removeAttribute('data-ref-break-before');
-        if (!el.getAttribute('data-ref-role')) {
-          el.removeAttribute('data-ref-cont');
-        }
       }
       // Keep data-ref-split-end only temporarily if the next page's first child needs to rejoin with it;
       // otherwise clear any stale split-end attribute once moved past.

@@ -1720,31 +1720,31 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
   return (
     <div className="workspace-split-container print-wrapper flex-1 flex flex-col min-h-0 lg:overflow-hidden">
       {/* Mode Switcher: Formatar (existing) vs Gerar de Boletins (new) */}
-      <div className="no-print shrink-0 px-3.5 sm:px-6 py-2 border-b border-white/[0.08] bg-[#0B120E]/75 backdrop-blur-md flex flex-wrap items-center justify-between gap-2">
+      <div className="no-print shrink-0 px-3.5 sm:px-6 py-2.5 border-b border-white/[0.08] bg-[#0B120E]/75 backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5">
         <div
           role="tablist"
           aria-label="Modo do módulo Alterações"
-          className="inline-flex items-center rounded-lg border border-white/10 bg-[#080D0A]/80 p-1 gap-1"
+          className="siscom-tab-track inline-flex items-center gap-1"
         >
           <button
             type="button"
             role="tab"
             aria-selected={alteracaoMode === 'formatar'}
             onClick={() => setAlteracaoMode('formatar')}
-            className={`relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+            className={`relative inline-flex items-center gap-1.5 min-h-[36px] rounded-[9px] px-3.5 text-xs font-medium transition-colors cursor-pointer ${
               alteracaoMode === 'formatar'
-                ? 'text-[#F4E6C4]'
-                : 'text-[#98A89F] hover:text-[#E8EEEA]'
+                ? 'text-[#FAF3E3]'
+                : 'text-[#A6B3AC] hover:text-[#EDF2EE]'
             }`}
           >
             {alteracaoMode === 'formatar' && (
               <motion.span
                 layoutId="alteracao-mode-tab-bg"
                 transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute inset-0 rounded-md bg-[#2D5A43]/85 border border-[#C9A961]/45 shadow-sm"
+                className="absolute inset-0 rounded-[9px] bg-gradient-to-b from-[#3E7C5C]/90 to-[#27523C]/95 border border-[#9CD0B4]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_6px_14px_-6px_rgba(0,0,0,0.65)]"
               />
             )}
-            <FileText className="relative z-10 w-3.5 h-3.5" />
+            <FileText className="relative z-10 w-3.5 h-3.5 shrink-0" />
             <span className="relative z-10">Formatar Alteração</span>
           </button>
 
@@ -1753,23 +1753,29 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
             role="tab"
             aria-selected={alteracaoMode === 'gerar'}
             onClick={() => setAlteracaoMode('gerar')}
-            className={`relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+            className={`relative inline-flex items-center gap-1.5 min-h-[36px] rounded-[9px] px-3.5 text-xs font-medium transition-colors cursor-pointer ${
               alteracaoMode === 'gerar'
-                ? 'text-[#F4E6C4]'
-                : 'text-[#98A89F] hover:text-[#E8EEEA]'
+                ? 'text-[#FAF3E3]'
+                : 'text-[#A6B3AC] hover:text-[#EDF2EE]'
             }`}
           >
             {alteracaoMode === 'gerar' && (
               <motion.span
                 layoutId="alteracao-mode-tab-bg"
                 transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute inset-0 rounded-md bg-[#2D5A43]/85 border border-[#C9A961]/45 shadow-sm"
+                className="absolute inset-0 rounded-[9px] bg-gradient-to-b from-[#3E7C5C]/90 to-[#27523C]/95 border border-[#9CD0B4]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_6px_14px_-6px_rgba(0,0,0,0.65)]"
               />
             )}
-            <FileSearch className="relative z-10 w-3.5 h-3.5 text-[#E5C17B]" />
+            <FileSearch className="relative z-10 w-3.5 h-3.5 text-[#DFBC75] shrink-0" />
             <span className="relative z-10">Gerar de Boletins</span>
           </button>
         </div>
+
+        <p className="hidden md:block text-xs text-[#94A59B]">
+          {alteracaoMode === 'formatar'
+            ? 'Edite, ajuste a paginação na folha A4 e exporte para PDF ou Word.'
+            : 'Importe boletins internos para localizar e filtrar ocorrências automaticamente.'}
+        </p>
       </div>
 
       {/* Keep BiSmartSearchView mounted while switching tabs so uploaded BIs & review cards are preserved */}

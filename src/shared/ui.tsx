@@ -1,7 +1,7 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, MoreVertical, X } from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
   SPRING_SNAPPY,
@@ -147,6 +147,7 @@ export const SiscomModal: React.FC<SiscomModalProps> = ({
     <AnimatePresence>
       {open && (
         <motion.div
+          key="siscom-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
@@ -237,7 +238,7 @@ export function SiscomSegmentedTabs<T extends string>({
   size = 'md',
 }: SiscomSegmentedTabsProps<T>) {
   const minH =
-    size === 'sm' ? 'min-h-[34px] px-1.5 text-[11px]' : 'min-h-[42px] px-3 text-xs sm:text-sm';
+    size === 'sm' ? 'min-h-[36px] px-2 text-[11.5px]' : 'min-h-[40px] px-3 text-xs sm:text-sm';
 
   return (
     <div
@@ -256,7 +257,7 @@ export function SiscomSegmentedTabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              'relative rounded-[9px] font-medium transition-colors whitespace-nowrap select-none cursor-pointer',
+              'relative rounded-[9px] font-medium transition-colors whitespace-nowrap select-none cursor-pointer truncate',
               minH,
               active ? 'text-[#FAF3E3]' : 'text-[#A6B3AC] hover:text-[#EDF2EE]'
             )}
@@ -275,3 +276,285 @@ export function SiscomSegmentedTabs<T extends string>({
     </div>
   );
 }
+
+/* ── Uniform Section Header for Internal Workspaces ─────────────────────── */
+
+export interface SiscomSectionHeaderProps {
+  title: string;
+  description?: string;
+  icon?: React.ReactNode;
+  meta?: React.ReactNode;
+  action?: React.ReactNode;
+  divider?: boolean;
+  className?: string;
+}
+
+export const SiscomSectionHeader: React.FC<SiscomSectionHeaderProps> = ({
+  title,
+  description,
+  icon,
+  meta,
+  action,
+  divider = false,
+  className = '',
+}) => (
+  <div
+    className={cn(
+      'flex items-start justify-between gap-2.5',
+      divider && 'pb-3 border-b border-white/[0.08]',
+      className
+    )}
+  >
+    <div className="min-w-0 space-y-0.5">
+      <div className="flex items-center gap-2 min-w-0">
+        {icon && <span className="text-[#DFBC75] shrink-0">{icon}</span>}
+        <h3 className="siscom-section-title truncate">{title}</h3>
+      </div>
+      {description && <p className="siscom-section-desc">{description}</p>}
+    </div>
+    {(meta || action) && (
+      <div className="flex items-center gap-2 shrink-0">
+        {meta && (
+          <span className="text-[11px] font-mono tabular-nums text-[#8FA197] whitespace-nowrap">
+            {meta}
+          </span>
+        )}
+        {action}
+      </div>
+    )}
+  </div>
+);
+
+/* ── Uniform Empty State Block ───────────────────────────────────────────── */
+
+export interface SiscomEmptyStateProps {
+  icon?: React.ReactNode;
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+  compact?: boolean;
+  className?: string;
+}
+
+export const SiscomEmptyState: React.FC<SiscomEmptyStateProps> = ({
+  icon,
+  title,
+  description,
+  action,
+  compact = false,
+  className = '',
+}) => (
+  <div
+    className={cn(
+      'rounded-xl border border-dashed border-white/[0.13] bg-black/20 text-center flex flex-col items-center justify-center',
+      compact ? 'px-3.5 py-5 gap-1.5' : 'px-5 py-8 gap-2.5',
+      className
+    )}
+  >
+    {icon && (
+      <div className="w-9 h-9 rounded-xl bg-white/[0.04] border border-white/[0.09] flex items-center justify-center text-[#8FA197]">
+        {icon}
+      </div>
+    )}
+    <p className="text-xs font-medium text-[#DDE7E1]">{title}</p>
+    {description && (
+      <p className="text-[11.5px] text-[#8E9F96] max-w-xs leading-relaxed">{description}</p>
+    )}
+    {action && <div className="pt-1">{action}</div>}
+  </div>
+);
+
+/* ── Discreet Portal Dropdown Action Menu (Secondary & Risk Actions) ─────── */
+
+export interface SiscomActionMenuItem {
+  id: string;
+  label: string;
+  icon?: React.ReactNode;
+  onSelect?: () => void;
+  href?: string;
+  target?: string;
+  tone?: 'default' | 'accent' | 'danger';
+  disabled?: boolean;
+  dividerBefore?: boolean;
+}
+
+export interface SiscomActionMenuProps {
+  items: readonly SiscomActionMenuItem[];
+  ariaLabel?: string;
+  triggerLabel?: string;
+  triggerIcon?: React.ReactNode;
+  triggerClassName?: string;
+  align?: 'left' | 'right';
+}
+
+export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
+  items,
+  ariaLabel = 'Mais opções',
+  triggerLabel,
+  triggerIcon,
+  triggerClassName = '',
+  align = 'right',
+}) => {
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState<{ top: number; left: number; placement: 'bottom' | 'top' } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const visibleItems = items.filter(Boolean);
+
+  const updatePosition = useCallback(() => {
+    const btn = triggerRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const menuWidth = 216;
+    const estimatedHeight = Math.min(320, visibleItems.length * 42 + 16);
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const placement: 'bottom' | 'top' =
+      spaceBelow < estimatedHeight && rect.top > estimatedHeight ? 'top' : 'bottom';
+
+    const rawLeft = align === 'right' ? rect.right - menuWidth : rect.left;
+    const clampedLeft = Math.max(10, Math.min(window.innerWidth - menuWidth - 10, rawLeft));
+    const top = placement === 'bottom' ? rect.bottom + 6 : rect.top - 6;
+
+    setCoords({ top, left: clampedLeft, placement });
+  }, [align, visibleItems.length]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+  }, [open, updatePosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (
+        (triggerRef.current && triggerRef.current.contains(target)) ||
+        (menuRef.current && menuRef.current.contains(target))
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    const handleScrollOrResize = () => setOpen(false);
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('resize', handleScrollOrResize);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('resize', handleScrollOrResize);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+    };
+  }, [open]);
+
+  if (visibleItems.length === 0) return null;
+
+  const menuPortal =
+    open && coords && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={ariaLabel}
+            style={{
+              position: 'fixed',
+              top: coords.top,
+              left: coords.left,
+              width: 216,
+              transform: coords.placement === 'top' ? 'translateY(-100%)' : undefined,
+            }}
+            className="no-print z-[90] rounded-xl metal-elevated border border-white/[0.16] p-1.5 shadow-2xl space-y-0.5"
+          >
+            {visibleItems.map((item) => {
+              const toneClass =
+                item.tone === 'danger'
+                  ? 'text-red-300 hover:bg-red-950/60 hover:text-red-100'
+                  : item.tone === 'accent'
+                    ? 'text-[#E7C580] hover:bg-[#C9A961]/15 hover:text-[#FAF0D7]'
+                    : 'text-[#E1EAE4] hover:bg-white/[0.08] hover:text-white';
+
+              return (
+                <React.Fragment key={item.id}>
+                  {item.dividerBefore && (
+                    <div className="my-1 border-t border-white/[0.08]" role="separator" />
+                  )}
+                  {item.href ? (
+                    <a
+                      role="menuitem"
+                      href={item.href}
+                      target={item.target || '_blank'}
+                      rel="noreferrer"
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        'w-full min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2.5 transition-colors',
+                        toneClass
+                      )}
+                    >
+                      {item.icon && <span className="shrink-0 opacity-90">{item.icon}</span>}
+                      <span className="truncate">{item.label}</span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={item.disabled}
+                      onClick={() => {
+                        setOpen(false);
+                        item.onSelect?.();
+                      }}
+                      className={cn(
+                        'w-full min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
+                        toneClass
+                      )}
+                    >
+                      {item.icon && <span className="shrink-0 opacity-90">{item.icon}</span>}
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>,
+          document.body
+        )
+      : null;
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={ariaLabel}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={ariaLabel}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        className={cn(
+          triggerLabel
+            ? 'siscom-btn siscom-btn-secondary siscom-btn-sm'
+            : 'siscom-btn siscom-btn-ghost siscom-btn-icon',
+          open && '!bg-white/[0.1] !border-white/[0.18] !text-white',
+          triggerClassName
+        )}
+      >
+        {triggerIcon ?? <MoreVertical className="w-4 h-4 shrink-0" />}
+        {triggerLabel && <span>{triggerLabel}</span>}
+      </button>
+      {menuPortal}
+    </>
+  );
+};

@@ -405,6 +405,14 @@ async function startServer() {
   }, 25_000);
 
   app.use(securityHeadersMiddleware);
+  app.get('/favicon.ico', (_req, res) => {
+    const iconPath = path.resolve(import.meta.dirname, 'public', 'pwa-192x192.png');
+    if (fs.existsSync(iconPath)) {
+      res.type('image/png').sendFile(iconPath);
+      return;
+    }
+    res.status(204).end();
+  });
   app.use('/api', apiRateLimitMiddleware);
   app.use('/api', express.json({ limit: '25mb' }));
 

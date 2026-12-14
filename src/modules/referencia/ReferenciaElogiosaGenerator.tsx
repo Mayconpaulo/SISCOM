@@ -4,7 +4,6 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
-  ArrowUpDown,
   Bold,
   Calendar,
   Check,
@@ -16,7 +15,6 @@ import {
   FileText,
   FolderOpen,
   Highlighter,
-  IndentDecrease,
   IndentIncrease,
   Italic,
   List,
@@ -28,7 +26,6 @@ import {
   Printer,
   Redo2,
   RotateCcw,
-  Scissors,
   Search,
   Sparkles,
   SpellCheck2,
@@ -60,7 +57,7 @@ import {
   TabletRibbonRow,
 } from '../../shared/TabletRibbonPrimitives';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
-import { SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
+import { SiscomAlert, SiscomSectionHeader, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
 import {
   FileDropOverlay,
   extractDroppedFiles,
@@ -84,6 +81,8 @@ import {
   ReferenciaSpellIssue,
   ReferenciaTextAlign,
   SHIELD_WATERMARK_URL,
+  STANDARD_REFERENCIA_INDENT_CM,
+  STANDARD_REFERENCIA_SPACING_PT,
   SpellcheckCategory,
   buildClosingBlocksHtml,
   buildFormattedElogioHeading,
@@ -186,12 +185,9 @@ function loadInitialReferenciaState(): ReferenciaDocumentState {
       bodyPaddingBottomMm: clampNum(parsed.bodyPaddingBottomMm, 4, 45, defaults.bodyPaddingBottomMm),
       bodyPaddingXmm: clampNum(parsed.bodyPaddingXmm, 5, 25, defaults.bodyPaddingXmm),
       headingBottomGapPt: clampNum(parsed.headingBottomGapPt, 0, 48, defaults.headingBottomGapPt),
-      allowParagraphSplit:
-        typeof parsed.allowParagraphSplit === 'boolean'
-          ? parsed.allowParagraphSplit
-          : defaults.allowParagraphSplit,
-      paragraphIndentCm: clampNum(parsed.paragraphIndentCm, 0, 3.5, defaults.paragraphIndentCm),
-      paragraphSpacingPt: clampNum(parsed.paragraphSpacingPt, 0, 48, defaults.paragraphSpacingPt),
+      allowParagraphSplit: true,
+      paragraphIndentCm: STANDARD_REFERENCIA_INDENT_CM,
+      paragraphSpacingPt: STANDARD_REFERENCIA_SPACING_PT,
       watermarkOpacity: clampNum(parsed.watermarkOpacity, 0.05, 0.35, defaults.watermarkOpacity),
     });
   } catch {
@@ -321,6 +317,22 @@ function findDirectChildBlock(editorEl: HTMLElement, node: Node | null): HTMLEle
     curr = curr.parentNode;
   }
   return curr && curr.nodeType === Node.ELEMENT_NODE ? (curr as HTMLElement) : null;
+}
+
+function isCaretAtStartOfBlock(editorEl: HTMLElement, block: HTMLElement): boolean {
+  const sel = window.getSelection();
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0 || !sel.anchorNode) return false;
+  if (!editorEl.contains(sel.anchorNode)) return false;
+  if (findDirectChildBlock(editorEl, sel.anchorNode) !== block) return false;
+  if (getTextOffsetInElement(block, sel.anchorNode, sel.anchorOffset) !== 0) return false;
+  const range = sel.getRangeAt(0);
+  const pre = document.createRange();
+  pre.selectNodeContents(block);
+  pre.setEnd(range.startContainer, range.startOffset);
+  const frag = pre.cloneContents();
+  if (frag.querySelector('br')) return false;
+  const preText = (frag.textContent || '').replace(/\u200B/g, '');
+  return preText.length === 0;
 }
 
 function isCaretAtStartOfEditor(editorEl: HTMLDivElement): boolean {
@@ -498,6 +510,31 @@ const EditableSheetBody: React.FC<EditableSheetBodyProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const el = divRef.current;
     if (!el || isComposingRef.current) return;
+
+    // Pressing Backspace at the very start of an indented paragraph removes its paragraph indent
+    // so it turns into normal unindented text (which can also serve as a continuation of another).
+    // Pressing Backspace a second time falls through to normal merging / cross-page pull-up.
+    if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const sel = window.getSelection();
+      if (sel && sel.isCollapsed && sel.rangeCount > 0 && sel.anchorNode && el.contains(sel.anchorNode)) {
+        const caretBlock = findDirectChildBlock(el, sel.anchorNode);
+        if (
+          caretBlock &&
+          !caretBlock.getAttribute('data-ref-role') &&
+          caretBlock.getAttribute('data-ref-cont') !== 'true' &&
+          isCaretAtStartOfBlock(el, caretBlock)
+        ) {
+          e.preventDefault();
+          caretBlock.setAttribute('data-ref-cont', 'true');
+          caretBlock.style.textIndent = '';
+          caretBlock.style.marginLeft = '';
+          caretBlock.style.paddingLeft = '';
+          emitHtml();
+          onLiveInput(pageIndex);
+          return;
+        }
+      }
+    }
 
     // Cross-page Backspace ("botão de voltar") at the very top/start of sheet 2+
     if (e.key === 'Backspace' && pageIndex > 0 && isCaretAtStartOfEditor(el)) {
@@ -703,7 +740,6 @@ interface CanvasAreaProps {
   registerEditorRef: (index: number, el: HTMLDivElement | null) => void;
   firstBodyInnerRef: React.MutableRefObject<HTMLDivElement | null>;
   firstBodyHeaderRef: React.MutableRefObject<HTMLDivElement | null>;
-  onSplitAtCursor: (pageIndex: number) => void;
   onMergeWithPrevious: (pageIndex: number) => void;
   onRemovePage: (index: number) => void;
 }
@@ -723,7 +759,6 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
   registerEditorRef,
   firstBodyInnerRef,
   firstBodyHeaderRef,
-  onSplitAtCursor,
   onMergeWithPrevious,
   onRemovePage,
 }) => {
@@ -907,16 +942,6 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
                 {isActive ? ' (ativa)' : ''}
               </span>
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => onSplitAtCursor(pageIdx)}
-                  title="Corta o texto exatamente onde está o cursor e envia o restante para a próxima folha (inclusive no meio de um parágrafo)"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[#E7C580] bg-[#C9A961]/12 hover:bg-[#C9A961]/22 border border-[#C9A961]/28 transition-colors cursor-pointer"
-                >
-                  <Scissors className="w-3 h-3" />
-                  <span>Cortar p/ próx. folha</span>
-                </button>
                 {pageIdx > 0 && (
                   <button
                     type="button"
@@ -1088,7 +1113,6 @@ export function ReferenciaElogiosaGenerator() {
   const [zoomPct, setZoomPct] = useState<number>(100);
   const [showCoverExtras, setShowCoverExtras] = useState<boolean>(false);
   const [showClosingLayoutExtras, setShowClosingLayoutExtras] = useState<boolean>(false);
-  const [showSheetMargins, setShowSheetMargins] = useState<boolean>(false);
 
   // Word Formatting Controls
   const [textColor, setTextColor] = useState<string>('#000000');
@@ -1714,174 +1738,89 @@ export function ReferenciaElogiosaGenerator() {
     return null;
   };
 
-  // Per-paragraph fine spacing adjustment (marginTop or marginBottom)
-  const adjustActiveParagraphSpacing = (side: 'top' | 'bottom', deltaPt: number) => {
-    const targetEl = editorRefs.current[activePageIndex] || editorRefs.current[0];
-    if (!targetEl) return;
-    const block = findActiveParagraphInEditor(targetEl);
-    if (!block) {
-      setNotice('Clique dentro do parágrafo que deseja ajustar.');
-      return;
-    }
-    const prop = side === 'top' ? 'marginTop' : 'marginBottom';
-    const currentStr = block.style[prop];
-    const currentVal = currentStr ? parseFloat(currentStr) : side === 'bottom' ? doc.paragraphSpacingPt : 0;
-    const nextVal = Math.max(0, Math.min(84, Math.round((Number.isFinite(currentVal) ? currentVal : 0) + deltaPt)));
-    block.style[prop] = `${nextVal}pt`;
-    handleChangePageHtml(activePageIndex, targetEl.innerHTML || '<p><br></p>');
-    scheduleLiveReflow(activePageIndex);
-  };
+  // Standard "Criar parágrafo" action:
+  // - If cursor is on an unindented/continuation paragraph, restores the standard paragraph indent.
+  // - If cursor is in the middle or end of an already-indented paragraph, inserts a new indented paragraph at the cursor.
+  const handleCreateParagraph = () => {
+    const sel = window.getSelection();
+    let targetPageIdx = activePageIndex;
+    let editorEl: HTMLDivElement | null = null;
 
-  // Per-paragraph fine horizontal offset (left/right nudge in mm, or reset to 0)
-  const adjustActiveParagraphOffsetX = (deltaMm: number, reset = false) => {
-    const targetEl = editorRefs.current[activePageIndex] || editorRefs.current[0];
-    if (!targetEl) return;
-    const block = findActiveParagraphInEditor(targetEl);
-    if (!block) {
-      setNotice('Clique na linha ou parágrafo que deseja mover lateralmente.');
-      return;
+    if (sel && sel.rangeCount > 0 && sel.anchorNode) {
+      for (let i = 0; i < editorRefs.current.length; i++) {
+        const candidate = editorRefs.current[i];
+        if (candidate && candidate.contains(sel.anchorNode)) {
+          targetPageIdx = i;
+          editorEl = candidate;
+          break;
+        }
+      }
     }
-    const parseMm = (raw: string): number => {
-      if (!raw) return 0;
-      const num = parseFloat(raw);
-      if (!Number.isFinite(num)) return 0;
-      if (raw.endsWith('mm')) return num;
-      if (raw.endsWith('cm')) return num * 10;
-      if (raw.endsWith('px')) return num / 3.7795;
-      return num;
-    };
-    const currentMm = parseMm(block.style.paddingLeft) - parseMm(block.style.paddingRight);
-    const nextMm = reset ? 0 : Math.max(-55, Math.min(55, Math.round(currentMm + deltaMm)));
-    block.style.paddingLeft = nextMm > 0 ? `${nextMm}mm` : '';
-    block.style.paddingRight = nextMm < 0 ? `${Math.abs(nextMm)}mm` : '';
 
-    if (block.getAttribute('data-ref-role') === 'closing-date') {
-      updateField('dateOffsetXmm', Math.max(-45, Math.min(45, nextMm)));
+    if (!editorEl) {
+      editorEl = editorRefs.current[activePageIndex] || editorRefs.current[0] || null;
+      targetPageIdx = editorRefs.current[activePageIndex] ? activePageIndex : 0;
     }
-    handleChangePageHtml(activePageIndex, targetEl.innerHTML || '<p><br></p>');
-    scheduleLiveReflow(activePageIndex);
-  };
 
-  // Toggle continuation style (no first-line indent) on the currently focused paragraph
-  const toggleActiveParagraphContinuation = () => {
-    const targetEl = editorRefs.current[activePageIndex] || editorRefs.current[0];
-    if (!targetEl) return;
-    const block = findActiveParagraphInEditor(targetEl);
-    if (!block) {
-      setNotice('Clique dentro do parágrafo que deseja alternar o recuo.');
-      return;
-    }
-    if (block.getAttribute('data-ref-cont') === 'true') {
-      block.removeAttribute('data-ref-cont');
-    } else {
-      block.setAttribute('data-ref-cont', 'true');
-    }
-    handleChangePageHtml(activePageIndex, targetEl.innerHTML || '<p><br></p>');
-    scheduleLiveReflow(activePageIndex);
-  };
-
-  // Split text (even right in the middle of a paragraph!) at the current caret and push the rest to the next sheet
-  const handleSplitAtCursor = (pageIdx: number) => {
-    const editorEl = editorRefs.current[pageIdx];
     if (!editorEl) return;
 
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || !sel.anchorNode || !editorEl.contains(sel.anchorNode)) {
-      setNotice('Clique no ponto exato do texto onde deseja cortar para a próxima folha.');
-      return;
-    }
-
-    const range = sel.getRangeAt(0);
     const block = findActiveParagraphInEditor(editorEl);
     if (!block) {
-      setNotice('Posicione o cursor dentro de um parágrafo para cortar para a próxima folha.');
+      setNotice('Clique no texto da folha onde deseja criar o parágrafo.');
       return;
     }
 
-    const siblings = Array.from(editorEl.children) as HTMLElement[];
-    const blockIndex = siblings.indexOf(block);
-    if (blockIndex === -1) return;
-
-    const beforeRange = document.createRange();
-    beforeRange.selectNodeContents(block);
-    beforeRange.setEnd(range.startContainer, range.startOffset);
-
-    const afterRange = document.createRange();
-    afterRange.selectNodeContents(block);
-    afterRange.setStart(range.endContainer, range.endOffset);
-
-    const beforeFrag = beforeRange.cloneContents();
-    const afterFrag = afterRange.cloneContents();
-
-    const tmpBefore = document.createElement('p');
-    tmpBefore.appendChild(beforeFrag);
-    const tmpAfter = document.createElement('p');
-    tmpAfter.appendChild(afterFrag);
-
-    const beforeText = (tmpBefore.textContent || '').replace(/\u00a0/g, ' ').trim();
-    const afterText = (tmpAfter.textContent || '').replace(/\u00a0/g, ' ').trim();
-
-    const stayEls: HTMLElement[] = siblings.slice(0, blockIndex).map((el) => el.cloneNode(true) as HTMLElement);
-    const moveEls: HTMLElement[] = [];
-
-    if (beforeText && afterText && block.tagName.toUpperCase() === 'P') {
-      // Mid-paragraph split!
-      const styleAttr = block.getAttribute('style');
-      if (styleAttr) {
-        tmpBefore.setAttribute('style', styleAttr);
-        tmpAfter.setAttribute('style', styleAttr);
-      }
-      if (block.getAttribute('data-ref-cont') === 'true') {
-        tmpBefore.setAttribute('data-ref-cont', 'true');
-      }
-      tmpBefore.setAttribute('data-ref-split-end', 'true');
-      tmpAfter.setAttribute('data-ref-cont', 'true');
-      tmpAfter.style.marginTop = '';
-      tmpBefore.innerHTML = tmpBefore.innerHTML.replace(/\s+$/, '');
-      tmpAfter.innerHTML = tmpAfter.innerHTML.replace(/^\s+/, '');
-
-      stayEls.push(tmpBefore);
-      moveEls.push(tmpAfter);
-    } else if (!beforeText) {
-      // Cursor at start of block -> move this block and everything after it
-      moveEls.push(block.cloneNode(true) as HTMLElement);
-    } else {
-      // Cursor at end of block -> keep this block and move everything after it
-      stayEls.push(block.cloneNode(true) as HTMLElement);
-    }
-
-    for (let i = blockIndex + 1; i < siblings.length; i++) {
-      moveEls.push(siblings[i].cloneNode(true) as HTMLElement);
-    }
-
-    if (moveEls.length === 0) {
-      setNotice('Não há texto depois do cursor para enviar à próxima folha.');
+    if (block.getAttribute('data-ref-role')) {
+      setNotice('Clique no corpo do texto para criar um parágrafo.');
       return;
     }
 
-    // Mark the first moved block with a manual page break so it stays on the next sheet until Backspace removes it
-    moveEls[0].setAttribute('data-ref-break-before', 'true');
-
-    const nextCurrentHtml =
-      stayEls.length > 0 ? stayEls.map((el) => el.outerHTML).join('') : '<p><br></p>';
-    const movedHtml = moveEls.map((el) => el.outerHTML).join('');
-
-    const nextPages = collectLivePagesHtml();
-    nextPages[pageIdx] = nextCurrentHtml;
-    if (pageIdx + 1 < nextPages.length) {
-      const existingNext = nextPages[pageIdx + 1] || '';
-      const strippedNext = existingNext.replace(/<p[^>]*>\s*<br\s*\/?>\s*<\/p>/gi, '').trim();
-      nextPages[pageIdx + 1] = strippedNext ? `${movedHtml}${existingNext}` : movedHtml;
-    } else {
-      nextPages.push(movedHtml);
+    // If paragraph had its indent deleted (plain/continuation text), simply restore standard paragraph indent
+    if (block.getAttribute('data-ref-cont') === 'true') {
+      block.removeAttribute('data-ref-cont');
+      block.style.textIndent = '';
+      block.style.marginLeft = '';
+      block.style.paddingLeft = '';
+      handleChangePageHtml(targetPageIdx, editorEl.innerHTML || '<p><br></p>');
+      scheduleLiveReflow(targetPageIdx);
+      return;
     }
 
-    runLiveReflow({
-      force: true,
-      overridePages: nextPages,
-      overrideCaret: { pageIndex: pageIdx + 1, blockIndexInPage: 0, charOffset: 0 },
-    });
-    setNotice('Trecho enviado para a próxima folha (use Backspace no início para voltar).');
+    // Already indented and cursor at the very start -> keep clean standard indent without adding blank lines
+    if (isCaretAtStartOfBlock(editorEl, block)) {
+      block.style.textIndent = '';
+      block.style.marginLeft = '';
+      block.style.paddingLeft = '';
+      handleChangePageHtml(targetPageIdx, editorEl.innerHTML || '<p><br></p>');
+      scheduleLiveReflow(targetPageIdx);
+      return;
+    }
+
+    // Cursor in middle or end of paragraph -> split into a new standard indented paragraph at the cursor
+    if (sel && sel.rangeCount > 0) {
+      const range = sel.getRangeAt(0);
+      const afterRange = document.createRange();
+      afterRange.selectNodeContents(block);
+      afterRange.setStart(range.endContainer, range.endOffset);
+      const afterFrag = afterRange.extractContents();
+
+      const newP = document.createElement('p');
+      newP.appendChild(afterFrag);
+      if (isEmptyParagraphBlock(newP)) {
+        newP.innerHTML = '<br>';
+      } else {
+        newP.innerHTML = newP.innerHTML.replace(/^\s+/, '');
+      }
+      if (isEmptyParagraphBlock(block)) {
+        block.innerHTML = '<br>';
+      }
+      block.removeAttribute('data-ref-split-end');
+
+      block.insertAdjacentElement('afterend', newP);
+      setCaretAtTextOffsetInElement(newP, 0);
+      handleChangePageHtml(targetPageIdx, editorEl.innerHTML || '<p><br></p>');
+      scheduleLiveReflow(targetPageIdx);
+    }
   };
 
   // Merge sheet `pageIdx` back into the end of `pageIdx - 1` (rejoining split paragraphs seamlessly)
@@ -2634,18 +2573,6 @@ export function ReferenciaElogiosaGenerator() {
         )}
       </div>
 
-      <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.09] cursor-pointer">
-        <span className="text-xs font-medium text-[#E5ECE8]">
-          Permitir cortar parágrafo entre folhas
-        </span>
-        <input
-          type="checkbox"
-          checked={doc.allowParagraphSplit}
-          onChange={(e) => updateField('allowParagraphSplit', e.target.checked)}
-          className="w-4 h-4 accent-[#3A7859] cursor-pointer"
-        />
-      </label>
-
       <div className="grid grid-cols-2 gap-2 pt-1">
         <button
           type="button"
@@ -3178,29 +3105,34 @@ export function ReferenciaElogiosaGenerator() {
   // ── RIGHT SIDEBAR: WORD FORMATTING & TYPOGRAPHY ─────────────────────────
   const renderWordToolsPanel = () => (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-display text-sm font-semibold text-[#F4E6C4]">Texto e Estilo</span>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('undo')}
-            title="Desfazer"
-            className="w-9 h-9 rounded-xl border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] inline-flex items-center justify-center text-[#E8EEEA] cursor-pointer"
-          >
-            <Undo2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('redo')}
-            title="Refazer"
-            className="w-9 h-9 rounded-xl border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] inline-flex items-center justify-center text-[#E8EEEA] cursor-pointer"
-          >
-            <Redo2 className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+      <SiscomSectionHeader
+        title="Texto e Estilo"
+        description="Formatação direta sobre a folha A4."
+        action={
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => execFormat('undo')}
+              title="Desfazer"
+              aria-label="Desfazer"
+              className="siscom-btn-secondary siscom-btn-icon"
+            >
+              <Undo2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => execFormat('redo')}
+              title="Refazer"
+              aria-label="Refazer"
+              className="siscom-btn-secondary siscom-btn-icon"
+            >
+              <Redo2 className="w-4 h-4" />
+            </button>
+          </div>
+        }
+      />
 
       {/* Fonte / Tamanho / Entrelinhas */}
       <div className="space-y-2.5">
@@ -3254,223 +3186,22 @@ export function ReferenciaElogiosaGenerator() {
         </div>
       </div>
 
-      {/* Parágrafo: Recuo, Distância & Quebra entre folhas */}
-      <div className="p-3 rounded-xl siscom-liquid-subcard space-y-2.5">
-        <div className="text-xs font-semibold text-[#D6C39A]">Parágrafos e Quebra</div>
-
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
-            <span>Recuo da 1ª linha</span>
-            <span className="font-mono text-[#E7C580]">{doc.paragraphIndentCm.toFixed(2)} cm</span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={3.5}
-            step={0.05}
-            value={doc.paragraphIndentCm}
-            onChange={(e) => updateField('paragraphIndentCm', Number(e.target.value))}
-            className="w-full accent-[#C9A660] cursor-pointer"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
-            <span>Distância entre parágrafos</span>
-            <span className="font-mono text-[#E7C580]">{doc.paragraphSpacingPt} pt</span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={48}
-            step={1}
-            value={doc.paragraphSpacingPt}
-            onChange={(e) => updateField('paragraphSpacingPt', Number(e.target.value))}
-            className="w-full accent-[#C9A660] cursor-pointer"
-          />
-        </div>
-
-        {/* Fine controls for the selected paragraph */}
-        <div className="pt-1.5 border-t border-white/[0.07] space-y-1.5">
-          <span className="block text-[10px] font-mono uppercase tracking-wider text-[#98A89F]">
-            Parágrafo selecionado
-          </span>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => adjustActiveParagraphSpacing('top', 4)}
-              title="Aumentar distância acima deste parágrafo"
-              className="h-8 px-2 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <ArrowUpDown className="w-3 h-3 text-[#E7C580]" />
-              <span>+ Acima</span>
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => adjustActiveParagraphSpacing('top', -4)}
-              title="Diminuir distância acima deste parágrafo"
-              className="h-8 px-2 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <ArrowUpDown className="w-3 h-3 text-[#98A89F]" />
-              <span>- Acima</span>
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => adjustActiveParagraphSpacing('bottom', 4)}
-              title="Aumentar distância abaixo deste parágrafo"
-              className="h-8 px-2 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <ArrowUpDown className="w-3 h-3 text-[#E7C580]" />
-              <span>+ Abaixo</span>
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => adjustActiveParagraphSpacing('bottom', -4)}
-              title="Diminuir distância abaixo deste parágrafo"
-              className="h-8 px-2 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <ArrowUpDown className="w-3 h-3 text-[#98A89F]" />
-              <span>- Abaixo</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => adjustActiveParagraphOffsetX(-3)}
-              title="Mover esta linha ou parágrafo para a esquerda"
-              className="h-8 px-1.5 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <MoveHorizontal className="w-3 h-3 text-[#98A89F]" />
-              <span>← Esq</span>
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => adjustActiveParagraphOffsetX(0, true)}
-              title="Zerar deslocamento lateral desta linha"
-              className="h-8 px-1.5 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[10px] text-[#C6D2CB] inline-flex items-center justify-center cursor-pointer"
-            >
-              Zerar X
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => adjustActiveParagraphOffsetX(3)}
-              title="Mover esta linha ou parágrafo para a direita"
-              className="h-8 px-1.5 rounded-lg border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] text-[11px] text-[#E8EEEA] inline-flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <span>Dir →</span>
-              <MoveHorizontal className="w-3 h-3 text-[#E7C580]" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-1.5 pt-0.5">
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => handleSplitAtCursor(activePageIndex)}
-              title="Corta no cursor (inclusive no meio do parágrafo) e joga o resto para a próxima folha"
-              className="siscom-btn siscom-btn-gold !min-h-[34px] text-[11px] px-2.5 w-full"
-            >
-              <Scissors className="w-3.5 h-3.5" />
-              <span>Cortar no cursor p/ próx. folha</span>
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={toggleActiveParagraphContinuation}
-              title="Alterna o recuo da 1ª linha neste parágrafo (ideal para continuação de parágrafo cortado)"
-              className="siscom-btn siscom-btn-secondary !min-h-[32px] text-[11px] px-2.5 w-full"
-            >
-              <IndentDecrease className="w-3.5 h-3.5" />
-              <span>Alternar recuo (continuação)</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Collapsible sheet margins */}
-        <div className="pt-1.5 border-t border-white/[0.07]">
-          <button
-            type="button"
-            onClick={() => setShowSheetMargins((v) => !v)}
-            className="w-full py-1 flex items-center justify-between text-[11px] font-medium text-[#D6C39A] hover:text-[#F4E6C4] cursor-pointer"
-          >
-            <span>Posição do texto na folha</span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 transition-transform ${showSheetMargins ? 'rotate-180' : ''}`}
-            />
-          </button>
-          {showSheetMargins && (
-            <div className="pt-2 space-y-2">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
-                  <span>Margem superior</span>
-                  <span className="font-mono text-[#E7C580]">{doc.bodyPaddingTopMm} mm</span>
-                </div>
-                <input
-                  type="range"
-                  min={4}
-                  max={45}
-                  step={1}
-                  value={doc.bodyPaddingTopMm}
-                  onChange={(e) => updateField('bodyPaddingTopMm', Number(e.target.value))}
-                  className="w-full accent-[#C9A660] cursor-pointer"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
-                  <span>Margem inferior</span>
-                  <span className="font-mono text-[#E7C580]">{doc.bodyPaddingBottomMm} mm</span>
-                </div>
-                <input
-                  type="range"
-                  min={4}
-                  max={45}
-                  step={1}
-                  value={doc.bodyPaddingBottomMm}
-                  onChange={(e) => updateField('bodyPaddingBottomMm', Number(e.target.value))}
-                  className="w-full accent-[#C9A660] cursor-pointer"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
-                  <span>Margens laterais</span>
-                  <span className="font-mono text-[#E7C580]">{doc.bodyPaddingXmm} mm</span>
-                </div>
-                <input
-                  type="range"
-                  min={5}
-                  max={25}
-                  step={0.5}
-                  value={doc.bodyPaddingXmm}
-                  onChange={(e) => updateField('bodyPaddingXmm', Number(e.target.value))}
-                  className="w-full accent-[#C9A660] cursor-pointer"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
-                  <span>Espaço após título</span>
-                  <span className="font-mono text-[#E7C580]">{doc.headingBottomGapPt} pt</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={48}
-                  step={1}
-                  value={doc.headingBottomGapPt}
-                  onChange={(e) => updateField('headingBottomGapPt', Number(e.target.value))}
-                  className="w-full accent-[#C9A660] cursor-pointer"
-                />
-              </div>
-            </div>
-          )}
-        </div>
+      {/* Parágrafo padronizado */}
+      <div className="p-3.5 siscom-liquid-subcard space-y-2">
+        <SiscomSectionHeader title="Parágrafo" />
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={handleCreateParagraph}
+          title="Aplica o espaço padrão de parágrafo onde está o cursor"
+          className="siscom-btn siscom-btn-gold w-full text-xs"
+        >
+          <IndentIncrease className="w-4 h-4 shrink-0" />
+          <span>Criar parágrafo</span>
+        </button>
+        <p className="text-[11px] leading-relaxed text-[#9BA9A1]">
+          Padrão automático em todos os parágrafos. Para virar texto normal ou continuação, aperte Apagar no início da linha.
+        </p>
       </div>
 
       {/* Formatação inline */}
@@ -3601,7 +3332,7 @@ export function ReferenciaElogiosaGenerator() {
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -3619,24 +3350,6 @@ export function ReferenciaElogiosaGenerator() {
             className="h-9 rounded-xl border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] inline-flex items-center justify-center text-[#E8EEEA] cursor-pointer"
           >
             <ListOrdered className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('outdent')}
-            title="Diminuir recuo"
-            className="h-9 rounded-xl border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] inline-flex items-center justify-center text-[#E8EEEA] cursor-pointer"
-          >
-            <IndentDecrease className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => execFormat('indent')}
-            title="Aumentar recuo"
-            className="h-9 rounded-xl border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.12] inline-flex items-center justify-center text-[#E8EEEA] cursor-pointer"
-          >
-            <IndentIncrease className="w-4 h-4" />
           </button>
         </div>
       </div>
@@ -3755,7 +3468,7 @@ export function ReferenciaElogiosaGenerator() {
         } ${importingFile ? 'opacity-80 pointer-events-none' : ''}`}
       >
         {importingFile ? (
-          <SiscomSpinner className="w-5 h-5 text-[#E7C580]" />
+          <SiscomSpinner className="w-5 h-5" tone="gold" />
         ) : (
           <Upload className="w-5 h-5 text-[#E7C580]" />
         )}
@@ -3859,6 +3572,9 @@ export function ReferenciaElogiosaGenerator() {
             const merged: ReferenciaDocumentState = {
               ...defaults,
               ...payload,
+              allowParagraphSplit: true,
+              paragraphIndentCm: STANDARD_REFERENCIA_INDENT_CM,
+              paragraphSpacingPt: STANDARD_REFERENCIA_SPACING_PT,
               pagesHtml:
                 Array.isArray(payload.pagesHtml) && payload.pagesHtml.length > 0
                   ? payload.pagesHtml.map((h) => sanitizeAlteracaoHtml(h))
@@ -3901,9 +3617,9 @@ export function ReferenciaElogiosaGenerator() {
       </div>
 
       {notice && (
-        <div className="px-3 py-2 rounded-xl bg-[#2F6349]/28 border border-[#8AC0A3]/35 text-xs text-[#E8F5EE] text-center">
+        <SiscomAlert tone="success" onDismiss={() => setNotice(null)}>
           {notice}
-        </div>
+        </SiscomAlert>
       )}
     </div>
   );
@@ -4042,21 +3758,22 @@ export function ReferenciaElogiosaGenerator() {
       <TabletRibbonDivider />
 
       <TabletRibbonGroup>
-        <TabletRibbonIconButton
+        <TabletRibbonButton
+          variant="gold"
+          icon={<IndentIncrease className="w-4 h-4" />}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => handleSplitAtCursor(activePageIndex)}
-          aria-label="Cortar no cursor para próxima folha"
-          title="Cortar no cursor para próxima folha"
+          onClick={handleCreateParagraph}
+          title="Aplica o espaço padrão de parágrafo onde está o cursor"
         >
-          <Scissors className="w-4 h-4" />
-        </TabletRibbonIconButton>
+          Criar parágrafo
+        </TabletRibbonButton>
         <TabletRibbonButton
           icon={<Type className="w-4 h-4" />}
           chevron
           open={tabletDrawer === 'estilo'}
           onClick={() => toggleDrawer('estilo')}
         >
-          Fonte e Parágrafo
+          Texto e Estilo
         </TabletRibbonButton>
         <TabletRibbonButton
           icon={<Search className="w-4 h-4" />}
@@ -4150,6 +3867,9 @@ export function ReferenciaElogiosaGenerator() {
               const merged: ReferenciaDocumentState = {
                 ...defaults,
                 ...payload,
+                allowParagraphSplit: true,
+                paragraphIndentCm: STANDARD_REFERENCIA_INDENT_CM,
+                paragraphSpacingPt: STANDARD_REFERENCIA_SPACING_PT,
                 pagesHtml:
                   Array.isArray(payload.pagesHtml) && payload.pagesHtml.length > 0
                     ? payload.pagesHtml.map((h) => sanitizeAlteracaoHtml(h))
@@ -4175,7 +3895,7 @@ export function ReferenciaElogiosaGenerator() {
     if (tabletDrawer === 'estilo') {
       return {
         position: 'bottom',
-        title: 'Texto, Parágrafo e Marca d’água',
+        title: 'Texto e Estilo',
         onClose: () => setTabletDrawer(null),
         content: renderWordToolsPanel(),
       };
@@ -4196,7 +3916,6 @@ export function ReferenciaElogiosaGenerator() {
     closingStartsOnNewSheet,
     showCoverExtras,
     showClosingLayoutExtras,
-    showSheetMargins,
     findQuery,
     replaceQuery,
     textColor,
@@ -4238,7 +3957,6 @@ export function ReferenciaElogiosaGenerator() {
           registerEditorRef={registerEditorRef}
           firstBodyInnerRef={firstBodyInnerRef}
           firstBodyHeaderRef={firstBodyHeaderRef}
-          onSplitAtCursor={handleSplitAtCursor}
           onMergeWithPrevious={handleMergeWithPrevious}
           onRemovePage={handleRemovePage}
         />

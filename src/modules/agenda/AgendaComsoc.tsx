@@ -29,7 +29,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../core/auth/AuthContext';
 import {
+  SiscomActionMenu,
+  type SiscomActionMenuItem,
   SiscomAlert,
+  SiscomEmptyState,
   SiscomSegmentedTabs,
   SiscomSpinner,
 } from '../../shared/ui';
@@ -1268,64 +1271,102 @@ export function AgendaComsoc() {
     const attendees = parseAttendeesJson(ev.attendeesJson);
     const attachments = parseAttachmentsJson(ev.attachmentsJson);
     const googleColorHex = getGoogleColorHex(ev.colorId);
-    const defaultBorderClass =
-      scope === 'pending'
-        ? 'border-l-[#E5C17B]'
-        : scope === 'general'
-          ? 'border-l-[#93B7D8]'
-          : 'border-l-[#C8A461]';
+
+    const cardMenuItems: SiscomActionMenuItem[] = [
+      {
+        id: 'scope',
+        label: scope === 'comsoc' ? 'Mover para Só Geral' : 'Incluir no COMSOC',
+        icon: <Layers className="w-3.5 h-3.5 text-[#E5C17B]" />,
+        onSelect: () => void handleToggleEventScope(ev),
+      },
+      ...(isAdmin && googleSession.connected
+        ? [
+            {
+              id: 'sync',
+              label: ev.syncStatus === 'synced' ? 'Atualizar no Google' : 'Enviar ao Google',
+              icon: <RefreshCw className="w-3.5 h-3.5" />,
+              tone: 'accent' as const,
+              onSelect: () => handleRequestSyncEvent(ev),
+            },
+          ]
+        : []),
+      ...(ev.googleHtmlLink
+        ? [
+            {
+              id: 'google-link',
+              label: 'Abrir no Google Calendar',
+              icon: <ExternalLink className="w-3.5 h-3.5" />,
+              href: ev.googleHtmlLink,
+            },
+          ]
+        : []),
+      {
+        id: 'delete',
+        label: 'Excluir atividade',
+        icon: <Trash2 className="w-3.5 h-3.5" />,
+        tone: 'danger',
+        dividerBefore: true,
+        onSelect: () => handleRequestDeleteEvent(ev),
+      },
+    ];
 
     return (
       <article
         key={ev.id}
-        className={`rounded-xl border border-white/[0.12] border-l-[3px] ${defaultBorderClass} bg-[#0E1612]/52 backdrop-blur-md p-3.5 sm:p-4 space-y-2.5 transition-colors hover:border-white/22 shadow-[inset_0_1px_0_rgba(255,250,236,0.12)]`}
-        style={googleColorHex ? { borderLeftColor: googleColorHex } : undefined}
+        className="rounded-xl border border-white/[0.11] bg-[#0E1612]/58 backdrop-blur-md p-3.5 sm:p-4 space-y-2.5 transition-colors hover:border-white/[0.22] shadow-[inset_0_1px_0_rgba(255,250,236,0.1)]"
       >
-        <div className="flex items-start justify-between gap-2.5">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <ScopeBadge scope={scope} />
 
               {ev.pendingGoogleSync ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#E5C17B]/40 bg-[#2A2210] text-[10px] font-mono text-[#F4E6C4]">
-                  <CloudUpload className="w-3 h-3" />
-                  Aguardando envio
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#F4DDA6]">
+                  <CloudUpload className="w-3.5 h-3.5 text-[#E5C17B]" />
+                  <span>Aguardando envio</span>
                 </span>
               ) : ev.syncStatus === 'synced' ? (
                 <span
                   title={`Sincronizado com ${ev.googleCalendarSummary || linkedCalendarSummary}`}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#C29B56]/35 bg-[#221D12] text-[10px] font-mono text-[#E5C17B]"
+                  className="inline-flex items-center gap-1 text-[11px] text-[#C8B88C]"
                 >
-                  <Cloud className="w-3 h-3" />
-                  Sincronizado
+                  <Cloud className="w-3.5 h-3.5 text-[#C9A961]" />
+                  <span>Sincronizado</span>
                 </span>
               ) : ev.syncStatus === 'error' ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-red-400/35 bg-red-950/50 text-[10px] font-mono text-red-200">
-                  <CloudOff className="w-3 h-3" />
-                  Erro de sync
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-300">
+                  <CloudOff className="w-3.5 h-3.5" />
+                  <span>Erro de sync</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-white/12 bg-white/[0.03] text-[10px] font-mono text-[#98A89F]">
-                  Interno
-                </span>
+                <span className="text-[11px] text-[#8E9F96]">Interno</span>
               )}
 
               {ev.recurrenceRule && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-white/10 bg-white/[0.03] text-[10px] font-mono text-[#C6D4CC]">
-                  <Repeat className="w-2.5 h-2.5 text-[#E5C17B]" />
-                  Recorrente
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#B8C7BE]">
+                  <Repeat className="w-3 h-3 text-[#DFBC75]" />
+                  <span>Recorrente</span>
                 </span>
               )}
             </div>
 
-            <h4 className="font-display text-sm sm:text-[15px] font-semibold leading-snug text-[#F4E6C4]">
-              {ev.title}
-            </h4>
+            <div className="flex items-center gap-2 min-w-0">
+              {googleColorHex && (
+                <span
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: googleColorHex }}
+                />
+              )}
+              <h4 className="font-display text-sm sm:text-[15px] font-semibold leading-snug text-[#F4E6C4] break-words">
+                {ev.title}
+              </h4>
+            </div>
           </div>
 
-          <div className="text-right shrink-0">
-            <span className="inline-flex items-center gap-1 text-xs font-mono text-[#C8A461]">
-              <Clock className="w-3.5 h-3.5" />
+          <div className="text-right shrink-0 pt-0.5">
+            <span className="inline-flex items-center gap-1 text-xs font-mono tabular-nums text-[#DFBC75]">
+              <Clock className="w-3.5 h-3.5 shrink-0" />
               {ev.allDay
                 ? 'Dia inteiro'
                 : `${formatTimeShort(start)} – ${formatTimeShort(end)}`}
@@ -1334,42 +1375,44 @@ export function AgendaComsoc() {
         </div>
 
         {/* Metadata row */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#98A89F]">
-          {ev.location && (
-            <a
-              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ev.location)}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 min-w-0 hover:text-[#E5C17B] transition-colors"
-              title="Abrir endereço no Google Maps"
-            >
-              <MapPin className="w-3.5 h-3.5 text-[#C8A461] shrink-0" />
-              <span className="truncate">{ev.location}</span>
-            </a>
-          )}
+        {(ev.location || attendees.length > 0 || ev.meetLink) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#98A89F]">
+            {ev.location && (
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ev.location)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 min-w-0 hover:text-[#E5C17B] transition-colors"
+                title="Abrir endereço no Google Maps"
+              >
+                <MapPin className="w-3.5 h-3.5 text-[#C8A461] shrink-0" />
+                <span className="truncate">{ev.location}</span>
+              </a>
+            )}
 
-          {attendees.length > 0 && (
-            <span
-              title={attendees.map((a) => a.displayName || a.email).join(', ')}
-              className="inline-flex items-center gap-1 text-[11px] text-[#C6D4CC]"
-            >
-              <Users className="w-3 h-3 text-[#E5C17B]" />
-              {attendees.length} convidado{attendees.length === 1 ? '' : 's'}
-            </span>
-          )}
+            {attendees.length > 0 && (
+              <span
+                title={attendees.map((a) => a.displayName || a.email).join(', ')}
+                className="inline-flex items-center gap-1 text-[11.5px] text-[#C6D4CC]"
+              >
+                <Users className="w-3.5 h-3.5 text-[#DFBC75]" />
+                {attendees.length} convidado{attendees.length === 1 ? '' : 's'}
+              </span>
+            )}
 
-          {ev.meetLink && (
-            <a
-              href={ev.meetLink}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] text-[#93B7D8] hover:underline"
-            >
-              <Video className="w-3.5 h-3.5" />
-              <span>Abrir Meet</span>
-            </a>
-          )}
-        </div>
+            {ev.meetLink && (
+              <a
+                href={ev.meetLink}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[11.5px] text-[#93B7D8] hover:underline"
+              >
+                <Video className="w-3.5 h-3.5" />
+                <span>Abrir Meet</span>
+              </a>
+            )}
+          </div>
+        )}
 
         {/* Attachments chips */}
         {attachments.length > 0 && (
@@ -1402,77 +1445,31 @@ export function AgendaComsoc() {
         )}
 
         {!compact && ev.description && (
-          <p className="text-xs text-[#C6D4CC] whitespace-pre-wrap leading-relaxed border-t border-white/6 pt-2">
+          <p className="text-xs text-[#C6D4CC] whitespace-pre-wrap leading-relaxed border-t border-white/[0.07] pt-2">
             {ev.description}
           </p>
         )}
 
-        {/* Action footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/6">
-          <span className="text-[10px] font-mono text-[#697870]">
+        {/* Action footer: clear primary edit + discreet secondary/risk menu */}
+        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/[0.07]">
+          <span className="text-[11px] text-[#7D8F85] truncate">
             Por {ev.createdByName}
           </span>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void handleToggleEventScope(ev)}
-              title={
-                scope === 'comsoc'
-                  ? 'Ocultar do Calendário COMSOC (manter no Geral)'
-                  : 'Incluir no Calendário COMSOC'
-              }
-              className="siscom-btn siscom-btn-secondary !min-h-[32px] !px-2.5 text-[11px]"
-            >
-              <Layers className="w-3.5 h-3.5 text-[#E5C17B]" />
-              <span>{scope === 'comsoc' ? 'Só Geral' : 'P/ COMSOC'}</span>
-            </button>
-
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => openEditModal(ev)}
-              className="siscom-btn siscom-btn-secondary !min-h-[32px] !px-2.5 text-[11px]"
+              className="siscom-btn siscom-btn-secondary siscom-btn-sm"
             >
-              <Pencil className="w-3.5 h-3.5" />
+              <Pencil className="w-3.5 h-3.5 shrink-0" />
               <span>Editar</span>
             </button>
 
-            {isAdmin && googleSession.connected && (
-              <button
-                type="button"
-                onClick={() => handleRequestSyncEvent(ev)}
-                title={
-                  ev.syncStatus === 'synced'
-                    ? 'Reenviar atualização ao Google Calendar'
-                    : 'Enviar ao Google Calendar'
-                }
-                className="siscom-btn siscom-btn-gold !min-h-[32px] !px-2.5 text-[11px]"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>{ev.syncStatus === 'synced' ? 'Atualizar' : 'Sync'}</span>
-              </button>
-            )}
-
-            {ev.googleHtmlLink && (
-              <a
-                href={ev.googleHtmlLink}
-                target="_blank"
-                rel="noreferrer"
-                title="Abrir no Google Calendar"
-                className="siscom-btn siscom-btn-secondary !min-h-[32px] !px-2.5 text-[11px]"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
-
-            <button
-              type="button"
-              onClick={() => handleRequestDeleteEvent(ev)}
-              title="Excluir atividade"
-              className="siscom-btn siscom-btn-danger !min-h-[32px] !px-2.5 text-[11px]"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            <SiscomActionMenu
+              ariaLabel={`Mais opções para ${ev.title}`}
+              items={cardMenuItems}
+            />
           </div>
         </div>
       </article>
@@ -1481,10 +1478,10 @@ export function AgendaComsoc() {
 
   const selectedDayPanel = (
     <div className="siscom-card p-4 sm:p-5 space-y-4">
-      <div className="flex items-start justify-between gap-3 border-b border-white/8 pb-3">
-        <div>
-          <p className="text-[10px] font-mono uppercase tracking-wider text-[#C8A461]">
-            {calendarScope === 'comsoc' ? 'Calendário COMSOC' : 'Calendário Geral'} · Dia
+      <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] pb-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium text-[#C8A461]">
+            {calendarScope === 'comsoc' ? 'Calendário COMSOC' : 'Calendário Geral'} · Dia selecionado
           </p>
           <h3 className="font-display text-sm sm:text-base font-semibold text-[#F4E6C4] mt-0.5">
             {formatFullDayTitle(selectedDay)}
@@ -1493,29 +1490,31 @@ export function AgendaComsoc() {
         <button
           type="button"
           onClick={() => openCreateModal(selectedDay)}
-          className="siscom-btn siscom-btn-gold !min-h-[34px] !px-2.5 text-xs shrink-0"
+          className="siscom-btn siscom-btn-gold siscom-btn-sm shrink-0"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus className="w-3.5 h-3.5 shrink-0" />
           <span>Agendar</span>
         </button>
       </div>
 
       {selectedDayEvents.length === 0 ? (
-        <div className="py-8 text-center space-y-2.5">
-          <CalendarIcon className="w-7 h-7 text-[#697870] mx-auto opacity-70" />
-          <p className="text-xs text-[#98A89F]">
-            Nenhuma atividade em{' '}
-            {calendarScope === 'comsoc' ? 'Calendário COMSOC' : 'Calendário Geral'} neste dia.
-          </p>
-          <button
-            type="button"
-            onClick={() => openCreateModal(selectedDay)}
-            className="siscom-btn siscom-btn-secondary !min-h-[36px] text-xs"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Cadastrar atividade neste dia</span>
-          </button>
-        </div>
+        <SiscomEmptyState
+          icon={<CalendarIcon className="w-4 h-4" />}
+          title="Nenhuma atividade neste dia"
+          description={`Não há compromissos cadastrados no ${
+            calendarScope === 'comsoc' ? 'Calendário COMSOC' : 'Calendário Geral'
+          } para esta data.`}
+          action={
+            <button
+              type="button"
+              onClick={() => openCreateModal(selectedDay)}
+              className="siscom-btn siscom-btn-secondary siscom-btn-sm"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>Cadastrar atividade neste dia</span>
+            </button>
+          }
+        />
       ) : (
         <div className="space-y-3">
           {selectedDayEvents.map((ev) => renderEventCard(ev, true))}

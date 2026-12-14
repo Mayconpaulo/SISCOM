@@ -47,7 +47,13 @@ import {
   TabletRibbonRow,
   TabletRibbonSegment,
 } from '../../shared/TabletRibbonPrimitives';
-import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomEmptyState,
+  SiscomSectionHeader,
+  SiscomSegmentedTabs,
+  SiscomSpinner,
+} from '../../shared/ui';
 
 type AdminMainTab = 'contas' | 'historico';
 
@@ -475,7 +481,7 @@ export function AdminPanel() {
             id="new-user-role"
             value={newRole}
             onChange={(e) => setNewRole(e.target.value as 'user' | 'admin')}
-            className="siscom-input !min-h-[40px] text-xs"
+            className="siscom-select text-xs"
           >
             <option value="user">Usuário</option>
             <option value="admin">Administrador</option>
@@ -587,24 +593,24 @@ export function AdminPanel() {
         <div className="space-y-5">
           {/* Meu Login de Administrador */}
           <section className="metal-surface rounded-xl p-4 sm:p-5 space-y-4">
-            <div className="flex items-center gap-2 border-b border-white/8 pb-3">
-              <KeyRound className="w-4 h-4 text-[#E5C17B]" />
-              <h2 className="font-display text-sm font-semibold text-[#F4E6C4] tracking-tight">
-                {isGoogleAdminSession ? 'Criar / Configurar Login Admin' : 'Meu Login Admin'}
-              </h2>
-            </div>
+            <SiscomSectionHeader
+              divider
+              icon={<KeyRound className="w-4 h-4" />}
+              title={isGoogleAdminSession ? 'Criar / Configurar Login Admin' : 'Meu Login Admin'}
+              description="Atualize suas credenciais de acesso administrativo."
+            />
 
             {ownAdminFormContent}
           </section>
 
           {/* Novo Login */}
           <section className="metal-surface rounded-xl p-5 sm:p-6 space-y-4">
-            <div className="flex items-center gap-2 border-b border-white/8 pb-3">
-              <UserPlus className="w-4 h-4 text-[#83B499]" />
-              <h2 className="font-display text-sm font-semibold text-[#F4E6C4] tracking-tight">
-                Criar Novo Login
-              </h2>
-            </div>
+            <SiscomSectionHeader
+              divider
+              icon={<UserPlus className="w-4 h-4 text-[#83B499]" />}
+              title="Criar Novo Login"
+              description="Cadastre uma conta e defina quais módulos ela poderá acessar."
+            />
 
             {createUserFormContent}
           </section>
@@ -655,37 +661,33 @@ export function AdminPanel() {
         {activeTab === 'contas' ? (
           /* Lista em Tempo Real com Checkboxes */
           <section className="metal-surface rounded-xl p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2 border-b border-white/8 pb-3">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-[#E5C17B]" />
-              <h2 className="font-display text-sm font-semibold text-[#F4E6C4] tracking-tight">
-                Logins e Permissões
-              </h2>
-            </div>
-            <span className="text-[11px] font-mono text-[#98A89F]">
-              {managedUsers.length} conta{managedUsers.length === 1 ? '' : 's'}
-            </span>
-          </div>
+          <SiscomSectionHeader
+            divider
+            icon={<Users className="w-4 h-4" />}
+            title="Logins e Permissões"
+            description="Ative ou revogue o acesso de cada conta aos módulos em tempo real."
+            meta={`${managedUsers.length} conta${managedUsers.length === 1 ? '' : 's'}`}
+          />
 
           <div className="overflow-x-auto -mx-2 px-2">
-            <table className="w-full text-left border-collapse min-w-[680px]">
+            <table className="siscom-table min-w-[680px]">
               <thead>
-                <tr className="border-b border-white/8 text-[11px] text-[#98A89F]">
-                  <th className="py-2.5 pr-3 font-medium">Usuário</th>
-                  <th className="py-2.5 px-2 font-medium text-center">Ativo</th>
+                <tr>
+                  <th className="pr-3">Usuário</th>
+                  <th className="px-2 text-center">Ativo</th>
                   {ALL_MODULE_KEYS.map((mod) => (
-                    <th key={mod} className="py-2.5 px-2 font-medium text-center">
+                    <th key={mod} className="px-2 text-center">
                       {MODULE_LABELS[mod]}
                     </th>
                   ))}
-                  <th className="py-2.5 pl-2 font-medium text-right">Ação</th>
+                  <th className="pl-2 text-right">Ação</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/6 text-xs">
+              <tbody>
                 {managedUsers.map((u) => {
                   const isSelf = u.uid === firebaseUser.uid;
                   return (
-                    <tr key={u.uid} className="transition-colors hover:bg-white/[0.025]">
+                    <tr key={u.uid}>
                       <td className="py-3 pr-3">
                         <div className="flex items-baseline gap-2 flex-wrap">
                           <span className="font-semibold text-[#E4EAE6]">{u.displayName}</span>
@@ -748,7 +750,7 @@ export function AdminPanel() {
                             onClick={() => handleDeleteUser(u)}
                             title={`Remover ${u.username}`}
                             aria-label={`Remover ${u.username}`}
-                            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-[#98A89F] hover:text-red-300 hover:bg-red-950/40 transition-colors"
+                            className="siscom-btn-ghost siscom-btn-icon hover:!text-red-300 hover:!bg-red-950/45"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -764,24 +766,20 @@ export function AdminPanel() {
         ) : (
           /* Histórico de Ações das Contas */
           <section className="metal-surface rounded-xl p-5 sm:p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-3">
-              <div className="flex items-center gap-2">
-                <History className="w-4 h-4 text-[#E5C17B]" />
-                <h2 className="font-display text-sm font-semibold text-[#F4E6C4] tracking-tight">
-                  Histórico de Ações
-                </h2>
-              </div>
-              <span className="text-[11px] font-mono text-[#98A89F]">
-                {filteredLogs.length} registro{filteredLogs.length === 1 ? '' : 's'}
-              </span>
-            </div>
+            <SiscomSectionHeader
+              divider
+              icon={<History className="w-4 h-4" />}
+              title="Histórico de Ações"
+              description="Consulte acessos, criações, edições e exportações realizadas pelas contas."
+              meta={`${filteredLogs.length} registro${filteredLogs.length === 1 ? '' : 's'}`}
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <select
                 aria-label="Filtrar por conta"
                 value={filterAccount}
                 onChange={(e) => setFilterAccount(e.target.value)}
-                className="siscom-input !min-h-[38px] text-xs"
+                className="siscom-select text-xs"
               >
                 <option value="all">Todas as contas</option>
                 <option value="others">Outras contas</option>
@@ -796,7 +794,7 @@ export function AdminPanel() {
                 aria-label="Filtrar por módulo"
                 value={filterModule}
                 onChange={(e) => setFilterModule(e.target.value)}
-                className="siscom-input !min-h-[38px] text-xs"
+                className="siscom-select text-xs"
               >
                 <option value="all">Todos os módulos</option>
                 {HISTORY_MODULES.map((mod) => (
@@ -812,16 +810,16 @@ export function AdminPanel() {
                   type="text"
                   value={historySearch}
                   onChange={(e) => setHistorySearch(e.target.value)}
-                  placeholder="Pesquisar..."
+                  placeholder="Pesquisar no histórico..."
                   aria-label="Pesquisar no histórico de ações"
-                  className="siscom-input w-full !min-h-[38px] !pl-8 !pr-8 text-xs"
+                  className="siscom-input w-full !pl-9 !pr-8 text-xs"
                 />
                 {historySearch.trim() !== '' && (
                   <button
                     type="button"
                     onClick={() => setHistorySearch('')}
                     aria-label="Limpar busca"
-                    className="absolute right-1.5 h-6 w-6 inline-flex items-center justify-center rounded text-[#98A89F] hover:text-white hover:bg-white/[0.08] transition-colors"
+                    className="absolute right-2 h-6 w-6 inline-flex items-center justify-center rounded text-[#98A89F] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -834,12 +832,14 @@ export function AdminPanel() {
             {loadingLogs ? (
               <div className="py-10 flex items-center justify-center gap-2 text-xs text-[#98A89F]">
                 <SiscomSpinner className="w-4 h-4" tone="gold" />
-                <span>Carregando...</span>
+                <span>Carregando histórico...</span>
               </div>
             ) : filteredLogs.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[#98A89F]">
-                Nenhuma ação registrada.
-              </div>
+              <SiscomEmptyState
+                icon={<History className="w-4 h-4" />}
+                title="Nenhuma ação encontrada"
+                description="Ajuste os filtros de conta, módulo ou pesquisa para visualizar outros registros."
+              />
             ) : (
               <div className="divide-y divide-white/[0.07] max-h-[60vh] overflow-y-auto pr-1">
                 {filteredLogs.map((log) => (

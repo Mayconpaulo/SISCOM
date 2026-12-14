@@ -56,7 +56,7 @@ import {
   TabletRibbonGroup,
   TabletRibbonRow,
 } from '../../shared/TabletRibbonPrimitives';
-import { SiscomAlert, SiscomSpinner } from '../../shared/ui';
+import { SiscomActionMenu, SiscomAlert, SiscomSpinner } from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
 import {
   FileDropOverlay,
@@ -605,16 +605,21 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
             isDraggingFile || isDraggingFiles ? 'border-[#C8A461]/70 bg-[#1B2A22]/70' : ''
           }`}
         >
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-lg bg-[#2D5A43]/22 border border-[#83B499]/25 flex items-center justify-center text-[#83B499] shrink-0">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#2D5A43]/22 border border-[#83B499]/25 flex items-center justify-center text-[#83B499] shrink-0">
               <FolderOpen className="w-5 h-5" />
             </div>
-            <h2 className="font-display text-base sm:text-lg font-semibold text-[#E8EEEA]">
-              Arquivos
-            </h2>
+            <div className="min-w-0">
+              <h2 className="font-display text-base sm:text-lg font-semibold text-[#F6EAD0] leading-tight">
+                Arquivos da Seção
+              </h2>
+              <p className="text-xs text-[#94A59B] mt-0.5">
+                Modelos oficiais, planilhas e documentos importados. Arraste arquivos para importar.
+              </p>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <input
               ref={fileInputRef}
               type="file"
@@ -631,22 +636,22 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
               disabled={isImporting}
               onClick={() => fileInputRef.current?.click()}
               title="Subir documento"
-              className="siscom-btn siscom-btn-gold min-h-[40px] px-3.5 text-xs"
+              className="siscom-btn siscom-btn-secondary siscom-btn-sm"
             >
               {isImporting ? (
                 <SiscomSpinner tone="gold" className="w-3.5 h-3.5" />
               ) : (
-                <Upload className="w-3.5 h-3.5 text-[#E5C17B]" />
+                <Upload className="w-3.5 h-3.5 text-[#DFBC75] shrink-0" />
               )}
               <span>{isImporting ? 'Importando...' : 'Subir documento'}</span>
             </button>
             <button
               type="button"
               onClick={handleCreateNewDoc}
-              className="siscom-btn siscom-btn-primary min-h-[40px] px-4 text-xs"
+              className="siscom-btn siscom-btn-primary siscom-btn-sm"
             >
-              <FilePlus2 className="w-3.5 h-3.5" />
-              <span>Novo</span>
+              <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Novo documento</span>
             </button>
           </div>
         </div>
@@ -729,32 +734,34 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
                   <button
                     type="button"
                     onClick={() => openDocument(doc.id)}
-                    className="siscom-btn siscom-btn-primary flex-1 min-h-[40px] px-3 text-xs"
+                    className="siscom-btn siscom-btn-primary siscom-btn-sm flex-1"
                   >
                     <span>Abrir</span>
                   </button>
 
-                  <button
-                    type="button"
-                    title="Duplicar documento"
-                    aria-label={`Duplicar ${doc.title}`}
-                    onClick={() => handleDuplicateDoc(doc)}
-                    className="siscom-btn siscom-btn-secondary min-h-[40px] min-w-[40px] px-0"
-                  >
-                    <Copy className="w-4 h-4" />
-                  </button>
-
-                  {!doc.isBuiltIn && (
-                    <button
-                      type="button"
-                      title="Excluir documento"
-                      aria-label={`Excluir ${doc.title}`}
-                      onClick={() => handleDeleteDoc(doc.id)}
-                      className="siscom-btn siscom-btn-danger min-h-[40px] min-w-[40px] px-0"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
+                  <SiscomActionMenu
+                    ariaLabel={`Opções para ${doc.title}`}
+                    items={[
+                      {
+                        id: 'duplicate',
+                        label: 'Duplicar documento',
+                        icon: <Copy className="w-3.5 h-3.5" />,
+                        onSelect: () => handleDuplicateDoc(doc),
+                      },
+                      ...(!doc.isBuiltIn
+                        ? [
+                            {
+                              id: 'delete',
+                              label: 'Excluir documento',
+                              icon: <Trash2 className="w-3.5 h-3.5" />,
+                              tone: 'danger' as const,
+                              dividerBefore: true,
+                              onSelect: () => handleDeleteDoc(doc.id),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
                 </div>
               </div>
             );
