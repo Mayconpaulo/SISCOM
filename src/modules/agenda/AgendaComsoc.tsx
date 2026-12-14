@@ -33,9 +33,11 @@ import { useAuth } from '../../core/auth/AuthContext';
 import {
   BlurSwapIcon,
   ElasticScrollContainer,
+  HorizontalFadeStrip,
   SiscomActionMenu,
   type SiscomActionMenuItem,
   SiscomAlert,
+  SiscomCopyButton,
   SiscomEmptyState,
   SiscomListSkeleton,
   SiscomSegmentedTabs,
@@ -1472,13 +1474,36 @@ export function AgendaComsoc() {
           </p>
         )}
 
-        {/* Action footer: clear primary edit + discreet secondary/risk menu */}
+        {/* Action footer: clear primary edit + 1-tap copy + discreet secondary/risk menu */}
         <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/[0.07]">
           <span className="text-[11px] text-[#7D8F85] truncate">
             Por {ev.createdByName}
           </span>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <SiscomCopyButton
+              iconOnly
+              text={() => {
+                const dateLabel = start.toLocaleDateString('pt-BR', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  year: 'numeric',
+                });
+                const timeLabel = ev.allDay
+                  ? 'Dia inteiro'
+                  : `${formatTimeShort(start)} – ${formatTimeShort(end)}`;
+                const parts = [
+                  ev.title,
+                  `Data: ${dateLabel} · ${timeLabel}`,
+                  ev.location ? `Local: ${ev.location}` : '',
+                  ev.description ? ev.description.trim() : '',
+                ].filter(Boolean);
+                return parts.join('\n');
+              }}
+              title="Copiar resumo da atividade"
+              aria-label={`Copiar resumo de ${ev.title}`}
+            />
+
             <button
               type="button"
               onClick={() => openEditModal(ev)}
@@ -2106,13 +2131,16 @@ export function AgendaComsoc() {
 
           {/* View Mode & Date Navigation Header */}
           <section className="siscom-card p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-            <SiscomSegmentedTabs
-              options={VIEW_OPTIONS}
-              value={viewMode}
-              onChange={setViewMode}
-              layoutId="agenda-view-tabs"
-              ariaLabel="Visualização da Agenda"
-            />
+            <HorizontalFadeStrip className="max-w-full" fadeFromClass="from-[#101A15]">
+              <SiscomSegmentedTabs
+                options={VIEW_OPTIONS}
+                value={viewMode}
+                onChange={setViewMode}
+                layoutId="agenda-view-tabs"
+                ariaLabel="Visualização da Agenda"
+                className="shrink-0"
+              />
+            </HorizontalFadeStrip>
 
             {viewMode !== 'history' && (
               <div className="flex flex-wrap items-center gap-1.5">

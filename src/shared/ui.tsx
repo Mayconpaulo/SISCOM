@@ -1,7 +1,17 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { AlertCircle, Check, CheckCircle2, Info, MoreVertical, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Info,
+  MoreVertical,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
   BLUR_ICON_REDUCED_VARIANTS,
@@ -966,3 +976,382 @@ export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
     </>
   );
 };
+
+/* ── 1-Tap Copy Button with BlurSwapIcon & Pulse Confirmation ────────────── */
+
+async function copyPlainText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    textarea.style.pointerEvents = 'none';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export interface SiscomCopyButtonProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+  text: string | (() => string);
+  label?: string;
+  copiedLabel?: string;
+  iconOnly?: boolean;
+  onCopied?: () => void;
+}
+
+export const SiscomCopyButton: React.FC<SiscomCopyButtonProps> = ({
+  text,
+  label = 'Copiar',
+  copiedLabel = 'Copiado',
+  iconOnly = false,
+  onCopied,
+  className,
+  title,
+  onClick,
+  ...rest
+}) => {
+  const { pulsed: copied, triggerPulse } = useSavePulse(1600);
+  const prefersReducedMotion = useReducedMotion();
+
+  const handleClick = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    onClick?.(e);
+    const content = typeof text === 'function' ? text() : text;
+    if (!content.trim()) return;
+    const ok = await copyPlainText(content);
+    if (ok) {
+      triggerPulse();
+      onCopied?.();
+    }
+  };
+
+  return (
+    <motion.button
+      type="button"
+      onClick={(e) => void handleClick(e)}
+      animate={copied && !prefersReducedMotion ? PULSE_CONFIRM_KEYFRAMES : { scale: 1 }}
+      transition={PULSE_CONFIRM_TRANSITION}
+      title={copied ? copiedLabel : title || label}
+      aria-label={copied ? copiedLabel : rest['aria-label'] || label}
+      className={cn(
+        iconOnly
+          ? 'siscom-btn siscom-btn-ghost siscom-btn-icon'
+          : 'siscom-btn siscom-btn-secondary siscom-btn-sm',
+        copied && '!text-[#9CD0B4] !border-[#8AC0A3]/50',
+        className
+      )}
+      {...(rest as Record<string, unknown>)}
+    >
+      <BlurSwapIcon iconKey={copied ? 'copied' : 'idle'}>
+        {copied ? (
+          <Check className="w-3.5 h-3.5 text-[#9CD0B4] shrink-0" />
+        ) : (
+          <Copy className="w-3.5 h-3.5 shrink-0" />
+        )}
+      </BlurSwapIcon>
+      {!iconOnly && <span>{copied ? copiedLabel : label}</span>}
+    </motion.button>
+  );
+};
+
+/* ── Horizontal Scrollable Strip with Automatic Edge Fade Indicators ─────── */
+
+export interface HorizontalFadeStripProps {
+  children: React.ReactNode;
+  className?: string;
+  innerClassName?: string;
+  fadeFromClass?: string;
+  ariaLabel?: string;
+}
+
+export const HorizontalFadeStrip: React.FC<HorizontalFadeStripProps> = ({
+  children,
+  className,
+  innerClassName,
+  fadeFromClass = 'from-[#0B120F]',
+  ariaLabel,
+}) => {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
+
+  const updateFades = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setCanLeft(el.scrollLeft > 4);
+    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    updateFades();
+    el.addEventListener('scroll', updateFades, { passive: true });
+    const ro = new ResizeObserver(updateFades);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener('scroll', updateFades);
+      ro.disconnect();
+    };
+  }, [updateFades]);
+
+  return (
+    <div className={cn('relative min-w-0', className)}>
+      <div
+        ref={scrollerRef}
+        aria-label={ariaLabel}
+        className={cn(
+          'flex items-center overflow-x-auto siscom-no-scrollbar scroll-smooth',
+          innerClassName
+        )}
+      >
+        {children}
+      </div>
+      <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-y-0 left-0 w-7 bg-gradient-to-r to-transparent transition-opacity duration-150',
+          fadeFromClass,
+          canLeft ? 'opacity-100' : 'opacity-0'
+        )}
+      />
+      <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l to-transparent transition-opacity duration-150',
+          fadeFromClass,
+          canRight ? 'opacity-100' : 'opacity-0'
+        )}
+      />
+    </div>
+  );
+};
+
+/* ── Double-Tap / Quick-Toggle Zoom Wrapper for A4 & Card Previews ───────── */
+
+export interface ZoomablePreviewFrameProps {
+  children: React.ReactNode;
+  zoomScale?: number;
+  className?: string;
+  showControls?: boolean;
+  /** Disable double-tap zoom inside inline-editable text surfaces */
+  disableDoubleTapOnEditable?: boolean;
+}
+
+export const ZoomablePreviewFrame: React.FC<ZoomablePreviewFrameProps> = ({
+  children,
+  zoomScale = 1.65,
+  className,
+  showControls = true,
+  disableDoubleTapOnEditable = true,
+}) => {
+  const [zoomed, setZoomed] = useState(false);
+  const [origin, setOrigin] = useState<{ x: number; y: number }>({ x: 50, y: 25 });
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const lastTapRef = useRef<number>(0);
+
+  const isInteractiveTarget = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return false;
+    if (
+      target.closest(
+        'button, a, input, textarea, select, [data-no-preview-zoom="true"]'
+      )
+    ) {
+      return true;
+    }
+    if (
+      disableDoubleTapOnEditable &&
+      (target.isContentEditable || Boolean(target.closest('[contenteditable="true"]')))
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const toggleZoomAtPoint = (clientX: number, clientY: number) => {
+    if (zoomed) {
+      setZoomed(false);
+      return;
+    }
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      const px = Math.max(10, Math.min(90, ((clientX - rect.left) / rect.width) * 100));
+      const py = Math.max(8, Math.min(92, ((clientY - rect.top) / rect.height) * 100));
+      setOrigin({ x: px, y: py });
+    } else {
+      setOrigin({ x: 50, y: 25 });
+    }
+    setZoomed(true);
+  };
+
+  const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isInteractiveTarget(e.target)) return;
+    toggleZoomAtPoint(e.clientX, e.clientY);
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.changedTouches.length !== 1) return;
+    if (isInteractiveTarget(e.target)) return;
+    const now = Date.now();
+    if (now - lastTapRef.current < 300) {
+      const touch = e.changedTouches[0];
+      lastTapRef.current = 0;
+      toggleZoomAtPoint(touch.clientX, touch.clientY);
+    } else {
+      lastTapRef.current = now;
+    }
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      onDoubleClick={handleDoubleClick}
+      onTouchEnd={handleTouchEnd}
+      className={cn(
+        'relative w-full',
+        zoomed ? 'overflow-auto cursor-zoom-out' : 'overflow-visible',
+        className
+      )}
+    >
+      {showControls && (
+        <div
+          data-no-preview-zoom="true"
+          className="no-print sticky top-2 z-20 flex justify-end pointer-events-none px-1 -mb-9"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomed((z) => !z)}
+            title={zoomed ? 'Voltar ao tamanho normal (1×)' : `Ampliar prévia (${zoomScale}×) — ou toque 2×`}
+            aria-label={zoomed ? 'Reduzir zoom da prévia' : 'Ampliar prévia'}
+            className="pointer-events-auto inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#0B120F]/88 backdrop-blur-md border border-[#D8B46E]/35 text-[11px] font-medium text-[#F4E6C4] hover:border-[#E7C580]/65 shadow-lg cursor-pointer transition-colors"
+          >
+            <BlurSwapIcon iconKey={zoomed ? 'zoom-out' : 'zoom-in'}>
+              {zoomed ? (
+                <ZoomOut className="w-3.5 h-3.5 text-[#DFBC75]" />
+              ) : (
+                <ZoomIn className="w-3.5 h-3.5 text-[#DFBC75]" />
+              )}
+            </BlurSwapIcon>
+            <span className="font-mono tabular-nums">{zoomed ? '1×' : `${zoomScale}×`}</span>
+          </button>
+        </div>
+      )}
+
+      <div
+        className="print-zoom-reset transition-transform duration-200 ease-out will-change-transform"
+        style={
+          zoomed
+            ? {
+                transform: `scale(${zoomScale})`,
+                transformOrigin: `${origin.x}% ${origin.y}%`,
+              }
+            : undefined
+        }
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
+/* ── Uniform Tactile Range Slider with Fill Track + Double-Tap Reset ─────── */
+
+export interface SiscomRangeSliderProps
+  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'onChange'> {
+  min: number;
+  max: number;
+  step?: number;
+  value: number;
+  defaultResetValue?: number;
+  onChange: (next: number) => void;
+  onReset?: () => void;
+}
+
+export const SiscomRangeSlider: React.FC<SiscomRangeSliderProps> = ({
+  min,
+  max,
+  step = 1,
+  value,
+  defaultResetValue,
+  onChange,
+  onReset,
+  className,
+  style,
+  title,
+  ...rest
+}) => {
+  const lastTapRef = useRef(0);
+  const clamped = Math.max(min, Math.min(max, value));
+  const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0;
+
+  const triggerReset = () => {
+    if (onReset) {
+      onReset();
+    } else if (defaultResetValue !== undefined) {
+      onChange(defaultResetValue);
+    }
+  };
+
+  const canReset = Boolean(onReset || defaultResetValue !== undefined);
+
+  return (
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      onDoubleClick={canReset ? triggerReset : undefined}
+      onTouchEnd={
+        canReset
+          ? () => {
+              const now = Date.now();
+              if (now - lastTapRef.current < 300) {
+                lastTapRef.current = 0;
+                triggerReset();
+              } else {
+                lastTapRef.current = now;
+              }
+            }
+          : undefined
+      }
+      title={
+        title ||
+        (canReset ? 'Arraste para ajustar · Clique 2× para restaurar o padrão' : undefined)
+      }
+      className={cn('w-full', className)}
+      style={
+        {
+          ...style,
+          '--range-fill': `${pct.toFixed(1)}%`,
+        } as React.CSSProperties
+      }
+      {...rest}
+    />
+  );
+};
+
+/* ── Global Auto-Fill Helper Style for Native Range Inputs ───────────────── */
+
+export function rangeFillStyle(value: number, min: number, max: number): React.CSSProperties {
+  const clamped = Math.max(min, Math.min(max, value));
+  const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0;
+  return { '--range-fill': `${pct.toFixed(1)}%` } as React.CSSProperties;
+}
+

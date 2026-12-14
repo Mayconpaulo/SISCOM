@@ -46,12 +46,19 @@ import {
   ElasticScrollContainer,
   SiscomActionMenu,
   SiscomAlert,
+  SiscomCopyButton,
   SiscomListSkeleton,
   SiscomPulseButton,
+  SiscomRangeSlider,
   SiscomSegmentedTabs,
   SiscomSpinner,
   useSavePulse,
 } from '../../../shared/ui';
+import {
+  useSiscomSaveShortcut,
+  useUndoToast,
+  useUnsavedLeaveGuard,
+} from '../../../shared/UndoToastContext';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 import {
   CartaoModelSwitcherSidebar,
@@ -365,13 +372,27 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
     }));
   };
 
+  const { showUndo } = useUndoToast();
+
+  useUnsavedLeaveGuard(hasUnsavedCardChanges);
+
   const handleResetSingleBlockStyle = (blockKey: CommanderCardBlockKey) => {
+    const previousStyle = { ...draftConfig.styles[blockKey] };
     updateBlockStyle(blockKey, { ...DEFAULT_COMMANDER_CARD_STYLES[blockKey] });
+    showUndo({
+      message: 'Estilo deste bloco restaurado para o padrão.',
+      onUndo: () => updateBlockStyle(blockKey, previousStyle),
+    });
   };
 
   const handleResetFullDefaultTemplate = async () => {
+    const previousConfig = draftConfig;
     if (!selectedCommander) {
       setDraftConfig(buildDefaultCommanderCardConfig(SAMPLE_COMMANDER));
+      showUndo({
+        message: 'Modelo padrão restaurado na prévia.',
+        onUndo: () => setDraftConfig(previousConfig),
+      });
       return;
     }
     const targetYear = getNextBirthdayYear(
@@ -396,7 +417,10 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
         setIsSavingCard(false);
       }
     } else {
-      showSuccessToast('Modelo padrão restaurado na prévia.');
+      showUndo({
+        message: 'Modelo padrão restaurado na prévia.',
+        onUndo: () => setDraftConfig(previousConfig),
+      });
     }
   };
 
@@ -420,6 +444,11 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
       setIsSavingCard(false);
     }
   };
+
+  useSiscomSaveShortcut(() => {
+    if (isSavingCard || !selectedCommander || !account) return;
+    void handleSaveCardCustomization();
+  }, Boolean(selectedCommander && account && !formModalOpen && !importModalOpen));
 
   const handleDownloadPng = async () => {
     setErrorMsg(null);
@@ -702,16 +731,16 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
             <span className="uppercase tracking-wider">Tamanho</span>
             <span className="font-mono text-[#E5C17B]">{activeStyle.fontSize}px</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Tamanho da fonte"
             min={14}
             max={68}
             step={1}
             value={activeStyle.fontSize}
-            onChange={(e) =>
-              updateBlockStyle(selectedStyleBlock, { fontSize: Number(e.target.value) })
+            defaultResetValue={DEFAULT_COMMANDER_CARD_STYLES[selectedStyleBlock].fontSize}
+            onChange={(next) =>
+              updateBlockStyle(selectedStyleBlock, { fontSize: next })
             }
-            className="w-full accent-[#83B499] cursor-pointer"
           />
         </label>
 
@@ -821,16 +850,16 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
           <span className="uppercase tracking-wider">Espaçamento letras</span>
           <span className="font-mono text-[#C6D4CC]">{activeStyle.letterSpacing.toFixed(1)}px</span>
         </div>
-        <input
-          type="range"
+        <SiscomRangeSlider
+          aria-label="Espaçamento entre letras"
           min={0}
           max={8}
           step={0.2}
           value={activeStyle.letterSpacing}
-          onChange={(e) =>
-            updateBlockStyle(selectedStyleBlock, { letterSpacing: Number(e.target.value) })
+          defaultResetValue={DEFAULT_COMMANDER_CARD_STYLES[selectedStyleBlock].letterSpacing}
+          onChange={(next) =>
+            updateBlockStyle(selectedStyleBlock, { letterSpacing: next })
           }
-          className="w-full accent-[#83B499] cursor-pointer"
         />
       </label>
 
@@ -859,16 +888,16 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
               {activeStyle.offsetX > 0 ? `+${activeStyle.offsetX}` : activeStyle.offsetX}px
             </span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Posição horizontal"
             min={-280}
             max={280}
             step={2}
             value={activeStyle.offsetX}
-            onChange={(e) =>
-              updateBlockStyle(selectedStyleBlock, { offsetX: Number(e.target.value) })
+            defaultResetValue={DEFAULT_COMMANDER_CARD_STYLES[selectedStyleBlock].offsetX}
+            onChange={(next) =>
+              updateBlockStyle(selectedStyleBlock, { offsetX: next })
             }
-            className="w-full accent-[#E5C17B] cursor-pointer"
           />
         </label>
 
@@ -879,16 +908,16 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
               {activeStyle.offsetY > 0 ? `+${activeStyle.offsetY}` : activeStyle.offsetY}px
             </span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Posição vertical"
             min={-220}
             max={220}
             step={2}
             value={activeStyle.offsetY}
-            onChange={(e) =>
-              updateBlockStyle(selectedStyleBlock, { offsetY: Number(e.target.value) })
+            defaultResetValue={DEFAULT_COMMANDER_CARD_STYLES[selectedStyleBlock].offsetY}
+            onChange={(next) =>
+              updateBlockStyle(selectedStyleBlock, { offsetY: next })
             }
-            className="w-full accent-[#E5C17B] cursor-pointer"
           />
         </label>
       </div>
@@ -1539,6 +1568,21 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
             )}
 
             <div className="flex flex-wrap items-center gap-2">
+              {selectedCommander && (
+                <SiscomCopyButton
+                  text={() =>
+                    `${formatCommanderTitleShort(selectedCommander)} — ${selectedCommander.omName} · Aniversário: ${formatCommanderBirthdayShort(
+                      selectedCommander.birthDay,
+                      selectedCommander.birthMonth,
+                      selectedCommander.birthYear
+                    )}`
+                  }
+                  label="Copiar dados"
+                  copiedLabel="Copiado"
+                  title="Copiar nome, OM e aniversário para a área de transferência"
+                />
+              )}
+
               <button
                 type="button"
                 disabled={isExportingPng}

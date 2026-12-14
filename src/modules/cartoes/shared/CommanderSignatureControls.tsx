@@ -4,6 +4,7 @@ import {
   DEFAULT_LIVRE_SIGNER_NAME,
   DEFAULT_LIVRE_SIGNER_TITLE,
 } from '../livre/cartaoLivreTypes';
+import { SiscomRangeSlider } from '../../../shared/ui';
 
 export interface CommanderSignatureControlsProps {
   includeSignature: boolean;
@@ -111,15 +112,14 @@ export const CommanderSignatureControls: React.FC<CommanderSignatureControlsProp
               )}
             </div>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
             aria-label="Tamanho da assinatura do Comandante"
             min={0.5}
             max={2.0}
             step={0.05}
             value={safeScale}
-            onChange={(e) => onSignatureScaleChange(Number(e.target.value))}
-            className="w-full accent-[#E5C17B] cursor-pointer"
+            defaultResetValue={1}
+            onChange={(next) => onSignatureScaleChange(next)}
           />
           <div className="flex items-center justify-between text-[10px] font-mono text-[#7C8D84]">
             <span>50%</span>

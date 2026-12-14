@@ -55,7 +55,13 @@ import {
   TabletRibbonRow,
 } from '../../shared/TabletRibbonPrimitives';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
-import { SiscomAlert, SiscomSectionHeader, SiscomSegmentedTabs } from '../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomSectionHeader,
+  SiscomSegmentedTabs,
+  ZoomablePreviewFrame,
+} from '../../shared/ui';
+import { useUndoToast } from '../../shared/UndoToastContext';
 import {
   sanitizeAlteracaoHtml,
   sanitizeCssFontFamily,
@@ -1665,7 +1671,11 @@ export const RoteirosGenerator: React.FC = () => {
     showStatus(`Roteiro "${archived.title}" aberto para continuar editando.`);
   };
 
+  const { showUndo } = useUndoToast();
+
   const handleResetDocument = () => {
+    const previousState = state;
+    const previousArchive = activeArchiveMeta;
     const fresh = createDefaultRoteiroState();
     setState((prev) => {
       const baseFresh: RoteiroDocumentState = {
@@ -1678,7 +1688,13 @@ export const RoteirosGenerator: React.FC = () => {
     });
     setActiveArchiveMeta(null);
     setConfirmReset(false);
-    showStatus('Novo roteiro iniciado com o padrão atual.');
+    showUndo({
+      message: 'Novo roteiro iniciado com o padrão atual.',
+      onUndo: () => {
+        setState(previousState);
+        setActiveArchiveMeta(previousArchive);
+      },
+    });
   };
 
   const manualOverrideCount = Object.keys(state.manualBoxOverrides).length;
@@ -4245,6 +4261,11 @@ export const RoteirosGenerator: React.FC = () => {
           </div>
         )}
 
+        <ZoomablePreviewFrame
+          zoomScale={1.45}
+          disableDoubleTapOnEditable
+          className="flex flex-col items-center gap-6"
+        >
         {pages.map((page) => {
           const scaledWidth = Math.round(A4_WIDTH_PX * effectiveScale);
           const scaledHeight = Math.round(A4_HEIGHT_PX * effectiveScale);
@@ -4349,6 +4370,7 @@ export const RoteirosGenerator: React.FC = () => {
             </div>
           );
         })}
+        </ZoomablePreviewFrame>
       </div>
     );
   };

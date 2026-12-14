@@ -24,7 +24,9 @@ import {
   SiscomAlert,
   SiscomModal,
   SiscomPulseButton,
+  SiscomRangeSlider,
   SiscomSpinner,
+  ZoomablePreviewFrame,
   useSavePulse,
 } from '../../shared/ui';
 import {
@@ -804,13 +806,17 @@ export function CarometroPage() {
               <span>Carregando Carômetro...</span>
             </div>
           ) : (
-            <div
-              className="print-zoom-reset relative shrink-0"
-              style={{
-                width: `${Math.round(A4_WIDTH_PX * sheetScale)}px`,
-                height: `${Math.round(sheetNaturalHeight * sheetScale)}px`,
-              }}
+            <ZoomablePreviewFrame
+              zoomScale={1.55}
+              className="flex justify-center"
             >
+              <div
+                className="print-zoom-reset relative shrink-0 mx-auto"
+                style={{
+                  width: `${Math.round(A4_WIDTH_PX * sheetScale)}px`,
+                  height: `${Math.round(sheetNaturalHeight * sheetScale)}px`,
+                }}
+              >
               <div
                 ref={sheetRef}
                 className="print-a4-portrait relative bg-[#F6F6F6] text-[#111111] shadow-[0_24px_64px_-20px_rgba(0,0,0,0.85)] rounded-sm print:rounded-none px-[34px] pt-[24px] pb-[24px] flex flex-col box-border"
@@ -1050,6 +1056,7 @@ export function CarometroPage() {
                 )}
               </div>
             </div>
+            </ZoomablePreviewFrame>
           )}
         </div>
       </div>
@@ -1172,18 +1179,18 @@ export function CarometroPage() {
                       <span>Enquadramento vertical do rosto</span>
                       <span className="font-mono">{editingEntry.photoPositionY}%</span>
                     </div>
-                    <input
-                      type="range"
+                    <SiscomRangeSlider
+                      aria-label="Enquadramento vertical do rosto"
                       min={0}
                       max={100}
                       step={2}
                       value={editingEntry.photoPositionY}
-                      onChange={(e) =>
+                      defaultResetValue={18}
+                      onChange={(next) =>
                         setEditingEntry((prev) =>
-                          prev ? { ...prev, photoPositionY: Number(e.target.value) } : prev
+                          prev ? { ...prev, photoPositionY: next } : prev
                         )
                       }
-                      className="w-full accent-[#C9A660]"
                     />
                   </div>
                 </div>

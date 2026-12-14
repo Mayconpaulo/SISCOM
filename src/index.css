@@ -599,6 +599,132 @@ textarea.siscom-input {
   cursor: not-allowed;
 }
 
+/* Uniform Tactile Range Sliders across Cartões, Carômetro & Signature Controls */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 28px;
+  touch-action: pan-y;
+}
+
+@media (max-width: 639px) {
+  input[type="range"] {
+    height: 36px;
+  }
+}
+
+input[type="range"]:focus-visible {
+  outline: none;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    rgba(214, 179, 108, 0.78) 0%,
+    rgba(214, 179, 108, 0.78) var(--range-fill, 0%),
+    rgba(235, 224, 200, 0.14) var(--range-fill, 0%),
+    rgba(235, 224, 200, 0.14) 100%
+  );
+  border: 1px solid rgba(235, 224, 200, 0.1);
+  transition: border-color var(--dur-micro) var(--ease-siscom);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, #fbf3df 0%, #dfc07b 58%, #b38c45 100%);
+  border: 2px solid #0e1713;
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(235, 214, 170, 0.45);
+  transition:
+    transform var(--dur-micro) var(--ease-siscom),
+    box-shadow var(--dur-micro) var(--ease-siscom);
+}
+
+@media (max-width: 639px) {
+  input[type="range"]::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+    margin-top: -9px;
+  }
+}
+
+@media (hover: hover) {
+  input[type="range"]:hover::-webkit-slider-thumb {
+    transform: scale(1.1);
+    box-shadow:
+      0 3px 10px rgba(0, 0, 0, 0.65),
+      0 0 0 3px rgba(201, 169, 97, 0.22);
+  }
+}
+
+input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.16);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.72),
+    0 0 0 4px rgba(201, 169, 97, 0.3);
+}
+
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px rgba(212, 176, 106, 0.55),
+    0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(235, 224, 200, 0.14);
+  border: 1px solid rgba(235, 224, 200, 0.1);
+}
+
+input[type="range"]::-moz-range-progress {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(214, 179, 108, 0.78);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, #fbf3df 0%, #dfc07b 58%, #b38c45 100%);
+  border: 2px solid #0e1713;
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(235, 214, 170, 0.45);
+  transition:
+    transform var(--dur-micro) var(--ease-siscom),
+    box-shadow var(--dur-micro) var(--ease-siscom);
+}
+
+input[type="range"]:active::-moz-range-thumb {
+  transform: scale(1.16);
+}
+
+input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Hide scrollbars cleanly inside HorizontalFadeStrip */
+.siscom-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.siscom-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Self-contained base button geometry so EVERY semantic variant has uniform shape & ergonomics */
 .siscom-btn,
 .siscom-btn-primary,

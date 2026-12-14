@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LayoutGroup, MotionConfig, motion } from 'motion/react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Search } from 'lucide-react';
 import { ErrorBoundary } from './core/ErrorBoundary';
 import { HomeDashboard } from './core/HomeDashboard';
 import { AuthProvider, useAuth } from './core/auth/AuthContext';
@@ -42,6 +42,8 @@ import {
   SISCOM_EASE,
 } from './shared/motion';
 import { OperationalBackdrop } from './shared/OperationalBackdrop';
+import { QuickToolPalette } from './shared/QuickToolPalette';
+import { SISCOM_SAVE_SHORTCUT_EVENT, UndoToastProvider } from './shared/UndoToastContext';
 import { SiscomSpinner } from './shared/ui';
 import { useTabletPortrait } from './shared/useTabletPortrait';
 import { installGlobalFileDropGuard } from './shared/useWindowFileDrop';
@@ -90,6 +92,7 @@ function WorkspaceShell() {
     tone: 'warning' | 'success';
   } | null>(null);
   const [vaultHydratedUid, setVaultHydratedUid] = useState<string | null>(null);
+  const [quickPaletteOpen, setQuickPaletteOpen] = useState(false);
   const isTabletPortrait = useTabletPortrait();
 
   // Track if the user came directly from Login (to spin the crest only on subsequent logins -> Home)
@@ -279,7 +282,29 @@ function WorkspaceShell() {
   // Ensure every screen transition opens cleanly at the top of the viewport (prevents mid-page entry on mobile)
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    setQuickPaletteOpen(false);
   }, [activeScreen]);
+
+  // Global desktop productivity shortcuts: Ctrl+K (quick tool switch) & Ctrl+S (save active editor)
+  useEffect(() => {
+    if (!account || needsFirstLoginSetup) return;
+    const handleShortcuts = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && key === 'k' && activeScreen !== 'home') {
+        e.preventDefault();
+        setQuickPaletteOpen((v) => !v);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 's' && activeScreen !== 'home') {
+        const saveEvent = new CustomEvent(SISCOM_SAVE_SHORTCUT_EVENT, { cancelable: true });
+        window.dispatchEvent(saveEvent);
+        // Always prevent browser "Save Webpage" dialog inside SISCOM workspaces
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', handleShortcuts);
+    return () => window.removeEventListener('keydown', handleShortcuts);
+  }, [account, needsFirstLoginSetup, activeScreen]);
 
   // Handle system/mobile back & forward gestures
   useEffect(() => {
@@ -464,7 +489,21 @@ function WorkspaceShell() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end" />
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setQuickPaletteOpen(true)}
+                title="Trocar de ferramenta (Ctrl+K)"
+                aria-label="Ir para outra ferramenta do SISCOM"
+                className="hidden md:inline-flex items-center gap-2 min-h-[34px] px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] hover:border-[#C9A961]/35 text-xs text-[#9EB0A6] hover:text-[#EDF2EE] transition-colors cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5 text-[#DFBC75]" />
+                <span>Ferramentas</span>
+                <kbd className="font-mono text-[10px] text-[#8E9F96] pl-1 border-l border-white/[0.1]">
+                  Ctrl K
+                </kbd>
+              </button>
+            </div>
           </header>
         );
       })()}
@@ -517,6 +556,15 @@ function WorkspaceShell() {
         <OfflineIndicator />
       </div>
 
+      <QuickToolPalette
+        open={quickPaletteOpen}
+        activeScreen={activeScreen}
+        canAccessModule={(id) => (id === 'home' ? true : id === 'admin' ? account.role === 'admin' : hasModuleAccess(id))}
+        isAdmin={account.role === 'admin'}
+        onNavigate={navigateToScreen}
+        onClose={() => setQuickPaletteOpen(false)}
+      />
+
       <EfetivoFloatingWidget activeScreen={activeScreen} />
       <EfetivoDailyCheckinModal />
       <EfetivoTableModal />
@@ -533,9 +581,11 @@ export default function App() {
     <ErrorBoundary key={resetKey} onReset={() => setResetKey((k) => k + 1)}>
       <MotionConfig reducedMotion="user">
         <LayoutGroup>
-          <AuthProvider>
-            <WorkspaceShell />
-          </AuthProvider>
+          <UndoToastProvider>
+            <AuthProvider>
+              <WorkspaceShell />
+            </AuthProvider>
+          </UndoToastProvider>
         </LayoutGroup>
       </MotionConfig>
     </ErrorBoundary>

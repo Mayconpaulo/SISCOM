@@ -57,7 +57,15 @@ import {
   TabletRibbonRow,
 } from '../../shared/TabletRibbonPrimitives';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
-import { SiscomAlert, SiscomSectionHeader, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomRangeSlider,
+  SiscomSectionHeader,
+  SiscomSegmentedTabs,
+  SiscomSpinner,
+  ZoomablePreviewFrame,
+} from '../../shared/ui';
+import { useUndoToast } from '../../shared/UndoToastContext';
 import {
   FileDropOverlay,
   extractDroppedFiles,
@@ -1913,17 +1921,31 @@ export function ReferenciaElogiosaGenerator() {
     setSyncVersion((v) => v + 1);
   };
 
+  const { showUndo } = useUndoToast();
+
   const handleRemovePage = (index: number) => {
     if (doc.pagesHtml.length <= 1) return;
+    const prevDoc = doc;
+    const prevPageIndex = activePageIndex;
     setDoc((prev) => ({
       ...prev,
       pagesHtml: prev.pagesHtml.filter((_, idx) => idx !== index),
     }));
     setActivePageIndex((prev) => Math.max(0, Math.min(prev, doc.pagesHtml.length - 2)));
     setSyncVersion((v) => v + 1);
+    showUndo({
+      message: `Folha ${index + 1} removida.`,
+      onUndo: () => {
+        setDoc(prevDoc);
+        setActivePageIndex(prevPageIndex);
+        setSyncVersion((v) => v + 1);
+      },
+    });
   };
 
   const handleResetTemplate = () => {
+    const prevDoc = doc;
+    const prevPageIndex = activePageIndex;
     const fresh = ensureClosingBlocksInPagesHtml(createDefaultReferenciaState());
     setDoc(fresh);
     setAiIssues([]);
@@ -1931,7 +1953,14 @@ export function ReferenciaElogiosaGenerator() {
     setLastImportSummary(null);
     setActivePageIndex(0);
     setSyncVersion((v) => v + 1);
-    setNotice('Modelo padrão restaurado.');
+    showUndo({
+      message: 'Modelo padrão restaurado.',
+      onUndo: () => {
+        setDoc(prevDoc);
+        setActivePageIndex(prevPageIndex);
+        setSyncVersion((v) => v + 1);
+      },
+    });
   };
 
   const processUploadedFile = async (file: File) => {
@@ -2812,19 +2841,19 @@ export function ReferenciaElogiosaGenerator() {
               )}
             </div>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Deslocamento horizontal da data"
             min={-45}
             max={45}
             step={1}
             value={doc.dateOffsetXmm}
-            onChange={(e) =>
-              updateClosingFields({ dateOffsetXmm: Number(e.target.value) }, ['closing-date'], {
+            defaultResetValue={0}
+            onChange={(next) =>
+              updateClosingFields({ dateOffsetXmm: next }, ['closing-date'], {
                 updateText: false,
                 updateStyle: true,
               })
             }
-            className="w-full accent-[#C9A660] cursor-pointer"
           />
         </div>
 
@@ -2833,19 +2862,19 @@ export function ReferenciaElogiosaGenerator() {
             <span>Espaço abaixo da data</span>
             <span className="font-mono text-[#E7C580]">{doc.dateBottomGapPt} pt</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Espaço abaixo da data"
             min={0}
             max={96}
             step={2}
             value={doc.dateBottomGapPt}
-            onChange={(e) =>
-              updateClosingFields({ dateBottomGapPt: Number(e.target.value) }, ['closing-date'], {
+            defaultResetValue={28}
+            onChange={(next) =>
+              updateClosingFields({ dateBottomGapPt: next }, ['closing-date'], {
                 updateText: false,
                 updateStyle: true,
               })
             }
-            className="w-full accent-[#C9A660] cursor-pointer"
           />
         </div>
 
@@ -2890,20 +2919,20 @@ export function ReferenciaElogiosaGenerator() {
                 <span>Distância acima do grito</span>
                 <span className="font-mono text-[#E7C580]">{doc.closingTopGapPt} pt</span>
               </div>
-              <input
-                type="range"
+              <SiscomRangeSlider
+                aria-label="Distância acima do grito"
                 min={0}
                 max={160}
                 step={2}
                 value={doc.closingTopGapPt}
-                onChange={(e) =>
+                defaultResetValue={40}
+                onChange={(next) =>
                   updateClosingFields(
-                    { closingTopGapPt: Number(e.target.value) },
+                    { closingTopGapPt: next },
                     ['closing-motto'],
                     { updateText: false, updateStyle: true }
                   )
                 }
-                className="w-full accent-[#C9A660] cursor-pointer"
               />
             </div>
 
@@ -2912,20 +2941,20 @@ export function ReferenciaElogiosaGenerator() {
                 <span>Espaço abaixo do grito</span>
                 <span className="font-mono text-[#E7C580]">{doc.mottoBottomGapPt} pt</span>
               </div>
-              <input
-                type="range"
+              <SiscomRangeSlider
+                aria-label="Espaço abaixo do grito"
                 min={0}
                 max={72}
                 step={2}
                 value={doc.mottoBottomGapPt}
-                onChange={(e) =>
+                defaultResetValue={18}
+                onChange={(next) =>
                   updateClosingFields(
-                    { mottoBottomGapPt: Number(e.target.value) },
+                    { mottoBottomGapPt: next },
                     ['closing-motto'],
                     { updateText: false, updateStyle: true }
                   )
                 }
-                className="w-full accent-[#C9A660] cursor-pointer"
               />
             </div>
 
@@ -2934,20 +2963,20 @@ export function ReferenciaElogiosaGenerator() {
                 <span>Espaço abaixo da assinatura</span>
                 <span className="font-mono text-[#E7C580]">{doc.signerBottomGapPt} pt</span>
               </div>
-              <input
-                type="range"
+              <SiscomRangeSlider
+                aria-label="Espaço abaixo da assinatura"
                 min={0}
                 max={96}
                 step={2}
                 value={doc.signerBottomGapPt}
-                onChange={(e) =>
+                defaultResetValue={20}
+                onChange={(next) =>
                   updateClosingFields(
-                    { signerBottomGapPt: Number(e.target.value) },
+                    { signerBottomGapPt: next },
                     ['closing-signer-role'],
                     { updateText: false, updateStyle: true }
                   )
                 }
-                className="w-full accent-[#C9A660] cursor-pointer"
               />
             </div>
 
@@ -3173,14 +3202,15 @@ export function ReferenciaElogiosaGenerator() {
                 {Number(doc.lineHeight || 1.42).toFixed(2)}
               </span>
             </div>
-            <input
-              type="range"
+            <SiscomRangeSlider
+              aria-label="Entrelinhas"
               min={1.0}
               max={2.2}
               step={0.05}
               value={Number(doc.lineHeight || 1.42)}
-              onChange={(e) => updateField('lineHeight', Number(e.target.value).toFixed(2))}
-              className="w-full mt-2 accent-[#C9A660] cursor-pointer"
+              defaultResetValue={1.42}
+              onChange={(next) => updateField('lineHeight', next.toFixed(2))}
+              className="mt-2"
             />
           </div>
         </div>
@@ -3362,14 +3392,14 @@ export function ReferenciaElogiosaGenerator() {
             {Math.round(doc.watermarkOpacity * 100)}%
           </span>
         </div>
-        <input
-          type="range"
+        <SiscomRangeSlider
+          aria-label="Intensidade da marca d'água"
           min={0.08}
           max={0.32}
           step={0.01}
           value={doc.watermarkOpacity}
-          onChange={(e) => updateField('watermarkOpacity', Number(e.target.value))}
-          className="w-full accent-[#C9A660] cursor-pointer"
+          defaultResetValue={0.18}
+          onChange={(next) => updateField('watermarkOpacity', next)}
         />
       </div>
 
@@ -3942,24 +3972,26 @@ export function ReferenciaElogiosaGenerator() {
         tabletBottomBar={tabletBottomBar}
         tabletDrawer={activeTabletDrawer}
       >
-        <ReferenciaCanvasArea
-          doc={doc}
-          syncVersion={syncVersion}
-          zoomPct={zoomPct}
-          activePageIndex={activePageIndex}
-          onFocusPage={setActivePageIndex}
-          onChangePageHtml={handleChangePageHtml}
-          onLiveInput={scheduleLiveReflow}
-          onCrossPageBackspace={handleCrossPageBackspace}
-          onCrossPageDelete={handleCrossPageDelete}
-          onNavigatePage={handleNavigatePage}
-          onUpdateField={updateField}
-          registerEditorRef={registerEditorRef}
-          firstBodyInnerRef={firstBodyInnerRef}
-          firstBodyHeaderRef={firstBodyHeaderRef}
-          onMergeWithPrevious={handleMergeWithPrevious}
-          onRemovePage={handleRemovePage}
-        />
+        <ZoomablePreviewFrame zoomScale={1.45} disableDoubleTapOnEditable>
+          <ReferenciaCanvasArea
+            doc={doc}
+            syncVersion={syncVersion}
+            zoomPct={zoomPct}
+            activePageIndex={activePageIndex}
+            onFocusPage={setActivePageIndex}
+            onChangePageHtml={handleChangePageHtml}
+            onLiveInput={scheduleLiveReflow}
+            onCrossPageBackspace={handleCrossPageBackspace}
+            onCrossPageDelete={handleCrossPageDelete}
+            onNavigatePage={handleNavigatePage}
+            onUpdateField={updateField}
+            registerEditorRef={registerEditorRef}
+            firstBodyInnerRef={firstBodyInnerRef}
+            firstBodyHeaderRef={firstBodyHeaderRef}
+            onMergeWithPrevious={handleMergeWithPrevious}
+            onRemovePage={handleRemovePage}
+          />
+        </ZoomablePreviewFrame>
       </WorkspaceSplitLayout>
       <FileDropOverlay
         visible={isDraggingFiles}

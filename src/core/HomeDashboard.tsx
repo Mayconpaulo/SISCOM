@@ -20,7 +20,10 @@ import { SpotlightCard } from '../components/ui/spotlight-card';
 import type { UserAccount } from './auth/authService';
 import { signOutCurrentUser } from './auth/authService';
 import { PWAInstallButton } from './pwa/PWAComponents';
-import { HomeAgendaPreview } from '../modules/agenda/HomeAgendaPreview';
+import {
+  type HomeAgendaDensity,
+  HomeAgendaPreview,
+} from '../modules/agenda/HomeAgendaPreview';
 import {
   ActiveScreen,
   FeatureModuleDefinition,
@@ -79,6 +82,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightedIdx, setHighlightedIdx] = useState(0);
+  const [agendaDensity, setAgendaDensity] = useState<HomeAgendaDensity>('light');
   const prefersReducedMotion = useReducedMotion();
   const isTabletPortrait = useTabletPortrait();
 
@@ -144,7 +148,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   };
 
   return (
-    <div className="relative z-10 flex-1 flex flex-col min-h-screen overflow-x-hidden">
+    <div className="relative z-10 flex-1 flex flex-col min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden overflow-x-hidden">
       {/* Preserved original operational military backdrop with refined contrast scrim */}
       <div
         aria-hidden="true"
@@ -297,20 +301,20 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       </header>
 
-      {/* Main Content */}
+      {/* Main Content — Balanced single-screen composition on Mobile, Tablet & Desktop */}
       <main
-        className={`relative z-10 flex-1 w-full flex flex-col ${
+        className={`relative z-10 flex-1 min-h-0 w-full flex flex-col ${
           isTabletPortrait
-            ? 'max-w-none px-4 pt-3.5 pb-4 gap-3.5'
-            : 'max-w-[1380px] mx-auto px-3 sm:px-6 lg:px-8 pt-2 sm:pt-3 lg:pt-3.5 pb-2.5 sm:pb-3.5 gap-2.5 sm:gap-3 lg:gap-3.5'
+            ? 'max-w-none px-4 pt-2.5 pb-2.5 gap-2.5'
+            : 'max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-7 pt-2 sm:pt-2.5 lg:pt-3 pb-2 sm:pb-2.5 gap-2 sm:gap-2.5 lg:gap-3'
         }`}
       >
         {/* Greeting + Modern Command Search */}
         <div
-          className={`flex flex-col ${
+          className={`shrink-0 flex flex-col ${
             isTabletPortrait
-              ? 'sm:flex-row sm:items-end sm:justify-between gap-2.5'
-              : 'md:flex-row md:items-end md:justify-between gap-2 md:gap-6'
+              ? 'sm:flex-row sm:items-end sm:justify-between gap-2'
+              : 'md:flex-row md:items-end md:justify-between gap-1.5 md:gap-5'
           }`}
         >
           <div className="min-w-0 space-y-0.5">
@@ -364,14 +368,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Primary Focal Anchor: Interactive 21st.dev Spotlight Functions Grid */}
-        <section aria-label="Ferramentas do SISCOM" className="relative">
+        {/* Primary Focal Anchor: Functions Grid dynamically expands to fill available screen height */}
+        <section
+          aria-label="Ferramentas do SISCOM"
+          className="relative flex-1 min-h-0 flex flex-col"
+        >
           {visibleCards.length === 0 ? (
-            <div className="siscom-home-panel rounded-2xl py-12 px-4 text-center text-sm text-[#98A9A0]">
+            <div className="siscom-home-panel rounded-2xl py-10 px-4 text-center text-sm text-[#98A9A0]">
               Nenhuma função liberada para este login no momento.
             </div>
           ) : filteredCards.length === 0 ? (
-            <div className="siscom-home-panel rounded-2xl py-12 px-4 text-center space-y-3">
+            <div className="siscom-home-panel rounded-2xl py-10 px-4 text-center space-y-3">
               <p className="text-sm text-[#DCE4DF]">
                 Nenhuma função encontrada para “{searchQuery}”.
               </p>
@@ -385,32 +392,44 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </div>
           ) : (
             (() => {
+              const isAgendaBusy = agendaDensity === 'busy';
+
               const cardClasses = isTabletPortrait
-                ? 'rounded-2xl px-3.5 py-4 flex flex-col items-center justify-center text-center gap-3 min-h-[132px]'
-                : 'rounded-xl sm:rounded-2xl px-1.5 py-2.5 sm:px-3 sm:py-3.5 lg:px-3.5 lg:py-4 xl:px-4 xl:py-4.5 flex flex-col items-center justify-center text-center gap-2 sm:gap-2.5 lg:gap-3 min-h-[82px] sm:min-h-[104px] md:min-h-[112px] lg:min-h-[126px] xl:min-h-[140px]';
+                ? `rounded-2xl px-3 py-3 flex flex-col items-center justify-center text-center gap-2.5 h-full ${
+                    isAgendaBusy ? 'min-h-[112px]' : 'min-h-[126px]'
+                  }`
+                : `rounded-xl sm:rounded-2xl px-1.5 py-2 sm:px-3 sm:py-3 lg:px-4 lg:py-3.5 flex flex-col items-center justify-center text-center gap-1.5 sm:gap-2.5 lg:gap-3 h-full ${
+                    isAgendaBusy
+                      ? 'min-h-[76px] sm:min-h-[100px] lg:min-h-[124px]'
+                      : 'min-h-[82px] sm:min-h-[112px] lg:min-h-[144px]'
+                  }`;
 
               const iconVesselClasses = isTabletPortrait
-                ? 'w-[52px] h-[52px] rounded-2xl'
-                : 'w-10 h-10 sm:w-11 sm:h-11 lg:w-[50px] lg:h-[50px] xl:w-[56px] xl:h-[56px] rounded-xl xl:rounded-2xl';
+                ? 'w-[50px] h-[50px] rounded-2xl'
+                : isAgendaBusy
+                  ? 'w-10 h-10 sm:w-11 sm:h-11 lg:w-[54px] lg:h-[54px] rounded-xl lg:rounded-2xl'
+                  : 'w-10 h-10 sm:w-12 sm:h-12 lg:w-[60px] lg:h-[60px] rounded-xl lg:rounded-2xl';
 
               const iconSvgClasses = isTabletPortrait
-                ? 'w-7 h-7'
-                : 'w-6 h-6 sm:w-6 sm:h-6 lg:w-7 lg:h-7 xl:w-8 xl:h-8';
+                ? 'w-6 h-6'
+                : isAgendaBusy
+                  ? 'w-[22px] h-[22px] sm:w-6 sm:h-6 lg:w-7 lg:h-7'
+                  : 'w-6 h-6 sm:w-6 sm:h-6 lg:w-8 lg:h-8';
 
               const titleClasses = isTabletPortrait
-                ? 'text-[15px]'
-                : 'text-[12.5px] sm:text-[14px] lg:text-[14.5px] xl:text-[15.5px]';
+                ? 'text-[14.5px]'
+                : 'text-[12.5px] sm:text-[14px] lg:text-[15.5px] xl:text-[16px]';
 
               const cornerPosClasses = isTabletPortrait
-                ? 'top-3 right-3'
-                : 'top-2 right-2 sm:top-2.5 sm:right-2.5 lg:top-3 lg:right-3';
+                ? 'top-2.5 right-2.5'
+                : 'top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 lg:top-3 lg:right-3';
 
               return (
                 <div
                   className={
                     isTabletPortrait
-                      ? 'grid grid-cols-4 gap-3.5'
-                      : 'grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3 lg:gap-3.5 xl:gap-4'
+                      ? 'flex-1 grid grid-cols-4 auto-rows-fr gap-2.5'
+                      : 'flex-1 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 auto-rows-fr gap-2 sm:gap-2.5 lg:gap-3.5'
                   }
                 >
                   <AnimatePresence mode="popLayout" initial={false}>
@@ -498,16 +517,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           )}
         </section>
 
-        {/* Quiet Secondary Operational Strip: Agenda */}
+        {/* Quiet Adaptive Secondary Strip: Agenda (auto-adjusts space with Functions) */}
         {hasAgendaAccess && (
           <section
             aria-label="Agenda"
-            className={`${
-              isTabletPortrait ? 'pt-3' : 'pt-2.5 sm:pt-3'
-            } border-t border-white/[0.08]`}
+            className="shrink-0 pt-2 border-t border-white/[0.07]"
           >
             <HomeAgendaPreview
               onOpenAgenda={() => onNavigate('agenda')}
+              onDensityChange={(nextDensity) => setAgendaDensity(nextDensity)}
               className="max-w-none"
               compact
             />
@@ -515,21 +533,21 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         )}
       </main>
 
-      {/* Minimalist Institutional Glass Footer */}
-      <footer className="no-print siscom-liquid-bar relative z-10 mt-auto border-t border-white/[0.09]">
+      {/* Minimalist Institutional Glass Footer (compact clearance for floating Efetivo button) */}
+      <footer className="no-print siscom-liquid-bar relative z-10 shrink-0 mt-auto border-t border-white/[0.09]">
         <div
-          className={`w-full flex items-center justify-between gap-2 text-xs text-[#95A49B] ${
+          className={`w-full flex items-center justify-between gap-1.5 text-[11px] sm:text-xs text-[#95A49B] ${
             isTabletPortrait
-              ? 'max-w-none px-4 py-2.5 pr-20 flex-row'
-              : 'max-w-[1380px] mx-auto px-3 sm:px-6 lg:px-8 pt-2.5 pb-20 md:py-2.5 flex-col md:flex-row'
+              ? 'max-w-none px-4 py-2 pr-20 flex-row'
+              : 'max-w-[1440px] mx-auto px-3 pr-16 sm:px-5 lg:px-7 py-2 sm:py-2 flex-col sm:flex-row'
           }`}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <img
               src={BATTALION_CREST_SRC}
               alt=""
               aria-hidden="true"
-              className="h-5 w-auto object-contain shrink-0 select-none"
+              className="h-4 sm:h-5 w-auto object-contain shrink-0 select-none"
             />
             <span className="font-display font-semibold tracking-wider text-[#E8EEEA]">
               SISCOM
@@ -540,11 +558,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <span>1º BI Mec (Es)</span>
           </div>
 
-          <p className="italic text-[11.5px] text-[#BFB6A2] text-center">
+          <p className="hidden sm:block italic text-[11px] text-[#BFB6A2] text-center">
             “Sozinhos vamos mais rápido, mas juntos vamos mais longe.”
           </p>
 
-          <div className="flex items-center gap-2 text-[#8E9D95]">
+          <div className="flex items-center gap-1.5 text-[#8E9D95]">
             <span>Seção de Comunicação Social</span>
             <span aria-hidden="true" className="text-[#C9A961]/45">
               ·

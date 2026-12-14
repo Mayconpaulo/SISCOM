@@ -82,20 +82,50 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
 
 export const OfflineIndicator: React.FC = () => {
   const isOnline = useOnlineStatus();
+  const wasOfflineRef = React.useRef(false);
+  const [justReconnected, setJustReconnected] = useState(false);
+
+  React.useEffect(() => {
+    if (!isOnline) {
+      wasOfflineRef.current = true;
+      setJustReconnected(false);
+      return;
+    }
+    if (wasOfflineRef.current) {
+      wasOfflineRef.current = false;
+      setJustReconnected(true);
+      const timer = window.setTimeout(() => setJustReconnected(false), 2400);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isOnline]);
+
+  const showBanner = !isOnline || justReconnected;
 
   return (
     <AnimatePresence>
-      {!isOnline && (
+      {showBanner && (
         <motion.div
+          key={!isOnline ? 'offline' : 'reconnected'}
           role="status"
-          initial={{ opacity: 0, y: 12 }}
+          aria-live="polite"
+          initial={{ opacity: 0, y: -24 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 10 }}
-          transition={{ duration: 0.22, ease: SISCOM_EASE }}
-          className="fixed bottom-20 md:bottom-4 left-4 z-40 flex items-center gap-2 rounded-lg bg-[#221D12]/95 backdrop-blur-md border border-[#C29B56]/45 px-3.5 py-2 text-xs font-medium text-[#F0D69A] shadow-xl"
+          exit={{ opacity: 0, y: -20 }}
+          transition={{ duration: 0.2, ease: SISCOM_EASE }}
+          className={`no-print fixed top-0 inset-x-0 z-[130] px-3 py-1.5 text-center text-[11.5px] font-medium backdrop-blur-md border-b flex items-center justify-center gap-2 shadow-lg ${
+            !isOnline
+              ? 'bg-[#221B0F]/95 border-[#D8B46E]/45 text-[#F6DFA8]'
+              : 'bg-[#0F241A]/95 border-[#83B499]/45 text-[#CBEFD9]'
+          }`}
         >
-          <WifiOff className="w-3.5 h-3.5 shrink-0" />
-          <span>Modo offline</span>
+          {!isOnline ? (
+            <>
+              <WifiOff className="w-3.5 h-3.5 shrink-0 text-[#E5C17B]" />
+              <span>Sem conexão — alterações sincronizam ao reconectar</span>
+            </>
+          ) : (
+            <span>Conexão restabelecida</span>
+          )}
         </motion.div>
       )}
     </AnimatePresence>

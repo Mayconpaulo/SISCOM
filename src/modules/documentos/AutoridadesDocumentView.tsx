@@ -16,8 +16,10 @@ import { useAuth } from '../../core/auth/AuthContext';
 import { logActivity } from '../../core/audit/activityLogger';
 import {
   ElasticScrollContainer,
+  HorizontalFadeStrip,
   SiscomActionMenu,
   SiscomAlert,
+  SiscomCopyButton,
   SiscomModal,
   SiscomPulseButton,
   SiscomSpinner,
@@ -754,6 +756,43 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                 </select>
               </div>
             </div>
+
+            {availableCategories.length > 1 && (
+              <HorizontalFadeStrip
+                ariaLabel="Atalho de categorias"
+                fadeFromClass="from-[#101A15]"
+                innerClassName="gap-1.5 pt-2.5 mt-2.5 border-t border-white/[0.06]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  className={`shrink-0 min-h-[32px] px-2.5 rounded-lg text-[11.5px] font-medium border transition-colors cursor-pointer ${
+                    selectedCategory === 'all'
+                      ? 'bg-[#2D5A43]/80 border-[#83B499]/55 text-white'
+                      : 'bg-black/25 border-white/[0.09] text-[#A2B3AA] hover:text-white hover:border-white/20'
+                  }`}
+                >
+                  Todas ({allEntries.length})
+                </button>
+                {availableCategories.map((cat) => {
+                  const active = selectedCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat)}
+                      className={`shrink-0 min-h-[32px] px-2.5 rounded-lg text-[11.5px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-[#2D5A43]/80 border-[#83B499]/55 text-white'
+                          : 'bg-black/25 border-white/[0.09] text-[#A2B3AA] hover:text-white hover:border-white/20'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </HorizontalFadeStrip>
+            )}
           </div>
 
           <AnimatePresence>
@@ -829,12 +868,18 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                           <th className="py-2.5 px-3 w-[23%]">Posto / Graduação / Cargo</th>
                           <th className="py-2.5 px-3 w-[30%]">Nome</th>
                           <th className="py-2.5 px-3">Função</th>
-                          <th className="py-2.5 pl-2 pr-5 w-16 text-right">Ação</th>
+                          <th className="py-2.5 pl-2 pr-5 w-24 text-right">Ações</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/[0.06] text-[13px]">
                         {group.entries.map((entry) => {
                           screenRowCounter += 1;
+                          const copyLine = [
+                            [entry.rank, entry.name].filter(Boolean).join(' '),
+                            entry.role,
+                          ]
+                            .filter(Boolean)
+                            .join(' — ');
                           return (
                             <tr
                               key={entry.id}
@@ -854,18 +899,27 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                                 {highlightMatch(entry.role || '—', searchScope === 'name' || searchScope === 'rank' ? '' : searchTerm)}
                               </td>
                               <td className="py-2.5 pl-2 pr-5 text-right align-top">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openEditEntryModal(entry);
-                                  }}
-                                  aria-label={`Editar ${entry.name}`}
-                                  title="Editar registro"
-                                  className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-[#83B499] hover:text-[#E5C17B] hover:bg-white/[0.07] transition-colors cursor-pointer"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
+                                <div className="inline-flex items-center justify-end gap-1">
+                                  <SiscomCopyButton
+                                    iconOnly
+                                    text={copyLine}
+                                    title={`Copiar dados de ${entry.name}`}
+                                    aria-label={`Copiar dados de ${entry.name}`}
+                                    className="!min-h-[32px] !min-w-[32px] !w-8 !h-8 !border-transparent hover:!bg-white/[0.07]"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openEditEntryModal(entry);
+                                    }}
+                                    aria-label={`Editar ${entry.name}`}
+                                    title="Editar registro"
+                                    className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-[#83B499] hover:text-[#E5C17B] hover:bg-white/[0.07] transition-colors cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -876,29 +930,58 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
 
                   {/* Mobile Compact Stacked List */}
                   <div className="md:hidden divide-y divide-white/[0.07]">
-                    {group.entries.map((entry) => (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        onClick={() => openEditEntryModal(entry)}
-                        className="w-full text-left px-3.5 py-3 space-y-1 hover:bg-[#2D5A43]/18 active:bg-[#2D5A43]/28 transition-colors cursor-pointer block min-w-0"
-                      >
-                        <div className="flex items-start justify-between gap-2 min-w-0">
-                          <span className="text-[11.5px] font-medium text-[#83B499] leading-snug break-words min-w-0 flex-1">
-                            {highlightMatch(entry.rank || 'Sem posto/cargo', searchScope === 'name' || searchScope === 'role' ? '' : searchTerm)}
-                          </span>
-                          <Edit3 className="w-3.5 h-3.5 text-[#7F978B] shrink-0 mt-0.5" />
-                        </div>
-                        <p className="text-[13.5px] font-semibold text-[#EEF3F0] leading-snug break-words">
-                          {highlightMatch(entry.name, searchScope === 'role' || searchScope === 'rank' ? '' : searchTerm)}
-                        </p>
-                        {entry.role && (
-                          <p className="text-xs text-[#B6C5BD] leading-relaxed break-words">
-                            {highlightMatch(entry.role, searchScope === 'name' || searchScope === 'rank' ? '' : searchTerm)}
+                    {group.entries.map((entry) => {
+                      const copyLine = [
+                        [entry.rank, entry.name].filter(Boolean).join(' '),
+                        entry.role,
+                      ]
+                        .filter(Boolean)
+                        .join(' — ');
+                      return (
+                        <div
+                          key={entry.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => openEditEntryModal(entry)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              openEditEntryModal(entry);
+                            }
+                          }}
+                          className="w-full text-left px-3.5 py-3 space-y-1 hover:bg-[#2D5A43]/18 active:bg-[#2D5A43]/28 transition-colors cursor-pointer block min-w-0"
+                        >
+                          <div className="flex items-start justify-between gap-2 min-w-0">
+                            <span className="text-[11.5px] font-medium text-[#83B499] leading-snug break-words min-w-0 flex-1 pt-0.5">
+                              {highlightMatch(entry.rank || 'Sem posto/cargo', searchScope === 'name' || searchScope === 'role' ? '' : searchTerm)}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0 -my-1 -mr-1">
+                              <SiscomCopyButton
+                                iconOnly
+                                text={copyLine}
+                                title={`Copiar dados de ${entry.name}`}
+                                aria-label={`Copiar dados de ${entry.name}`}
+                                className="!min-h-[34px] !min-w-[34px] !w-[34px] !h-[34px] !border-transparent"
+                              />
+                              <span
+                                aria-hidden="true"
+                                className="w-7 h-7 inline-flex items-center justify-center text-[#7F978B]"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </span>
+                            </div>
+                          </div>
+                          <p className="text-[13.5px] font-semibold text-[#EEF3F0] leading-snug break-words">
+                            {highlightMatch(entry.name, searchScope === 'role' || searchScope === 'rank' ? '' : searchTerm)}
                           </p>
-                        )}
-                      </button>
-                    ))}
+                          {entry.role && (
+                            <p className="text-xs text-[#B6C5BD] leading-relaxed break-words">
+                              {highlightMatch(entry.role, searchScope === 'name' || searchScope === 'rank' ? '' : searchTerm)}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </section>
               ))}

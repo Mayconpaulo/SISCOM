@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronRight,
@@ -41,6 +41,7 @@ import {
   SiscomSectionHeader,
   useSavePulse,
 } from './ui';
+import { useSiscomSaveShortcut, useUnsavedLeaveGuard } from './UndoToastContext';
 
 interface ModuleArchivePanelProps<TPayload> {
   moduleKind: ArchiveModuleKind;
@@ -126,6 +127,36 @@ export function ModuleArchivePanel<TPayload>({
     }
   }, [currentFolderId, folders]);
 
+  // Subtle dirty-state tracking for currently open saved document
+  const currentPayloadSnapshot = (() => {
+    try {
+      return JSON.stringify(getCurrentPayload());
+    } catch {
+      return '';
+    }
+  })();
+
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
+  const lastTrackedDocIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!activeDocId) {
+      lastTrackedDocIdRef.current = null;
+      setSavedSnapshot(null);
+      return;
+    }
+    if (lastTrackedDocIdRef.current !== activeDocId) {
+      lastTrackedDocIdRef.current = activeDocId;
+      setSavedSnapshot(currentPayloadSnapshot);
+    }
+  }, [activeDocId, currentPayloadSnapshot]);
+
+  const hasUnsavedChanges = Boolean(
+    activeDocId && savedSnapshot !== null && savedSnapshot !== currentPayloadSnapshot
+  );
+
+  useUnsavedLeaveGuard(hasUnsavedChanges);
+
   const breadcrumb = useMemo(
     () => buildModuleFolderBreadcrumb(folders, currentFolderId),
     [folders, currentFolderId]
@@ -190,6 +221,7 @@ export function ModuleArchivePanel<TPayload>({
         summary: getSummary(),
         payload: getCurrentPayload(),
       });
+      setSavedSnapshot(currentPayloadSnapshot);
       onActiveDocChange({ id: saved.id, title: saved.title, folderId: saved.folderId });
       triggerQuickSavedPulse();
       onNotify?.(`"${saved.title}" atualizado com sucesso.`);
@@ -199,6 +231,11 @@ export function ModuleArchivePanel<TPayload>({
       setSaving(false);
     }
   };
+
+  useSiscomSaveShortcut(() => {
+    if (saving) return;
+    void handleQuickUpdateActive();
+  }, !showSaveForm);
 
   const handleConfirmSaveAs = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -212,6 +249,8 @@ export function ModuleArchivePanel<TPayload>({
         summary: getSummary(),
         payload: getCurrentPayload(),
       });
+      lastTrackedDocIdRef.current = saved.id;
+      setSavedSnapshot(currentPayloadSnapshot);
       onActiveDocChange({ id: saved.id, title: saved.title, folderId: saved.folderId });
       setCurrentFolderId(saved.folderId);
       triggerSaveAsPulse();
@@ -349,8 +388,14 @@ export function ModuleArchivePanel<TPayload>({
           <div className="rounded-xl bg-[#1A3828]/50 border border-[#7CB698]/35 p-2.5 space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-[10px] uppercase tracking-[0.06em] text-[#9BC9AE] font-semibold">
-                  Aberto agora
+                <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.06em] font-semibold">
+                  <span className="text-[#9BC9AE]">Aberto agora</span>
+                  {hasUnsavedChanges && (
+                    <span className="inline-flex items-center gap-1 normal-case tracking-normal font-medium text-[#E7C580]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#E7C580]" aria-hidden="true" />
+                      Não salvo
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs font-medium text-white truncate mt-0.5" title={activeDocTitle}>
                   {activeDocTitle}
@@ -378,12 +423,13 @@ export function ModuleArchivePanel<TPayload>({
                 disabled={saving}
                 loading={saving}
                 confirmed={quickSavedPulse}
+                spinnerTone={hasUnsavedChanges ? 'olive' : 'light'}
                 icon={<Save className="w-3.5 h-3.5 shrink-0" />}
-                label="Atualizar"
+                label={hasUnsavedChanges ? 'Salvar' : 'Atualizar'}
                 loadingLabel="Salvando..."
                 confirmedLabel="Atualizado"
                 onClick={() => void handleQuickUpdateActive()}
-                className="siscom-btn-primary siscom-btn-sm"
+                className={`${hasUnsavedChanges ? 'siscom-btn-gold' : 'siscom-btn-primary'} siscom-btn-sm`}
               />
               <button
                 type="button"
