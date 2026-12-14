@@ -30,7 +30,6 @@ import {
 } from '../modules/registry';
 import {
   CREST_LAYOUT_TRANSITION,
-  FREQUENT_MODULE_IDS,
   MODULE_EXPAND_TRANSITION,
   MODULE_LOCKUP_TRANSITION,
 } from '../shared/motion';
@@ -259,8 +258,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             <PWAInstallButton compact />
 
             {!isTabletPortrait && (
-              <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.07] text-xs text-[#CFDAD3] whitespace-nowrap">
-                <User className="w-3.5 h-3.5 text-[#D8B268] shrink-0" aria-hidden="true" />
+              <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl siscom-liquid-chip text-xs text-[#D8E2DC] whitespace-nowrap">
+                <User className="w-3.5 h-3.5 text-[#DFBC75] shrink-0" aria-hidden="true" />
                 <span className="max-w-[148px] truncate font-medium">{account.displayName}</span>
               </div>
             )}
@@ -435,11 +434,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   <AnimatePresence mode="popLayout" initial={false}>
                     {filteredCards.map((card, idx) => {
                       const isHighlighted = Boolean(normalizedQuery) && idx === highlightedIdx;
-                      const isFrequent = FREQUENT_MODULE_IDS.has(card.id);
+                      const isInternal = !card.externalUrl;
 
                       const cardInner = (
                         <>
-                          {!isFrequent && (
+                          {isInternal && (
                             <motion.div
                               layoutId={`module-surface-${card.id}`}
                               transition={MODULE_EXPAND_TRANSITION}
@@ -464,7 +463,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           </span>
 
                           <motion.div
-                            layoutId={isFrequent ? undefined : `module-icon-${card.id}`}
+                            layoutId={isInternal ? `module-icon-${card.id}` : undefined}
                             transition={MODULE_LOCKUP_TRANSITION}
                             className={`relative z-10 siscom-icon-vessel shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${iconVesselClasses}`}
                           >
@@ -473,7 +472,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
                           <div className="relative z-10 w-full min-w-0 px-0.5">
                             <motion.span
-                              layoutId={isFrequent ? undefined : `module-title-${card.id}`}
+                              layoutId={isInternal ? `module-title-${card.id}` : undefined}
                               transition={MODULE_LOCKUP_TRANSITION}
                               className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-tight text-center truncate ${titleClasses}`}
                             >

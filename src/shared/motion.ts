@@ -15,26 +15,14 @@ export const SISCOM_DURATIONS = {
   pulse: 0.25,
   ui: 0.2,
   modal: 0.2,
-  cardExpand: 0.24,
+  cardExpand: 0.2,
+  moduleContent: 0.19,
   maskReveal: 0.34,
   elasticReturn: 0.26,
 } as const;
 
 /** Rule 6: Unified modal/dialog/sheet scrim (~60% dark + light blur) */
 export const SISCOM_MODAL_SCRIM_CLASS = 'bg-[#040706]/62 backdrop-blur-md';
-
-/** Rule 7: Frequently used modules open instantaneously with zero entry animation delay */
-export const FREQUENT_MODULE_IDS = new Set<string>([
-  'agenda',
-  'documentos',
-  'cartoes',
-  'referencia',
-  'roteiros',
-]);
-
-export const INSTANT_TRANSITION: Transition = {
-  duration: 0,
-};
 
 /** Snappy Spring: buttons, tabs, segmented indicators, toggles */
 export const SPRING_SNAPPY: Transition = {
@@ -84,11 +72,16 @@ export const MODULE_EXPAND_TRANSITION: Transition = {
   ease: SISCOM_EASE,
 };
 
+export const MODULE_CONTENT_TRANSITION: Transition = {
+  duration: SISCOM_DURATIONS.moduleContent,
+  ease: SISCOM_EASE,
+};
+
 export const MODULE_LOCKUP_TRANSITION: Transition = {
   type: 'spring',
-  stiffness: 350,
-  damping: 31,
-  mass: 0.78,
+  stiffness: 420,
+  damping: 34,
+  mass: 0.72,
 };
 
 /** Rule 1: Pulse-to-confirm subtle scale bump (~250ms) */

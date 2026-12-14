@@ -83,6 +83,91 @@
     --dur-panel: 260ms;
     --dur-pulse: 250ms;
     --dur-reveal: 340ms;
+
+    /* Adaptive Liquid Glass Optical Tokens — Ultra-Clear Smoked Glass (locked 60fps GPU) */
+    --glass-blur-bar: 10px;
+    --glass-blur-card: 7px;
+    --glass-blur-elevated: 14px;
+    --glass-blur-control: 2px;
+    --glass-blur-sub: 5px;
+    --glass-sat: 140%;
+    --glass-sat-elevated: 150%;
+    --glass-bright: 0.99;
+    --glass-bright-elevated: 0.99;
+    --glass-card-bg-top: rgba(10, 24, 16, 0.22);
+    --glass-card-bg-mid: rgba(5, 12, 8, 0.26);
+    --glass-card-bg-end: rgba(2, 6, 4, 0.42);
+    --glass-home-card-top: rgba(8, 18, 12, 0.26);
+    --glass-home-card-mid: rgba(4, 10, 7, 0.30);
+    --glass-home-card-end: rgba(2, 5, 3, 0.46);
+    --glass-sub-bg-top: rgba(8, 20, 14, 0.20);
+    --glass-sub-bg-mid: rgba(4, 10, 7, 0.24);
+    --glass-sub-bg-end: rgba(2, 6, 4, 0.38);
+    --glass-bar-bg-top: rgba(8, 18, 12, 0.36);
+    --glass-bar-bg-mid: rgba(4, 10, 7, 0.42);
+    --glass-bar-bg-end: rgba(2, 5, 3, 0.56);
+    --glass-elevated-bg-top: rgba(10, 22, 15, 0.60);
+    --glass-elevated-bg-mid: rgba(5, 12, 8, 0.66);
+    --glass-elevated-bg-end: rgba(2, 6, 4, 0.78);
+    --glass-rim-opacity: 0.5;
+  }
+
+  /* Mid-range mobile/tablet tier: clear smoked glass at steady 60fps */
+  html[data-siscom-glass-tier="medium"] {
+    --glass-blur-bar: 7px;
+    --glass-blur-card: 5px;
+    --glass-blur-elevated: 10px;
+    --glass-blur-control: 1.5px;
+    --glass-blur-sub: 3.5px;
+    --glass-sat: 132%;
+    --glass-sat-elevated: 142%;
+    --glass-bright: 0.99;
+    --glass-bright-elevated: 0.99;
+    --glass-card-bg-top: rgba(10, 24, 16, 0.28);
+    --glass-card-bg-mid: rgba(5, 12, 8, 0.34);
+    --glass-card-bg-end: rgba(2, 6, 4, 0.50);
+    --glass-home-card-top: rgba(8, 18, 12, 0.32);
+    --glass-home-card-mid: rgba(4, 10, 7, 0.38);
+    --glass-home-card-end: rgba(2, 5, 3, 0.54);
+    --glass-sub-bg-top: rgba(8, 20, 14, 0.26);
+    --glass-sub-bg-mid: rgba(4, 10, 7, 0.32);
+    --glass-sub-bg-end: rgba(2, 6, 4, 0.46);
+    --glass-bar-bg-top: rgba(8, 18, 12, 0.44);
+    --glass-bar-bg-mid: rgba(4, 10, 7, 0.50);
+    --glass-bar-bg-end: rgba(2, 5, 3, 0.64);
+    --glass-elevated-bg-top: rgba(10, 22, 15, 0.68);
+    --glass-elevated-bg-mid: rgba(5, 12, 8, 0.74);
+    --glass-elevated-bg-end: rgba(2, 6, 4, 0.84);
+    --glass-rim-opacity: 0.45;
+  }
+
+  /* Lightweight tier: entry-level phones, Save-Data, or reduced transparency */
+  html[data-siscom-glass-tier="low"] {
+    --glass-blur-bar: 4px;
+    --glass-blur-card: 0px;
+    --glass-blur-elevated: 6px;
+    --glass-blur-control: 0px;
+    --glass-blur-sub: 0px;
+    --glass-sat: 115%;
+    --glass-sat-elevated: 120%;
+    --glass-bright: 1;
+    --glass-bright-elevated: 1;
+    --glass-card-bg-top: rgba(8, 18, 12, 0.60);
+    --glass-card-bg-mid: rgba(5, 10, 7, 0.68);
+    --glass-card-bg-end: rgba(2, 5, 3, 0.80);
+    --glass-home-card-top: rgba(8, 18, 12, 0.64);
+    --glass-home-card-mid: rgba(4, 10, 7, 0.72);
+    --glass-home-card-end: rgba(2, 5, 3, 0.84);
+    --glass-sub-bg-top: rgba(8, 18, 12, 0.60);
+    --glass-sub-bg-mid: rgba(4, 10, 7, 0.68);
+    --glass-sub-bg-end: rgba(2, 5, 3, 0.80);
+    --glass-bar-bg-top: rgba(6, 14, 10, 0.72);
+    --glass-bar-bg-mid: rgba(4, 9, 6, 0.80);
+    --glass-bar-bg-end: rgba(2, 5, 3, 0.88);
+    --glass-elevated-bg-top: rgba(8, 18, 12, 0.82);
+    --glass-elevated-bg-mid: rgba(4, 10, 7, 0.88);
+    --glass-elevated-bg-end: rgba(2, 5, 3, 0.94);
+    --glass-rim-opacity: 0.35;
   }
 
   html {
@@ -140,58 +225,66 @@
   }
 }
 
-/* ── Modern Glass Surfaces (shadcn + 21st.dev + M3 Expressive Elevation) ── */
+/* ── Adaptive Liquid Glass Surfaces (Discreet Smoked Glass — Zero Luminous Borders) ── */
 
 .metal-surface,
 .siscom-card {
+  position: relative;
   border-radius: 18px;
   background: linear-gradient(
-    158deg,
-    rgba(255, 251, 240, 0.068) 0%,
-    rgba(13, 21, 17, 0.58) 44%,
-    rgba(8, 13, 11, 0.74) 100%
+    180deg,
+    var(--glass-card-bg-top) 0%,
+    var(--glass-card-bg-mid) 44%,
+    var(--glass-card-bg-end) 100%
   );
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
-  backdrop-filter: blur(24px) saturate(165%);
-  border: 1px solid rgba(235, 224, 200, 0.13);
+  -webkit-backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  border: 1px solid rgba(160, 200, 176, 0.10);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.2),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.36),
-    0 20px 44px -22px rgba(0, 0, 0, 0.78);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 14px 32px -18px rgba(0, 0, 0, 0.72);
+}
+
+@media (min-width: 1024px) {
+  .metal-surface.lg\:bg-transparent {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: transparent;
+    box-shadow: none;
+  }
 }
 
 .metal-elevated {
+  position: relative;
   background: linear-gradient(
-    152deg,
-    rgba(255, 250, 238, 0.095) 0%,
-    rgba(15, 24, 20, 0.76) 42%,
-    rgba(8, 13, 11, 0.9) 100%
+    180deg,
+    var(--glass-elevated-bg-top) 0%,
+    var(--glass-elevated-bg-mid) 40%,
+    var(--glass-elevated-bg-end) 100%
   );
-  -webkit-backdrop-filter: blur(30px) saturate(175%);
-  backdrop-filter: blur(30px) saturate(175%);
-  border: 1px solid rgba(226, 198, 138, 0.22);
+  -webkit-backdrop-filter: blur(var(--glass-blur-elevated)) saturate(var(--glass-sat-elevated)) brightness(var(--glass-bright-elevated));
+  backdrop-filter: blur(var(--glass-blur-elevated)) saturate(var(--glass-sat-elevated)) brightness(var(--glass-bright-elevated));
+  border: 1px solid rgba(160, 200, 176, 0.13);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.26),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.42),
-    0 28px 64px -20px rgba(0, 0, 0, 0.88);
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 24px 56px -18px rgba(0, 0, 0, 0.86);
 }
 
 .tactical-plate {
   position: relative;
   overflow: hidden;
   background: linear-gradient(
-    152deg,
-    rgba(255, 250, 236, 0.08) 0%,
-    rgba(18, 29, 23, 0.5) 48%,
-    rgba(9, 14, 12, 0.68) 100%
+    180deg,
+    var(--glass-card-bg-top) 0%,
+    var(--glass-card-bg-mid) 44%,
+    var(--glass-card-bg-end) 100%
   );
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  backdrop-filter: blur(22px) saturate(165%);
-  border: 1px solid rgba(235, 214, 170, 0.18);
+  -webkit-backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  border: 1px solid rgba(160, 200, 176, 0.11);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.22),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.4),
-    0 16px 34px -16px rgba(0, 0, 0, 0.72);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 12px 26px -16px rgba(0, 0, 0, 0.70);
   transition:
     transform var(--dur-micro) var(--ease-siscom),
     border-color var(--dur-micro) var(--ease-siscom),
@@ -202,61 +295,60 @@
 @media (hover: hover) {
   .tactical-plate:hover {
     background: linear-gradient(
-      152deg,
-      rgba(255, 248, 230, 0.125) 0%,
-      rgba(26, 44, 34, 0.6) 48%,
-      rgba(12, 19, 15, 0.74) 100%
+      180deg,
+      rgba(16, 40, 26, 0.30) 0%,
+      rgba(7, 18, 12, 0.34) 48%,
+      rgba(3, 8, 5, 0.48) 100%
     );
-    border-color: rgba(214, 179, 108, 0.54);
+    border-color: rgba(212, 180, 114, 0.28);
     box-shadow:
-      inset 0 1px 1px rgba(255, 250, 236, 0.34),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.44),
-      0 22px 40px -16px rgba(0, 0, 0, 0.8);
+      inset 0 1px 0 rgba(255, 255, 255, 0.09),
+      0 18px 34px -16px rgba(0, 0, 0, 0.78);
   }
 }
 
 .tactical-plate:active {
   transform: scale(0.98);
-  border-color: rgba(214, 179, 108, 0.68);
+  border-color: rgba(212, 180, 114, 0.42);
 }
 
 .siscom-liquid-bar {
   background: linear-gradient(
     180deg,
-    rgba(255, 250, 236, 0.048) 0%,
-    rgba(10, 16, 13, 0.72) 48%,
-    rgba(7, 11, 9, 0.82) 100%
+    var(--glass-bar-bg-top) 0%,
+    var(--glass-bar-bg-mid) 44%,
+    var(--glass-bar-bg-end) 100%
   );
-  -webkit-backdrop-filter: blur(26px) saturate(170%);
-  backdrop-filter: blur(26px) saturate(170%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.12),
-    0 12px 32px -18px rgba(0, 0, 0, 0.78);
+    inset 0 -1px 0 rgba(160, 200, 176, 0.09),
+    0 12px 28px -18px rgba(0, 0, 0, 0.76);
 }
 
 @media (min-width: 1024px) {
   .siscom-liquid-sidebar {
     background: linear-gradient(
       180deg,
-      rgba(255, 250, 236, 0.036) 0%,
-      rgba(9, 15, 12, 0.56) 40%,
-      rgba(7, 11, 9, 0.68) 100%
+      rgba(8, 20, 14, 0.26) 0%,
+      rgba(4, 10, 7, 0.30) 44%,
+      rgba(2, 5, 3, 0.44) 100%
     );
-    -webkit-backdrop-filter: blur(24px) saturate(160%);
-    backdrop-filter: blur(24px) saturate(160%);
-    box-shadow: inset -1px 0 0 rgba(255, 250, 236, 0.07);
+    -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+    backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+    box-shadow: inset -1px 0 0 rgba(160, 200, 176, 0.09);
   }
 
   .siscom-liquid-sidebar-right {
     background: linear-gradient(
       180deg,
-      rgba(255, 250, 236, 0.036) 0%,
-      rgba(9, 15, 12, 0.56) 40%,
-      rgba(7, 11, 9, 0.68) 100%
+      rgba(8, 20, 14, 0.26) 0%,
+      rgba(4, 10, 7, 0.30) 44%,
+      rgba(2, 5, 3, 0.44) 100%
     );
-    -webkit-backdrop-filter: blur(24px) saturate(160%);
-    backdrop-filter: blur(24px) saturate(160%);
-    box-shadow: inset 1px 0 0 rgba(255, 250, 236, 0.07);
+    -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+    backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+    box-shadow: inset 1px 0 0 rgba(160, 200, 176, 0.09);
   }
 }
 
@@ -272,12 +364,12 @@
   align-items: center;
   background: linear-gradient(
     180deg,
-    rgba(255, 250, 236, 0.055) 0%,
-    rgba(10, 16, 13, 0.86) 46%,
-    rgba(7, 11, 9, 0.95) 100%
+    rgba(8, 18, 12, 0.40) 0%,
+    rgba(4, 10, 7, 0.46) 44%,
+    rgba(2, 6, 4, 0.60) 100%
   );
-  -webkit-backdrop-filter: blur(26px) saturate(165%);
-  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
 }
 
 .siscom-tablet-bar select.siscom-input,
@@ -289,14 +381,14 @@
 
 .siscom-tablet-bar-top {
   box-shadow:
-    inset 0 -1px 0 rgba(255, 250, 236, 0.09),
-    0 12px 26px -16px rgba(0, 0, 0, 0.84);
+    inset 0 -1px 0 rgba(160, 200, 176, 0.10),
+    0 12px 24px -16px rgba(0, 0, 0, 0.76);
 }
 
 .siscom-tablet-bar-bottom {
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.11),
-    0 -12px 26px -16px rgba(0, 0, 0, 0.84);
+    inset 0 1px 0 rgba(160, 200, 176, 0.10),
+    0 -12px 24px -16px rgba(0, 0, 0, 0.76);
 }
 
 @media (min-width: 600px) and (max-width: 1366px) and (orientation: portrait) {
@@ -306,19 +398,20 @@
 }
 
 .siscom-liquid-subcard {
+  position: relative;
   border-radius: 0.875rem;
   background: linear-gradient(
-    160deg,
-    rgba(255, 250, 236, 0.044) 0%,
-    rgba(11, 18, 14, 0.56) 54%,
-    rgba(7, 12, 10, 0.72) 100%
+    180deg,
+    var(--glass-sub-bg-top) 0%,
+    var(--glass-sub-bg-mid) 44%,
+    var(--glass-sub-bg-end) 100%
   );
-  -webkit-backdrop-filter: blur(18px) saturate(155%);
-  backdrop-filter: blur(18px) saturate(155%);
-  border: 1px solid rgba(235, 224, 200, 0.11);
+  -webkit-backdrop-filter: blur(var(--glass-blur-sub)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  backdrop-filter: blur(var(--glass-blur-sub)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  border: 1px solid rgba(160, 200, 176, 0.09);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.11),
-    0 8px 20px -16px rgba(0, 0, 0, 0.65);
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 8px 20px -14px rgba(0, 0, 0, 0.62);
 }
 
 .metallic-wordmark {
@@ -329,28 +422,27 @@
   filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.72));
 }
 
-/* ── 21st.dev-Inspired Interactive Pointer Spotlight Module Card ────────── */
+/* ── Liquid Glass Interactive Module Cards (Clean Smoked Glass, Zero Bright Rim) ── */
 
 .siscom-home-card,
 .siscom-spotlight-card {
   --spot-x: 50%;
-  --spot-y: 0%;
+  --spot-y: 50%;
   --spot-opacity: 0;
   position: relative;
   overflow: hidden;
   background: linear-gradient(
-    160deg,
-    rgba(255, 251, 240, 0.072) 0%,
-    rgba(14, 23, 19, 0.56) 46%,
-    rgba(8, 13, 11, 0.72) 100%
+    180deg,
+    var(--glass-home-card-top) 0%,
+    var(--glass-home-card-mid) 44%,
+    var(--glass-home-card-end) 100%
   );
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  backdrop-filter: blur(22px) saturate(165%);
-  border: 1px solid rgba(235, 218, 180, 0.15);
+  -webkit-backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  border: 1px solid rgba(160, 200, 176, 0.10);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 238, 0.22),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.38),
-    0 14px 30px -16px rgba(0, 0, 0, 0.68);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 12px 26px -14px rgba(0, 0, 0, 0.68);
   transition:
     transform var(--dur-micro) var(--ease-siscom),
     border-color var(--dur-micro) var(--ease-siscom),
@@ -358,6 +450,7 @@
     box-shadow var(--dur-ui) var(--ease-siscom);
 }
 
+/* Lightweight non-masked hover sheen (0 opacity at rest -> zero idle repaint cost) */
 .siscom-spotlight-card::before {
   content: "";
   position: absolute;
@@ -366,53 +459,28 @@
   border-radius: inherit;
   opacity: var(--spot-opacity);
   background: radial-gradient(
-    260px circle at var(--spot-x) var(--spot-y),
-    rgba(229, 193, 123, 0.16) 0%,
-    rgba(62, 124, 92, 0.1) 42%,
+    200px circle at var(--spot-x) var(--spot-y),
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(210, 240, 222, 0.03) 40%,
     transparent 74%
   );
   transition: opacity 200ms var(--ease-siscom);
   z-index: 1;
 }
 
-.siscom-spotlight-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  padding: 1px;
-  opacity: var(--spot-opacity);
-  background: radial-gradient(
-    200px circle at var(--spot-x) var(--spot-y),
-    rgba(240, 209, 138, 0.72),
-    rgba(131, 180, 153, 0.28) 45%,
-    transparent 76%
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  transition: opacity 200ms var(--ease-siscom);
-  z-index: 2;
-}
-
 @media (hover: hover) {
   .siscom-home-card:hover,
   .siscom-spotlight-card:hover {
     background: linear-gradient(
-      160deg,
-      rgba(255, 250, 236, 0.105) 0%,
-      rgba(20, 34, 27, 0.64) 46%,
-      rgba(10, 17, 14, 0.78) 100%
+      180deg,
+      rgba(14, 34, 22, 0.34) 0%,
+      rgba(6, 16, 10, 0.38) 44%,
+      rgba(2, 7, 4, 0.52) 100%
     );
-    border-color: rgba(224, 190, 118, 0.42);
+    border-color: rgba(212, 180, 114, 0.28);
     box-shadow:
-      inset 0 1px 0 rgba(255, 250, 238, 0.3),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.42),
-      0 20px 38px -16px rgba(0, 0, 0, 0.78),
-      0 0 0 1px rgba(224, 190, 118, 0.08);
+      inset 0 1px 0 rgba(255, 255, 255, 0.09),
+      0 18px 34px -14px rgba(0, 0, 0, 0.76);
     transform: translateY(-2.5px);
     z-index: 5;
   }
@@ -420,22 +488,28 @@
 
 .siscom-home-card:active,
 .siscom-spotlight-card:active {
-  border-color: rgba(224, 190, 118, 0.62);
+  border-color: rgba(212, 180, 114, 0.42);
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.72);
   transform: scale(0.982);
 }
 
-/* Precision architectural icon vessel inside module cards */
+/* Low-tier optimization: skip hover sheen overlay on entry-level GPUs */
+html[data-siscom-glass-tier="low"] .siscom-spotlight-card::before {
+  display: none;
+}
+
+/* Precision smoked glass icon medallion inside module cards & headers */
 .siscom-icon-vessel {
+  position: relative;
   background: linear-gradient(
-    155deg,
-    rgba(229, 193, 123, 0.14) 0%,
-    rgba(31, 61, 46, 0.28) 55%,
-    rgba(10, 17, 14, 0.62) 100%
+    180deg,
+    rgba(16, 42, 26, 0.28) 0%,
+    rgba(3, 9, 6, 0.44) 100%
   );
-  border: 1px solid rgba(224, 190, 118, 0.22);
+  border: 1px solid rgba(140, 190, 160, 0.13);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.22),
-    0 8px 18px -10px rgba(0, 0, 0, 0.72);
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 6px 14px -8px rgba(0, 0, 0, 0.56);
   transition:
     transform var(--dur-micro) var(--ease-siscom),
     border-color var(--dur-micro) var(--ease-siscom),
@@ -445,35 +519,33 @@
 
 @media (hover: hover) {
   .group:hover .siscom-icon-vessel {
-    transform: translateY(-1px) scale(1.04);
-    border-color: rgba(235, 200, 126, 0.52);
+    transform: translateY(-1px) scale(1.045);
+    border-color: rgba(218, 184, 114, 0.36);
     background: linear-gradient(
-      155deg,
-      rgba(235, 200, 126, 0.22) 0%,
-      rgba(45, 90, 67, 0.42) 55%,
-      rgba(12, 22, 17, 0.68) 100%
+      180deg,
+      rgba(24, 54, 36, 0.34) 0%,
+      rgba(5, 12, 8, 0.48) 100%
     );
     box-shadow:
-      inset 0 1px 0 rgba(255, 250, 236, 0.34),
-      0 12px 22px -10px rgba(0, 0, 0, 0.8),
-      0 0 18px -6px rgba(229, 193, 123, 0.28);
+      inset 0 1px 0 rgba(255, 248, 224, 0.12),
+      0 8px 18px -8px rgba(0, 0, 0, 0.66);
   }
 }
 
 .siscom-home-panel {
+  position: relative;
   background: linear-gradient(
-    158deg,
-    rgba(255, 250, 236, 0.052) 0%,
-    rgba(12, 20, 16, 0.58) 48%,
-    rgba(7, 12, 10, 0.74) 100%
+    180deg,
+    var(--glass-home-card-top) 0%,
+    var(--glass-home-card-mid) 44%,
+    var(--glass-home-card-end) 100%
   );
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(235, 224, 200, 0.12);
+  -webkit-backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  border: 1px solid rgba(160, 200, 176, 0.10);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.16),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.36),
-    0 16px 34px -18px rgba(0, 0, 0, 0.7);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 14px 30px -16px rgba(0, 0, 0, 0.68);
   transition:
     border-color var(--dur-micro) var(--ease-siscom),
     box-shadow var(--dur-ui) var(--ease-siscom);
@@ -481,38 +553,40 @@
 
 @media (hover: hover) {
   .siscom-home-panel:hover {
-    border-color: rgba(214, 179, 108, 0.26);
+    border-color: rgba(212, 180, 114, 0.24);
   }
 }
 
 .siscom-liquid-panel {
+  position: relative;
   background: linear-gradient(
-    158deg,
-    rgba(255, 255, 255, 0.065) 0%,
-    rgba(12, 20, 16, 0.72) 46%,
-    rgba(7, 12, 10, 0.86) 100%
+    180deg,
+    var(--glass-bar-bg-top) 0%,
+    var(--glass-card-bg-mid) 44%,
+    var(--glass-bar-bg-end) 100%
   );
-  -webkit-backdrop-filter: blur(26px) saturate(168%);
-  backdrop-filter: blur(26px) saturate(168%);
-  border: 1px solid rgba(235, 224, 200, 0.15);
+  -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  border: 1px solid rgba(160, 200, 176, 0.11);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.22),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.38),
-    0 22px 48px -18px rgba(0, 0, 0, 0.82);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 40px -18px rgba(0, 0, 0, 0.76);
 }
 
 .siscom-liquid-pill {
+  position: relative;
   background: linear-gradient(
     180deg,
-    rgba(255, 251, 240, 0.075) 0%,
-    rgba(10, 16, 13, 0.66) 100%
+    rgba(10, 26, 17, 0.24) 0%,
+    rgba(4, 12, 8, 0.30) 52%,
+    rgba(2, 6, 4, 0.42) 100%
   );
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  backdrop-filter: blur(22px) saturate(165%);
-  border: 1px solid rgba(235, 214, 170, 0.18);
+  -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat-elevated)) brightness(var(--glass-bright-elevated));
+  backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat-elevated)) brightness(var(--glass-bright-elevated));
+  border: 1px solid rgba(160, 200, 176, 0.12);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.2),
-    0 12px 28px -14px rgba(0, 0, 0, 0.66);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 10px 24px -14px rgba(0, 0, 0, 0.62);
   transition:
     border-color var(--dur-micro) var(--ease-siscom),
     box-shadow var(--dur-micro) var(--ease-siscom),
@@ -520,11 +594,61 @@
 }
 
 .siscom-liquid-pill:focus-within {
-  border-color: rgba(218, 182, 110, 0.58);
+  border-color: rgba(218, 184, 114, 0.40);
+  background: linear-gradient(
+    180deg,
+    rgba(14, 34, 22, 0.32) 0%,
+    rgba(5, 14, 9, 0.38) 52%,
+    rgba(2, 7, 4, 0.50) 100%
+  );
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 0 0 3px rgba(201, 169, 97, 0.14),
-    0 16px 34px -14px rgba(0, 0, 0, 0.72);
+    0 14px 28px -14px rgba(0, 0, 0, 0.68);
+}
+
+/* Liquid Glass Floating Circular Orb (Transparent Smoked Glass, No Glowing White Border) */
+.siscom-liquid-orb {
+  position: relative;
+  background: linear-gradient(
+    180deg,
+    rgba(26, 86, 52, 0.20) 0%,
+    rgba(8, 28, 17, 0.22) 55%,
+    rgba(2, 8, 5, 0.30) 100%
+  );
+  -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
+  backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
+  border: 1px solid rgba(190, 220, 198, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 10px 24px -8px rgba(0, 0, 0, 0.56);
+}
+
+.siscom-liquid-orb[data-open="true"] {
+  background: linear-gradient(
+    180deg,
+    rgba(34, 108, 66, 0.28) 0%,
+    rgba(10, 36, 22, 0.30) 55%,
+    rgba(3, 12, 7, 0.38) 100%
+  );
+  border-color: rgba(218, 184, 114, 0.40);
+}
+
+/* Liquid Glass Chip (header user lockup, Ctrl+K quick trigger — Transparent Glass) */
+.siscom-liquid-chip {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    rgba(20, 62, 38, 0.14) 0%,
+    rgba(6, 18, 11, 0.16) 100%
+  );
+  -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(140%);
+  backdrop-filter: blur(var(--glass-blur-control)) saturate(140%);
+  border: 1px solid rgba(160, 200, 176, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 16px -8px rgba(0, 0, 0, 0.46);
 }
 
 /* ── Standardized Internal Interactive Controls (Uniform UI/UX System) ──── */
@@ -536,15 +660,13 @@
   border-radius: 0.6875rem;
   background: linear-gradient(
     180deg,
-    rgba(6, 10, 8, 0.68) 0%,
-    rgba(10, 16, 13, 0.56) 100%
+    rgba(4, 10, 7, 0.44) 0%,
+    rgba(2, 6, 4, 0.56) 100%
   );
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  backdrop-filter: blur(16px) saturate(150%);
-  border: 1px solid rgba(235, 224, 200, 0.14);
-  box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.4),
-    0 1px 0 rgba(255, 250, 236, 0.04);
+  -webkit-backdrop-filter: blur(var(--glass-blur-sub)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-sub)) saturate(var(--glass-sat));
+  border: 1px solid rgba(160, 200, 176, 0.12);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.42);
   padding: 0.45rem 0.8rem;
   font-size: 0.8125rem;
   line-height: 1.4;
@@ -716,6 +838,145 @@ input[type="range"]:disabled {
   cursor: not-allowed;
 }
 
+input[type="range"][data-siscom-just-reset="true"]::-webkit-slider-thumb {
+  transform: scale(1.22);
+  box-shadow:
+    0 0 0 5px rgba(131, 180, 153, 0.45),
+    0 2px 10px rgba(0, 0, 0, 0.7);
+}
+
+input[type="range"][data-siscom-just-reset="true"]::-moz-range-thumb {
+  transform: scale(1.22);
+  box-shadow:
+    0 0 0 5px rgba(131, 180, 153, 0.45),
+    0 2px 10px rgba(0, 0, 0, 0.7);
+}
+
+/* Live Gentle Translucent Peek-Through While Scrubbing Any Slider on Mobile & Tablet */
+@keyframes siscom-scrub-preview-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.50;
+  }
+}
+
+@keyframes siscom-scrub-preview-out {
+  from {
+    opacity: 0.50;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+html[data-siscom-scrubbing="true"] [data-siscom-scrub-backdrop="true"] {
+  opacity: 0.42 !important;
+  backdrop-filter: blur(2px) !important;
+  -webkit-backdrop-filter: blur(2px) !important;
+  transition: opacity 460ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-siscom-scrubbing="true"][data-siscom-scrub-exiting="true"] [data-siscom-scrub-backdrop="true"] {
+  opacity: 1 !important;
+  transition: opacity 300ms ease-out;
+}
+
+html[data-siscom-scrubbing="true"] [data-siscom-scrub-active-panel="true"],
+html[data-siscom-scrubbing="true"] [data-siscom-scrub-branch="true"] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: background-color 400ms cubic-bezier(0.16, 1, 0.3, 1), border-color 400ms ease;
+}
+
+html[data-siscom-scrubbing="true"] [data-siscom-scrub-active-panel="true"]::before,
+html[data-siscom-scrubbing="true"] [data-siscom-scrub-active-panel="true"]::after,
+html[data-siscom-scrubbing="true"] [data-siscom-scrub-branch="true"]::before,
+html[data-siscom-scrubbing="true"] [data-siscom-scrub-branch="true"]::after {
+  opacity: 0 !important;
+  transition: opacity 360ms ease;
+}
+
+html[data-siscom-scrubbing="true"] [data-siscom-scrub-dim="true"] {
+  opacity: 0.14 !important;
+  pointer-events: none !important;
+  transition: opacity 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-siscom-scrubbing="true"][data-siscom-scrub-exiting="true"] [data-siscom-scrub-dim="true"] {
+  opacity: 1 !important;
+  transition: opacity 300ms ease-out;
+}
+
+html[data-siscom-scrubbing="true"] [data-siscom-scrub-host="true"] {
+  opacity: 1 !important;
+  position: relative;
+  z-index: 2;
+  background: rgba(6, 12, 9, 0.72) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+  border: 1px solid rgba(216, 180, 110, 0.38) !important;
+  border-radius: 12px !important;
+  padding: 8px 12px !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.56) !important;
+  transition: background-color 360ms ease, border-color 360ms ease;
+}
+
+html[data-siscom-scrubbing="true"] .siscom-mobile-bottom-cta {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 380ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-siscom-scrubbing="true"][data-siscom-scrub-exiting="true"] .siscom-mobile-bottom-cta {
+  opacity: 1 !important;
+  transition: opacity 280ms ease-out;
+}
+
+@media (max-width: 1023px) {
+  html[data-siscom-scrubbing="true"] [data-siscom-scrub-active-panel="true"][data-siscom-scrub-mode="stacked"] {
+    position: relative;
+    z-index: 70 !important;
+  }
+
+  html[data-siscom-scrubbing="true"] [data-siscom-scrub-preview="true"] {
+    position: fixed !important;
+    inset: 52px 0 0 0 !important;
+    z-index: 60 !important;
+    pointer-events: none !important;
+    background: rgba(4, 7, 6, 0.62) !important;
+    backdrop-filter: blur(3px) !important;
+    -webkit-backdrop-filter: blur(3px) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    filter: brightness(0.78) contrast(0.95);
+    animation: siscom-scrub-preview-in 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  html[data-siscom-scrubbing="true"][data-siscom-scrub-exiting="true"] [data-siscom-scrub-preview="true"] {
+    animation: siscom-scrub-preview-out 300ms ease-out forwards;
+  }
+
+  html[data-siscom-scrubbing="true"] [data-siscom-scrub-preview="true"] > .workspace-scroll-pane {
+    padding-top: 52px !important;
+    padding-bottom: 16px !important;
+    overflow: hidden !important;
+    opacity: 0.86;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-siscom-scrubbing="true"] [data-siscom-scrub-preview="true"] {
+    animation: none !important;
+    opacity: 0.50 !important;
+  }
+}
+
 /* Hide scrollbars cleanly inside HorizontalFadeStrip */
 .siscom-no-scrollbar {
   scrollbar-width: none;
@@ -744,8 +1005,8 @@ input[type="range"]:disabled {
   white-space: nowrap;
   user-select: none;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-sat));
   transition:
     transform var(--dur-micro) var(--ease-siscom),
     background var(--dur-micro) var(--ease-siscom),
@@ -807,15 +1068,14 @@ input[type="range"]:disabled {
   padding: 0.55rem 0.875rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
   background: linear-gradient(
     180deg,
-    rgba(10, 16, 13, 0.84) 0%,
-    rgba(7, 11, 9, 0.96) 100%
+    rgba(8, 20, 14, 0.46) 0%,
+    rgba(4, 10, 7, 0.54) 44%,
+    rgba(2, 6, 4, 0.72) 100%
   );
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  backdrop-filter: blur(22px) saturate(165%);
-  border-top: 1px solid rgba(235, 224, 200, 0.14);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.12),
-    0 -12px 28px -14px rgba(0, 0, 0, 0.84);
+  -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat-elevated)) brightness(var(--glass-bright));
+  backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat-elevated)) brightness(var(--glass-bright));
+  border-top: 1px solid rgba(160, 200, 176, 0.12);
+  box-shadow: 0 -12px 26px -14px rgba(0, 0, 0, 0.78);
 }
 
 .siscom-btn:active:not(:disabled),
@@ -837,77 +1097,144 @@ input[type="range"]:disabled {
   cursor: not-allowed;
 }
 
+/* ── Ultra-Clear Transparent Glass Buttons & Selected Tabs (Zero Bright Border) ── */
+
+.siscom-btn-primary,
+.siscom-btn-secondary,
+.siscom-btn-gold,
+.siscom-btn-danger,
+.siscom-apple-glass-selected {
+  position: relative;
+  overflow: hidden;
+  -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
+  backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
+}
+
+/* Localized single-control hover/tap sheen (opacity 0 at rest -> zero idle repaint cost) */
+.siscom-btn-primary::after,
+.siscom-btn-secondary::after,
+.siscom-btn-gold::after,
+.siscom-btn-danger::after,
+.siscom-tab-lens::after,
+.siscom-apple-glass-selected::after,
+.siscom-liquid-chip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  opacity: var(--lg-hover, 0);
+  background: radial-gradient(
+    110% 140% at var(--lg-x, 50%) var(--lg-y, 20%),
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(180, 236, 204, 0.04) 42%,
+    transparent 70%
+  );
+  transition: opacity 180ms var(--ease-siscom);
+}
+
+.siscom-btn-gold::after {
+  background: radial-gradient(
+    110% 140% at var(--lg-x, 50%) var(--lg-y, 20%),
+    rgba(255, 240, 198, 0.14) 0%,
+    rgba(220, 180, 96, 0.05) 42%,
+    transparent 70%
+  );
+}
+
+html[data-siscom-glass-tier="low"] .siscom-btn-primary::after,
+html[data-siscom-glass-tier="low"] .siscom-btn-secondary::after,
+html[data-siscom-glass-tier="low"] .siscom-btn-gold::after,
+html[data-siscom-glass-tier="low"] .siscom-btn-danger::after,
+html[data-siscom-glass-tier="low"] .siscom-tab-lens::after,
+html[data-siscom-glass-tier="low"] .siscom-apple-glass-selected::after,
+html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
+  display: none;
+}
+
+/* Primary Military-Green Transparent Liquid Glass CTA */
 .siscom-btn-primary {
   background: linear-gradient(
-    160deg,
-    rgba(62, 124, 92, 0.9) 0%,
-    rgba(39, 82, 60, 0.95) 100%
+    180deg,
+    rgba(46, 152, 92, 0.22) 0%,
+    rgba(16, 74, 42, 0.16) 100%
   );
   color: #ffffff;
-  border: 1px solid rgba(154, 212, 180, 0.36);
+  border: 1px solid rgba(110, 200, 148, 0.22);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 10px 22px -12px rgba(0, 0, 0, 0.68);
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 6px 18px -8px rgba(0, 0, 0, 0.44);
 }
 
 @media (hover: hover) {
   .siscom-btn-primary:hover:not(:disabled) {
     background: linear-gradient(
-      160deg,
-      rgba(72, 140, 104, 0.94) 0%,
-      rgba(46, 95, 70, 0.98) 100%
+      180deg,
+      rgba(54, 170, 104, 0.30) 0%,
+      rgba(22, 92, 54, 0.22) 100%
     );
-    border-color: rgba(172, 224, 194, 0.5);
+    border-color: rgba(130, 218, 166, 0.34);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.3),
-      0 14px 26px -12px rgba(0, 0, 0, 0.74);
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 8px 20px -8px rgba(0, 0, 0, 0.50);
   }
 }
 
+/* Satin Gold Transparent Liquid Glass CTA */
 .siscom-btn-gold {
   background: linear-gradient(
-    160deg,
-    rgba(209, 175, 102, 0.18) 0%,
-    rgba(24, 20, 13, 0.72) 100%
+    180deg,
+    rgba(212, 166, 74, 0.18) 0%,
+    rgba(92, 66, 20, 0.12) 100%
   );
   color: var(--gold-bright);
-  border: 1px solid rgba(209, 175, 102, 0.38);
+  border: 1px solid rgba(218, 180, 104, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 236, 0.2),
-    0 10px 22px -12px rgba(0, 0, 0, 0.68);
+    inset 0 1px 0 rgba(255, 245, 214, 0.10),
+    0 6px 18px -8px rgba(0, 0, 0, 0.42);
 }
 
 @media (hover: hover) {
   .siscom-btn-gold:hover:not(:disabled) {
     background: linear-gradient(
-      160deg,
-      rgba(222, 188, 114, 0.26) 0%,
-      rgba(34, 28, 18, 0.8) 100%
+      180deg,
+      rgba(226, 178, 84, 0.26) 0%,
+      rgba(116, 84, 26, 0.18) 100%
     );
-    border-color: rgba(230, 195, 120, 0.64);
+    border-color: rgba(235, 198, 124, 0.38);
     color: var(--gold-ivory);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 248, 224, 0.14),
+      0 8px 20px -8px rgba(0, 0, 0, 0.48);
   }
 }
 
+/* Secondary Action Button (Voltar, Word, Inverter — Ultra-Transparent Smoked Green Glass) */
 .siscom-btn-secondary {
   background: linear-gradient(
-    160deg,
-    rgba(255, 250, 236, 0.068) 0%,
-    rgba(15, 23, 19, 0.64) 100%
+    180deg,
+    rgba(24, 74, 46, 0.14) 0%,
+    rgba(4, 14, 8, 0.12) 100%
   );
   color: var(--text-primary);
-  border: 1px solid rgba(235, 224, 200, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 250, 236, 0.12);
+  border: 1px solid rgba(140, 198, 164, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 16px -8px rgba(0, 0, 0, 0.40);
 }
 
 @media (hover: hover) {
   .siscom-btn-secondary:hover:not(:disabled) {
     background: linear-gradient(
-      160deg,
-      rgba(255, 250, 236, 0.115) 0%,
-      rgba(21, 33, 27, 0.74) 100%
+      180deg,
+      rgba(32, 94, 58, 0.22) 0%,
+      rgba(8, 24, 15, 0.18) 100%
     );
-    border-color: rgba(235, 224, 200, 0.28);
+    border-color: rgba(162, 218, 184, 0.26);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 8px 20px -8px rgba(0, 0, 0, 0.48);
   }
 }
 
@@ -922,49 +1249,63 @@ input[type="range"]:disabled {
 
 @media (hover: hover) {
   .siscom-btn-ghost:hover:not(:disabled) {
-    background: rgba(255, 250, 236, 0.075);
-    border-color: rgba(235, 224, 200, 0.12);
+    background: rgba(20, 62, 38, 0.14);
+    border-color: rgba(140, 198, 164, 0.15);
     color: #edf2ee;
   }
 }
 
 .siscom-btn-danger {
   background: linear-gradient(
-    160deg,
-    rgba(190, 50, 58, 0.22) 0%,
-    rgba(28, 13, 15, 0.72) 100%
+    180deg,
+    rgba(196, 46, 56, 0.18) 0%,
+    rgba(92, 14, 20, 0.14) 100%
   );
   color: #fecaca;
-  border: 1px solid rgba(248, 113, 113, 0.34);
-  box-shadow: inset 0 1px 0 rgba(255, 220, 220, 0.14);
+  border: 1px solid rgba(235, 110, 118, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 224, 0.09),
+    0 6px 16px -8px rgba(0, 0, 0, 0.42);
 }
 
 @media (hover: hover) {
   .siscom-btn-danger:hover:not(:disabled) {
     background: linear-gradient(
-      160deg,
-      rgba(195, 52, 60, 0.38) 0%,
-      rgba(68, 18, 22, 0.8) 100%
+      180deg,
+      rgba(214, 54, 66, 0.26) 0%,
+      rgba(116, 18, 26, 0.20) 100%
     );
-    border-color: rgba(248, 113, 113, 0.56);
+    border-color: rgba(248, 134, 140, 0.38);
     color: #ffffff;
   }
 }
 
+/* Segmented Bar Track (Subtle Smoked Transparent Capsule) */
 .siscom-tab-track {
   padding: 0.25rem;
-  border-radius: 0.75rem;
+  border-radius: 0.8125rem;
+  background: rgba(2, 8, 5, 0.22);
+  -webkit-backdrop-filter: blur(4px) saturate(130%);
+  backdrop-filter: blur(4px) saturate(130%);
+  border: 1px solid rgba(150, 200, 170, 0.12);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.30);
+}
+
+/* Active Selected Tab Lens (Ultra-Clear Transparent Emerald Glass) */
+.siscom-tab-lens,
+.siscom-apple-glass-selected {
+  overflow: hidden;
   background: linear-gradient(
     180deg,
-    rgba(6, 10, 8, 0.66) 0%,
-    rgba(10, 16, 13, 0.54) 100%
+    rgba(46, 152, 92, 0.22) 0%,
+    rgba(12, 56, 32, 0.16) 100%
   );
-  -webkit-backdrop-filter: blur(18px) saturate(155%);
-  backdrop-filter: blur(18px) saturate(155%);
-  border: 1px solid rgba(235, 224, 200, 0.13);
+  -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
+  backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
+  border: 1px solid rgba(128, 210, 162, 0.24);
   box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.44),
-    0 1px 0 rgba(255, 250, 236, 0.05);
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 4px 14px -6px rgba(0, 0, 0, 0.42);
 }
 
 .siscom-field-label,
@@ -1156,6 +1497,16 @@ input[type="range"]:disabled {
   * {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
+  }
+
+  .metal-surface::before,
+  .siscom-card::before,
+  .siscom-home-panel::before,
+  .siscom-liquid-panel::before,
+  .metal-elevated::before,
+  .siscom-spotlight-card::before,
+  .siscom-spotlight-card::after {
+    display: none !important;
   }
 
   .workspace-shell-root,

@@ -591,7 +591,7 @@ export const EfetivoSheetsSyncPanel: React.FC<EfetivoSheetsSyncPanelProps> = ({
   }, [efetivoConfig.sheetLastSyncedAt]);
 
   return (
-    <div className="rounded-xl border border-[#C9A961]/35 bg-[#101914]/95 p-4 space-y-4">
+    <div className="siscom-liquid-subcard border border-[#C9A961]/35 p-4 space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">

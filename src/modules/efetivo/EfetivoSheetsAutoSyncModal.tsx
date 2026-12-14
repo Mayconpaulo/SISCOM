@@ -106,7 +106,7 @@ export const EfetivoSheetsAutoSyncModal: React.FC = () => {
               exit={{ opacity: 0, scale: 0.96, y: 8 }}
               transition={{ duration: 0.18 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-lg rounded-2xl border border-[#D8B46E]/55 bg-[#101914]/98 p-5 space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.75)]"
+              className="metal-elevated w-full max-w-lg rounded-2xl border border-[#D8B46E]/50 p-5 space-y-4"
             >
               {/* Header */}
               <div className="flex items-start justify-between gap-3">

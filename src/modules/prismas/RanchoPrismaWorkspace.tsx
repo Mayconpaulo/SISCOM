@@ -63,7 +63,7 @@ import {
   TabletRibbonSegment,
 } from '../../shared/TabletRibbonPrimitives';
 import { FileDropOverlay, useWindowFileDrop } from '../../shared/useWindowFileDrop';
-import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
+import { SiscomAlert, SiscomRangeSlider, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
 
 const RANCHO_STORAGE_KEY = 'siscom_prisma_rancho_v1';
@@ -1197,20 +1197,21 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
                     <span className="font-mono text-[11px] text-[#83B499]">pt</span>
                   </div>
                 </div>
-                <input
-                  type="range"
+                <SiscomRangeSlider
                   aria-label="Tamanho da fonte do prisma de rancho"
+                  scrubLabel="Tamanho da fonte"
+                  scrubValueLabel={`${config.fontSizePt} pt`}
                   min={MIN_RANCHO_FONT_PT}
                   max={MAX_RANCHO_FONT_PT}
                   step={1}
                   value={config.fontSizePt}
-                  onChange={(e) =>
+                  defaultResetValue={DEFAULT_RANCHO_FONT_PT}
+                  onChange={(next) =>
                     setConfig((prev) => ({
                       ...prev,
-                      fontSizePt: clampRanchoFontPt(Number(e.target.value)),
+                      fontSizePt: clampRanchoFontPt(next),
                     }))
                   }
-                  className="w-full accent-[#2D5A43] cursor-pointer"
                 />
               </div>
 

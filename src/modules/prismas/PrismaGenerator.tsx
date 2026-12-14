@@ -51,7 +51,7 @@ import {
   TabletRibbonRow,
   TabletRibbonSegment,
 } from '../../shared/TabletRibbonPrimitives';
-import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
+import { SiscomAlert, SiscomRangeSlider, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
 
 const DEFAULT_PRISMAS: PrismaData[] = [
@@ -342,6 +342,7 @@ interface FontSizeControlProps {
   label: string;
   sliderAriaLabel: string;
   value: number;
+  defaultValue: number;
   onChange: (next: number) => void;
 }
 
@@ -350,6 +351,7 @@ const FontSizeControl: React.FC<FontSizeControlProps> = ({
   label,
   sliderAriaLabel,
   value,
+  defaultValue,
   onChange,
 }) => {
   const [draft, setDraft] = useState(String(value));
@@ -408,15 +410,16 @@ const FontSizeControl: React.FC<FontSizeControlProps> = ({
           <span className="font-mono text-[11px] text-[#83B499]">pt</span>
         </div>
       </div>
-      <input
-        type="range"
+      <SiscomRangeSlider
         aria-label={sliderAriaLabel}
+        scrubLabel={label}
+        scrubValueLabel={`${value} pt`}
         min={MIN_CUSTOM_FONT_PT}
         max={MAX_CUSTOM_FONT_PT}
         step={1}
         value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-[#2D5A43] cursor-pointer"
+        defaultResetValue={defaultValue}
+        onChange={(next) => onChange(next)}
       />
     </div>
   );
@@ -1166,6 +1169,7 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
               label="Tamanho do Nome"
               sliderAriaLabel="Tamanho da fonte do nome"
               value={fontSettings.nomePt}
+              defaultValue={DEFAULT_PRISMA_FONT_SETTINGS.nomePt}
               onChange={(next) => updateFontPt('nomePt', next)}
             />
 
@@ -1174,6 +1178,7 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
               label="Tamanho da Função"
               sliderAriaLabel="Tamanho da fonte da função"
               value={fontSettings.funcaoPt}
+              defaultValue={DEFAULT_PRISMA_FONT_SETTINGS.funcaoPt}
               onChange={(next) => updateFontPt('funcaoPt', next)}
             />
           </div>

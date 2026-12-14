@@ -1457,7 +1457,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
                   type="button"
                   disabled={Boolean(parseProgress)}
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full min-h-[44px] rounded-lg border border-dashed border-[#83B499]/45 bg-[#0F1B16]/52 hover:bg-[#172921]/65 backdrop-blur-md disabled:opacity-60 px-3 py-2.5 flex items-center justify-center gap-2 text-xs sm:text-sm font-medium text-[#E4EAE6] transition-all active:scale-[0.985]"
+                  className="w-full min-h-[44px] rounded-lg border border-dashed border-white/25 bg-black/25 hover:bg-black/38 hover:border-[#E5C17B]/55 backdrop-blur-md disabled:opacity-60 px-3 py-2.5 flex items-center justify-center gap-2 text-xs sm:text-sm font-medium text-[#E4EAE6] transition-all active:scale-[0.985]"
                 >
                   {parseProgress ? (
                     <SiscomSpinner className="w-4 h-4" tone="olive" />

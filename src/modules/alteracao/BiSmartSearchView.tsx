@@ -1200,7 +1200,7 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
           if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
         }}
         onDrop={handleDropFiles}
-        className="w-full rounded-xl border border-dashed border-[#C8A461]/45 bg-[#121C16]/55 hover:bg-[#1A2820]/65 backdrop-blur-md hover:border-[#C8A461]/75 px-4 py-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all disabled:opacity-50 cursor-pointer"
+        className="w-full rounded-xl border border-dashed border-[#C8A461]/45 bg-black/25 hover:bg-black/38 backdrop-blur-md hover:border-[#C8A461]/75 px-4 py-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all disabled:opacity-50 cursor-pointer"
       >
         <Upload className="w-5 h-5 text-[#E5C17B]" />
         <span className="text-xs font-semibold text-[#F4E6C4]">

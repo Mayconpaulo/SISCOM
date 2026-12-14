@@ -281,7 +281,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
             {/* Body: Selected Day's Roster List (stays open underneath the centered editor pop-up) */}
             <div className="p-3 space-y-2.5">
                 {/* Date Switcher Bar (Today / Tomorrow / Next Days) */}
-                <div className="flex items-center justify-between gap-1.5 rounded-xl border border-white/[0.08] bg-[#0B120E]/85 px-2 py-1.5">
+                <div className="flex items-center justify-between gap-1.5 rounded-xl border border-white/[0.1] bg-black/25 backdrop-blur-md px-2 py-1.5">
                   <button
                     type="button"
                     onClick={() => setSelectedDateKey((prev) => addDaysToKey(prev, -1))}
@@ -333,7 +333,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                         if (e.target.value) setSelectedDateKey(e.target.value);
                       }}
                       aria-label="Escolher data para visualizar ou editar"
-                      className="w-[108px] rounded-md border border-white/[0.1] bg-[#0F1914] px-1.5 py-0.5 text-[11px] font-mono text-[#E7EFEA] tabular-nums focus:outline-none focus:border-[#D8B46E]/60"
+                      className="w-[108px] rounded-md border border-white/[0.12] bg-black/35 px-1.5 py-0.5 text-[11px] font-mono text-[#E7EFEA] tabular-nums focus:outline-none focus:border-[#D8B46E]/60"
                     />
                   </div>
 
@@ -371,11 +371,11 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
 
                 {/* Section Personnel Rows for Selected Date */}
                 {members.length === 0 ? (
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0A110D]/75 px-4 py-6 text-center text-xs text-[#98A89F]">
+                  <div className="rounded-xl border border-white/[0.1] bg-black/25 px-4 py-6 text-center text-xs text-[#98A89F]">
                     Nenhum militar cadastrado na tabela de efetivo.
                   </div>
                 ) : (
-                  <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#0A110D]/75 overflow-hidden max-h-[300px] overflow-y-auto">
+                  <ul className="divide-y divide-white/[0.07] rounded-xl border border-white/[0.1] bg-black/25 overflow-hidden max-h-[300px] overflow-y-auto">
                     {members.map((member) => {
                       const rec = selectedStatusByMember[member.id];
                       const recStatuses = getRecordStatuses(rec);
@@ -613,17 +613,18 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
         )}
       </EfetivoOriginPopup>
 
-      {/* Floating Circular Efetivo Button */}
+      {/* Floating Circular Efetivo Button (Liquid Glass Orb) */}
       <button
         type="button"
+        data-open={popoverOpen ? 'true' : undefined}
         onClick={() => setPopoverOpen((prev) => !prev)}
         aria-expanded={popoverOpen}
         aria-label={popoverOpen ? 'Fechar efetivo da seção' : 'Abrir efetivo da seção'}
         title={`Efetivo da Seção (${prontoTodayCount}/${members.length} prontos hoje)`}
-        className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center border backdrop-blur-xl transition-all duration-200 cursor-pointer shadow-[inset_0_1px_1px_rgba(255,250,236,0.34),0_12px_30px_rgba(0,0,0,0.6)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8B46E]/70 ${
+        className={`siscom-liquid-orb w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer text-[#F4E6C4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D8B46E]/70 ${
           popoverOpen
-            ? 'bg-[#131D18]/88 border-[#E0BE74]/75 text-[#F4E6C4]'
-            : 'bg-gradient-to-br from-[#234836]/82 via-[#152B20]/82 to-[#0D1A13]/88 border-[#E0BE74]/55 hover:border-[#F2D592] text-[#F4E6C4] hover:scale-[1.04] active:scale-[0.97]'
+            ? ''
+            : 'hover:border-[#F2D592] hover:scale-[1.04] active:scale-[0.97]'
         }`}
       >
         <Users className="w-5 h-5 sm:w-[22px] sm:h-[22px] text-[#F4E6C4]" />

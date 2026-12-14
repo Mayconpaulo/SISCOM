@@ -69,7 +69,7 @@ import {
   TabletRibbonSegment,
 } from '../../../shared/TabletRibbonPrimitives';
 import { fadeSlideVariants } from '../../../shared/motion';
-import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
+import { SiscomAlert, SiscomRangeSlider, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 
 const PESAMES_STORAGE_KEY = 'siscom_pesames_state_v1';
@@ -696,15 +696,16 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
             <span className="text-[#98A89F]">Horizontal (X)</span>
             <span className="font-mono text-[#E5C17B]">{circleOffsetX}px</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
             aria-label="Posição horizontal do círculo"
+            scrubLabel="Círculo (X)"
+            scrubValueLabel={`${circleOffsetX}px`}
             min={PESAMES_CIRCLE_OFFSET_BOUNDS.minX}
             max={PESAMES_CIRCLE_OFFSET_BOUNDS.maxX}
             step={2}
             value={circleOffsetX}
-            onChange={(e) => setCircleOffsetX(Number(e.target.value))}
-            className="w-full accent-[#2D5A43] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => setCircleOffsetX(next)}
           />
         </label>
 
@@ -713,15 +714,16 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
             <span className="text-[#98A89F]">Vertical (Y)</span>
             <span className="font-mono text-[#E5C17B]">{circleOffsetY}px</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
             aria-label="Posição vertical do círculo"
+            scrubLabel="Círculo (Y)"
+            scrubValueLabel={`${circleOffsetY}px`}
             min={PESAMES_CIRCLE_OFFSET_BOUNDS.minY}
             max={PESAMES_CIRCLE_OFFSET_BOUNDS.maxY}
             step={2}
             value={circleOffsetY}
-            onChange={(e) => setCircleOffsetY(Number(e.target.value))}
-            className="w-full accent-[#2D5A43] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => setCircleOffsetY(next)}
           />
         </label>
       </div>
@@ -760,15 +762,16 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
             <span className="text-[#98A89F]">Horizontal (X)</span>
             <span className="font-mono text-[#E5C17B]">{crossOffsetX}px</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
             aria-label="Posição horizontal da cruz"
+            scrubLabel="Cruz (X)"
+            scrubValueLabel={`${crossOffsetX}px`}
             min={PESAMES_CROSS_OFFSET_BOUNDS.minX}
             max={PESAMES_CROSS_OFFSET_BOUNDS.maxX}
             step={2}
             value={crossOffsetX}
-            onChange={(e) => setCrossOffsetX(Number(e.target.value))}
-            className="w-full accent-[#2D5A43] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => setCrossOffsetX(next)}
           />
         </label>
 
@@ -777,15 +780,16 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
             <span className="text-[#98A89F]">Vertical (Y)</span>
             <span className="font-mono text-[#E5C17B]">{crossOffsetY}px</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
             aria-label="Posição vertical da cruz"
+            scrubLabel="Cruz (Y)"
+            scrubValueLabel={`${crossOffsetY}px`}
             min={PESAMES_CROSS_OFFSET_BOUNDS.minY}
             max={PESAMES_CROSS_OFFSET_BOUNDS.maxY}
             step={2}
             value={crossOffsetY}
-            onChange={(e) => setCrossOffsetY(Number(e.target.value))}
-            className="w-full accent-[#2D5A43] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => setCrossOffsetY(next)}
           />
         </label>
       </div>
@@ -905,15 +909,17 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
               <Minus className="w-3.5 h-3.5" />
             </button>
 
-            <input
-              type="range"
+            <SiscomRangeSlider
               aria-label="Redimensionar foto no círculo"
+              scrubLabel="Zoom da foto"
+              scrubValueLabel={`${Math.round(photoScale * 100)}%`}
               min={0.4}
               max={4}
               step={0.02}
               value={photoScale}
-              onChange={(e) => setPhotoScale(Number(e.target.value))}
-              className="flex-1 accent-[#2D5A43] cursor-pointer"
+              defaultResetValue={1}
+              onChange={(next) => setPhotoScale(next)}
+              className="flex-1"
             />
 
             <button
@@ -1274,7 +1280,7 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="flex-1 min-h-[44px] rounded-lg border border-dashed border-[#83B499]/45 bg-[#0F1B16]/52 hover:bg-[#172921]/65 backdrop-blur-md px-3 py-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-medium text-[#E4EAE6] transition-all active:scale-[0.985] min-w-0 cursor-pointer"
+                        className="flex-1 min-h-[44px] rounded-lg border border-dashed border-white/25 bg-black/25 hover:bg-black/38 hover:border-[#E5C17B]/55 backdrop-blur-md px-3 py-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-medium text-[#E4EAE6] transition-all active:scale-[0.985] min-w-0 cursor-pointer"
                       >
                         <Upload className="w-4 h-4 text-[#83B499] shrink-0" />
                         <span className="truncate">

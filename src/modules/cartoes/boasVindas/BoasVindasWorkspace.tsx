@@ -32,7 +32,7 @@ import {
 import { CommanderSignatureControls } from '../shared/CommanderSignatureControls';
 import { SaveAsTemplateButton } from '../shared/SaveAsTemplateButton';
 import { boasVindasToLivreConfig } from '../shared/cardTemplateConverters';
-import { SiscomAlert, SiscomSpinner } from '../../../shared/ui';
+import { SiscomAlert, SiscomRangeSlider, SiscomSpinner } from '../../../shared/ui';
 import { BOAS_VINDAS_TITLE_PATH, BOAS_VINDAS_TITLE_VIEWBOX } from './boasVindasVectorTitle';
 import {
   A4_H_MM,
@@ -697,13 +697,17 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
               </div>
             ) : (
               <div className="flex items-center gap-3">
-                <input
-                  type="range"
+                <SiscomRangeSlider
+                  aria-label="Cartões por página"
+                  scrubLabel="Cartões por página"
+                  scrubValueLabel={`${layout.effectiveCount} / ${layout.maxPerPage}`}
                   min={1}
                   max={layout.maxPerPage}
+                  step={1}
                   value={layout.effectiveCount}
-                  onChange={(e) => handleCountChange(Number(e.target.value))}
-                  className="flex-1 accent-[#2D5A43]"
+                  defaultResetValue={Math.min(DEFAULT_BOAS_VINDAS_CONFIG.countPerPage, layout.maxPerPage)}
+                  onChange={(next) => handleCountChange(next)}
+                  className="flex-1"
                 />
                 <input
                   type="number"
@@ -1072,13 +1076,17 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
             </div>
           ) : (
             <div className="flex items-center gap-3">
-              <input
-                type="range"
+              <SiscomRangeSlider
+                aria-label="Cartões por página"
+                scrubLabel="Cartões por página"
+                scrubValueLabel={`${layout.effectiveCount} / ${layout.maxPerPage}`}
                 min={1}
                 max={layout.maxPerPage}
+                step={1}
                 value={layout.effectiveCount}
-                onChange={(e) => handleCountChange(Number(e.target.value))}
-                className="flex-1 accent-[#2D5A43]"
+                defaultResetValue={Math.min(DEFAULT_BOAS_VINDAS_CONFIG.countPerPage, layout.maxPerPage)}
+                onChange={(next) => handleCountChange(next)}
+                className="flex-1"
               />
               <input
                 type="number"

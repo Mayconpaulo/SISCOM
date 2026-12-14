@@ -122,7 +122,7 @@ export const EfetivoOriginPopup: React.FC<EfetivoOriginPopupProps> = ({
               },
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[86dvh] overflow-y-auto rounded-2xl border border-[#D8B46E]/55 bg-[#0D1612] p-4 space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.82)] will-change-transform"
+            className="metal-elevated w-full max-w-lg max-h-[86dvh] overflow-y-auto rounded-2xl border border-[#D8B46E]/40 p-4 space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.82)] will-change-transform"
           >
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
               <div className="min-w-0">

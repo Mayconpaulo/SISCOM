@@ -41,6 +41,7 @@ import {
 import {
   SiscomAlert,
   SiscomModal,
+  SiscomRangeSlider,
   SiscomSegmentedTabs,
   SiscomSpinner,
 } from '../../../shared/ui';
@@ -1236,14 +1237,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
                   {Math.round(config.titleSizeScale * 100)}%
                 </span>
               </div>
-              <input
-                type="range"
+              <SiscomRangeSlider
+                aria-label="Tamanho do título"
+                scrubLabel="Tamanho do título"
+                scrubValueLabel={`${Math.round(config.titleSizeScale * 100)}%`}
                 min={0.4}
                 max={2.4}
                 step={0.05}
                 value={config.titleSizeScale}
-                onChange={(e) => updateConfig({ titleSizeScale: Number(e.target.value) })}
-                className="w-full accent-[#C9A961] cursor-pointer"
+                defaultResetValue={1}
+                onChange={(next) => updateConfig({ titleSizeScale: next })}
               />
             </label>
           </div>
@@ -1326,14 +1329,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
               {Math.round(config.bodySizeScale * 100)}%
             </span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Tamanho do texto"
+            scrubLabel="Tamanho do texto"
+            scrubValueLabel={`${Math.round(config.bodySizeScale * 100)}%`}
             min={0.4}
             max={2.0}
             step={0.05}
             value={config.bodySizeScale}
-            onChange={(e) => updateConfig({ bodySizeScale: Number(e.target.value) })}
-            className="w-full accent-[#C9A961] cursor-pointer"
+            defaultResetValue={1}
+            onChange={(next) => updateConfig({ bodySizeScale: next })}
           />
         </label>
       </div>
@@ -1380,14 +1385,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
                   {Math.round(config.dateSizeScale * 100)}%
                 </span>
               </div>
-              <input
-                type="range"
+              <SiscomRangeSlider
+                aria-label="Tamanho da data"
+                scrubLabel="Tamanho da data"
+                scrubValueLabel={`${Math.round(config.dateSizeScale * 100)}%`}
                 min={0.5}
                 max={1.8}
                 step={0.05}
                 value={config.dateSizeScale}
-                onChange={(e) => updateConfig({ dateSizeScale: Number(e.target.value) })}
-                className="w-full accent-[#C9A961] cursor-pointer"
+                defaultResetValue={1}
+                onChange={(next) => updateConfig({ dateSizeScale: next })}
               />
             </label>
           </div>
@@ -1434,14 +1441,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             <span className="text-[#98A89F]">Horizontal (X)</span>
             <span className="font-mono text-[#E5C17B]">{config.titleOffsetX} mm</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Posição horizontal do título"
+            scrubLabel="Título (X)"
+            scrubValueLabel={`${config.titleOffsetX} mm`}
             min={-60}
             max={60}
             step={0.5}
             value={config.titleOffsetX}
-            onChange={(e) => updateConfig({ titleOffsetX: Number(e.target.value) })}
-            className="w-full accent-[#C9A961] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => updateConfig({ titleOffsetX: next })}
           />
         </label>
         <label className="block space-y-1">
@@ -1449,14 +1458,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             <span className="text-[#98A89F]">Vertical (Y)</span>
             <span className="font-mono text-[#E5C17B]">{config.titleOffsetY} mm</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Posição vertical do título"
+            scrubLabel="Título (Y)"
+            scrubValueLabel={`${config.titleOffsetY} mm`}
             min={-45}
             max={60}
             step={0.5}
             value={config.titleOffsetY}
-            onChange={(e) => updateConfig({ titleOffsetY: Number(e.target.value) })}
-            className="w-full accent-[#C9A961] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => updateConfig({ titleOffsetY: next })}
           />
         </label>
       </div>
@@ -1478,14 +1489,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             <span className="text-[#98A89F]">Horizontal (X)</span>
             <span className="font-mono text-[#E5C17B]">{config.bodyOffsetX} mm</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Posição horizontal do texto"
+            scrubLabel="Texto (X)"
+            scrubValueLabel={`${config.bodyOffsetX} mm`}
             min={-50}
             max={50}
             step={0.5}
             value={config.bodyOffsetX}
-            onChange={(e) => updateConfig({ bodyOffsetX: Number(e.target.value) })}
-            className="w-full accent-[#C9A961] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => updateConfig({ bodyOffsetX: next })}
           />
         </label>
         <label className="block space-y-1">
@@ -1493,14 +1506,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             <span className="text-[#98A89F]">Vertical (Y)</span>
             <span className="font-mono text-[#E5C17B]">{config.bodyOffsetY} mm</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Posição vertical do texto"
+            scrubLabel="Texto (Y)"
+            scrubValueLabel={`${config.bodyOffsetY} mm`}
             min={-40}
             max={50}
             step={0.5}
             value={config.bodyOffsetY}
-            onChange={(e) => updateConfig({ bodyOffsetY: Number(e.target.value) })}
-            className="w-full accent-[#C9A961] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => updateConfig({ bodyOffsetY: next })}
           />
         </label>
       </div>
@@ -1522,14 +1537,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             <span className="text-[#98A89F]">Horizontal (X)</span>
             <span className="font-mono text-[#E5C17B]">{config.dateOffsetX} mm</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Posição horizontal da data"
+            scrubLabel="Data (X)"
+            scrubValueLabel={`${config.dateOffsetX} mm`}
             min={-50}
             max={50}
             step={0.5}
             value={config.dateOffsetX}
-            onChange={(e) => updateConfig({ dateOffsetX: Number(e.target.value) })}
-            className="w-full accent-[#C9A961] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => updateConfig({ dateOffsetX: next })}
           />
         </label>
         <label className="block space-y-1">
@@ -1537,14 +1554,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             <span className="text-[#98A89F]">Vertical (Y)</span>
             <span className="font-mono text-[#E5C17B]">{config.dateOffsetY} mm</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Posição vertical da data"
+            scrubLabel="Data (Y)"
+            scrubValueLabel={`${config.dateOffsetY} mm`}
             min={-45}
             max={45}
             step={0.5}
             value={config.dateOffsetY}
-            onChange={(e) => updateConfig({ dateOffsetY: Number(e.target.value) })}
-            className="w-full accent-[#C9A961] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => updateConfig({ dateOffsetY: next })}
           />
         </label>
       </div>
@@ -1566,14 +1585,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             <span className="text-[#98A89F]">Horizontal (X)</span>
             <span className="font-mono text-[#E5C17B]">{config.signatureOffsetX} mm</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Posição horizontal da assinatura"
+            scrubLabel="Assinatura (X)"
+            scrubValueLabel={`${config.signatureOffsetX} mm`}
             min={-50}
             max={50}
             step={0.5}
             value={config.signatureOffsetX}
-            onChange={(e) => updateConfig({ signatureOffsetX: Number(e.target.value) })}
-            className="w-full accent-[#C9A961] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => updateConfig({ signatureOffsetX: next })}
           />
         </label>
         <label className="block space-y-1">
@@ -1581,14 +1602,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             <span className="text-[#98A89F]">Vertical (Y)</span>
             <span className="font-mono text-[#E5C17B]">{config.signatureOffsetY} mm</span>
           </div>
-          <input
-            type="range"
+          <SiscomRangeSlider
+            aria-label="Posição vertical da assinatura"
+            scrubLabel="Assinatura (Y)"
+            scrubValueLabel={`${config.signatureOffsetY} mm`}
             min={-45}
             max={45}
             step={0.5}
             value={config.signatureOffsetY}
-            onChange={(e) => updateConfig({ signatureOffsetY: Number(e.target.value) })}
-            className="w-full accent-[#C9A961] cursor-pointer"
+            defaultResetValue={0}
+            onChange={(next) => updateConfig({ signatureOffsetY: next })}
           />
         </label>
       </div>
@@ -1645,15 +1668,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
                   )}
                 </div>
               </div>
-              <input
-                type="range"
+              <SiscomRangeSlider
                 aria-label="Tamanho da assinatura do Comandante"
+                scrubLabel="Tamanho da assinatura"
+                scrubValueLabel={`${Math.round(config.signatureScale * 100)}%`}
                 min={0.5}
                 max={2.0}
                 step={0.05}
                 value={config.signatureScale}
-                onChange={(e) => updateConfig({ signatureScale: Number(e.target.value) })}
-                className="w-full accent-[#E5C17B] cursor-pointer"
+                defaultResetValue={1}
+                onChange={(next) => updateConfig({ signatureScale: next })}
               />
               <div className="flex items-center justify-between text-[10px] font-mono text-[#7C8D84]">
                 <span>50%</span>
@@ -1710,14 +1734,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
                   {Math.round(config.signerSizeScale * 100)}%
                 </span>
               </div>
-              <input
-                type="range"
+              <SiscomRangeSlider
+                aria-label="Tamanho do nome e cargo"
+                scrubLabel="Nome e cargo"
+                scrubValueLabel={`${Math.round(config.signerSizeScale * 100)}%`}
                 min={0.5}
                 max={1.8}
                 step={0.05}
                 value={config.signerSizeScale}
-                onChange={(e) => updateConfig({ signerSizeScale: Number(e.target.value) })}
-                className="w-full accent-[#C9A961] cursor-pointer"
+                defaultResetValue={1}
+                onChange={(next) => updateConfig({ signerSizeScale: next })}
               />
             </label>
           </div>

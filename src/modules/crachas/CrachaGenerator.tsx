@@ -2293,8 +2293,8 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
             }}
             className={`w-full rounded-xl border border-dashed px-4 py-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all duration-180 active:scale-[0.99] disabled:opacity-60 cursor-pointer ${
               isDraggingDoc || isDraggingFiles
-                ? 'border-[#E5C17B] bg-[#222B1F]/70 backdrop-blur-md'
-                : 'border-[#C8A461]/50 bg-[#121B15]/52 hover:bg-[#1A261E]/64 backdrop-blur-md hover:border-[#C8A461]/75'
+                ? 'border-[#E5C17B] bg-white/[0.10] backdrop-blur-md'
+                : 'border-[#C8A461]/50 bg-black/25 hover:bg-black/38 backdrop-blur-md hover:border-[#C8A461]/75'
             }`}
           >
             {isImportingDoc ? (

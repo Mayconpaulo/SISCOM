@@ -747,7 +747,7 @@ export const EfetivoTableModal: React.FC = () => {
 
         {/* Manager Drawer: Participating Roster + Permissions ("Quem pode mudar") */}
         {isOwnerEditor && tableManagePanelOpen && (
-          <div className="rounded-xl border border-[#C9A961]/35 bg-[#111914]/95 p-4 space-y-4">
+          <div className="siscom-liquid-subcard border border-[#C9A961]/35 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#F4E6C4]">
                 <ShieldCheck className="w-4 h-4 text-[#E5C17B] shrink-0" />
@@ -1567,11 +1567,11 @@ export const EfetivoTableModal: React.FC = () => {
         </div>
 
         {/* Multi-Day Matrix Table */}
-        <div className="rounded-xl border border-white/[0.1] bg-[#090F0C]/85 overflow-x-auto">
+        <div className="rounded-xl border border-white/[0.12] bg-black/35 backdrop-blur-md overflow-x-auto">
           <table className="w-full border-collapse text-xs">
             <thead>
               <tr className="border-b border-white/[0.1] bg-white/[0.03]">
-                <th className="sticky left-0 z-20 bg-[#0E1712] px-3 py-2.5 text-left font-semibold text-[#F4E6C4] border-r border-white/[0.1] w-[170px] min-w-[170px] max-w-[170px]">
+                <th className="sticky left-0 z-20 bg-[#0A0A0C]/92 backdrop-blur-md px-3 py-2.5 text-left font-semibold text-[#F4E6C4] border-r border-white/[0.1] w-[170px] min-w-[170px] max-w-[170px]">
                   <span className="inline-flex items-center gap-1.5">
                     <Users className="w-3.5 h-3.5 text-[#DFBC75]" />
                     <span>Militar</span>

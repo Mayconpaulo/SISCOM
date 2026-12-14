@@ -63,12 +63,27 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
     const handlePointerMove = useCallback(
       (e: React.PointerEvent<HTMLElement>) => {
         if (prefersReducedMotion || e.pointerType !== 'mouse') return;
+        if (document.documentElement.dataset.siscomGlassTier === 'low') return;
         const el = nodeRef.current;
         if (!el) return;
         const rect = el.getBoundingClientRect();
         el.style.setProperty('--spot-x', `${e.clientX - rect.left}px`);
         el.style.setProperty('--spot-y', `${e.clientY - rect.top}px`);
         el.style.setProperty('--spot-opacity', '1');
+      },
+      [prefersReducedMotion]
+    );
+
+    const handlePointerDown = useCallback(
+      (e: React.PointerEvent<HTMLElement>) => {
+        if (prefersReducedMotion || e.pointerType === 'mouse') return;
+        if (document.documentElement.dataset.siscomGlassTier !== 'high') return;
+        const el = nodeRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        el.style.setProperty('--spot-x', `${e.clientX - rect.left}px`);
+        el.style.setProperty('--spot-y', `${e.clientY - rect.top}px`);
+        el.style.setProperty('--spot-opacity', '0.9');
       },
       [prefersReducedMotion]
     );
@@ -82,7 +97,7 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
     const sharedClassName = cn(
       'siscom-spotlight-card group rounded-2xl cursor-pointer select-none will-change-transform no-underline',
       highlighted &&
-        'ring-1 ring-[#DFBC75]/65 border-[#DFBC75]/55 shadow-[inset_0_1px_0_rgba(255,250,236,0.3),0_18px_36px_-14px_rgba(0,0,0,0.82)]',
+        'ring-1 ring-[#DFBC75]/65 border-[#DFBC75]/55 shadow-[inset_0_1px_0.5px_rgba(255,252,244,0.4),0_18px_36px_-14px_rgba(0,0,0,0.82)]',
       className
     );
 
@@ -94,6 +109,9 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
       transition: prefersReducedMotion ? { duration: 0.01 } : SPRING_EXPRESSIVE,
       whileTap: prefersReducedMotion ? undefined : { scale: 0.978 },
       onPointerMove: handlePointerMove,
+      onPointerDown: handlePointerDown,
+      onPointerUp: handlePointerLeave,
+      onPointerCancel: handlePointerLeave,
       onPointerLeave: handlePointerLeave,
     };
 

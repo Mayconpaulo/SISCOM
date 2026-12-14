@@ -2607,7 +2607,7 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
               if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
             }}
             onDrop={handleDropAlteracao}
-            className="w-full rounded-xl border border-dashed border-[#C8A461]/45 bg-[#121C16]/55 hover:bg-[#1A2820]/65 backdrop-blur-md hover:border-[#C8A461]/75 px-4 py-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all duration-180 active:scale-[0.99] disabled:opacity-55 cursor-pointer"
+            className="w-full rounded-xl border border-dashed border-[#C8A461]/45 bg-black/25 hover:bg-black/38 backdrop-blur-md hover:border-[#C8A461]/75 px-4 py-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all duration-180 active:scale-[0.99] disabled:opacity-55 cursor-pointer"
           >
             {isImporting ? (
               <SiscomSpinner tone="gold" className="w-5 h-5" />

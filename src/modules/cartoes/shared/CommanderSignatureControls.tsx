@@ -114,6 +114,8 @@ export const CommanderSignatureControls: React.FC<CommanderSignatureControlsProp
           </div>
           <SiscomRangeSlider
             aria-label="Tamanho da assinatura do Comandante"
+            scrubLabel="Tamanho da assinatura"
+            scrubValueLabel={`${Math.round(safeScale * 100)}%`}
             min={0.5}
             max={2.0}
             step={0.05}

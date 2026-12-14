@@ -35,12 +35,12 @@ import { EfetivoSheetsAutoSyncModal } from './modules/efetivo/EfetivoSheetsAutoS
 import { EfetivoTableModal } from './modules/efetivo/EfetivoTableModal';
 import {
   CREST_LAYOUT_TRANSITION,
-  FREQUENT_MODULE_IDS,
-  INSTANT_TRANSITION,
+  MODULE_CONTENT_TRANSITION,
   MODULE_EXPAND_TRANSITION,
   MODULE_LOCKUP_TRANSITION,
   SISCOM_EASE,
 } from './shared/motion';
+import { SiscomLiquidGlassEngine } from './shared/liquidGlass';
 import { OperationalBackdrop } from './shared/OperationalBackdrop';
 import { QuickToolPalette } from './shared/QuickToolPalette';
 import { SISCOM_SAVE_SHORTCUT_EVENT, UndoToastProvider } from './shared/UndoToastContext';
@@ -437,8 +437,8 @@ function WorkspaceShell() {
       {/* Persistent Operational Backdrop for all internal module views */}
       {activeScreen !== 'home' && <OperationalBackdrop mode="workspace" />}
 
-      {/* Expanding translucent surface transition only for occasional modules (Rule 2 + Rule 7) */}
-      {activeScreen !== 'home' && !FREQUENT_MODULE_IDS.has(activeScreen) && (
+      {/* Unified fast expanding translucent surface transition for all module views (~200ms) */}
+      {activeScreen !== 'home' && (
         <motion.div
           layoutId={`module-surface-${activeScreen}`}
           transition={MODULE_EXPAND_TRANSITION}
@@ -447,68 +447,66 @@ function WorkspaceShell() {
       )}
 
       {/* Modern Glass Top Bar (Module Views) */}
-      {activeScreen !== 'home' && (() => {
-        const isFrequent = FREQUENT_MODULE_IDS.has(activeScreen);
-        return (
-          <header className="no-print siscom-liquid-bar sticky top-0 z-30 h-14 sm:h-[58px] shrink-0 px-3.5 sm:px-6 border-b border-white/[0.09] grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-            <motion.div
-              initial={isFrequent ? false : { opacity: 0, x: -6 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={isFrequent ? INSTANT_TRANSITION : { duration: 0.16, ease: SISCOM_EASE }}
-              className="flex items-center justify-start"
+      {activeScreen !== 'home' && (
+        <header className="no-print siscom-liquid-bar sticky top-0 z-30 h-14 sm:h-[58px] shrink-0 px-3.5 sm:px-6 border-b border-white/[0.09] grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+          <motion.div
+            key={`back-${activeScreen}`}
+            initial={{ opacity: 0, x: -6 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.16, ease: SISCOM_EASE }}
+            className="flex items-center justify-start"
+          >
+            <button
+              type="button"
+              onClick={navigateBackToHome}
+              className="group siscom-btn siscom-btn-secondary !min-h-[44px] sm:!min-h-[38px] !px-3 sm:!px-3.5 text-xs sm:text-sm !border-[#C9A961]/26 hover:!border-[#E5C17B]/52"
             >
-              <button
-                type="button"
-                onClick={navigateBackToHome}
-                className="group siscom-btn siscom-btn-secondary !min-h-[44px] sm:!min-h-[38px] !px-3 sm:!px-3.5 text-xs sm:text-sm !border-[#C9A961]/26 hover:!border-[#E5C17B]/52"
-              >
-                <ArrowLeft className="w-4 h-4 text-[#DFBC75] shrink-0 transition-transform duration-150 group-hover:-translate-x-0.5" />
-                <span>Voltar</span>
-              </button>
+              <ArrowLeft className="w-4 h-4 text-[#DFBC75] shrink-0 transition-transform duration-150 group-hover:-translate-x-0.5" />
+              <span>Voltar</span>
+            </button>
+          </motion.div>
+
+          <div className="inline-flex items-center justify-center gap-2.5 min-w-0">
+            <motion.div
+              layoutId={`module-icon-${activeScreen}`}
+              transition={MODULE_LOCKUP_TRANSITION}
+              className="siscom-icon-vessel w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-xl flex items-center justify-center text-[#E7C580]"
+            >
+              {renderScreenIcon(activeScreen, 'w-4 h-4 sm:w-[19px] sm:h-[19px]')}
             </motion.div>
-
-            <div className="inline-flex items-center justify-center gap-2.5 min-w-0">
-              <motion.div
-                layoutId={isFrequent ? undefined : `module-icon-${activeScreen}`}
-                transition={isFrequent ? INSTANT_TRANSITION : MODULE_LOCKUP_TRANSITION}
-                className="siscom-icon-vessel w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-xl flex items-center justify-center text-[#E7C580]"
+            <div className="min-w-0 text-left">
+              <motion.h1
+                layoutId={`module-title-${activeScreen}`}
+                transition={MODULE_LOCKUP_TRANSITION}
+                className="font-display text-sm sm:text-[15.5px] font-bold leading-tight tracking-[-0.015em] text-[#F6EAD0] truncate whitespace-nowrap drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]"
               >
-                {renderScreenIcon(activeScreen, 'w-4 h-4 sm:w-[19px] sm:h-[19px]')}
-              </motion.div>
-              <div className="min-w-0 text-left">
-                <motion.h1
-                  layoutId={isFrequent ? undefined : `module-title-${activeScreen}`}
-                  transition={isFrequent ? INSTANT_TRANSITION : MODULE_LOCKUP_TRANSITION}
-                  className="font-display text-sm sm:text-[15.5px] font-bold leading-tight tracking-[-0.015em] text-[#F6EAD0] truncate whitespace-nowrap drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]"
-                >
-                  {getScreenTitle(activeScreen)}
-                </motion.h1>
-                <p className="hidden md:block text-[11px] leading-tight text-[#94A59B] truncate mt-0.5">
-                  {getScreenDescription(activeScreen)}
-                </p>
-              </div>
+                {getScreenTitle(activeScreen)}
+              </motion.h1>
+              <p className="hidden md:block text-[11px] leading-tight text-[#94A59B] truncate mt-0.5">
+                {getScreenDescription(activeScreen)}
+              </p>
             </div>
+          </div>
 
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => setQuickPaletteOpen(true)}
-                title="Trocar de ferramenta (Ctrl+K)"
-                aria-label="Ir para outra ferramenta do SISCOM"
-                className="hidden md:inline-flex items-center gap-2 min-h-[34px] px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] hover:border-[#C9A961]/35 text-xs text-[#9EB0A6] hover:text-[#EDF2EE] transition-colors cursor-pointer"
-              >
-                <Search className="w-3.5 h-3.5 text-[#DFBC75]" />
-                <span>Ferramentas</span>
-                <kbd className="font-mono text-[10px] text-[#8E9F96] pl-1 border-l border-white/[0.1]">
-                  Ctrl K
-                </kbd>
-              </button>
-            </div>
-          </header>
-        );
-      })()}
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              onClick={() => setQuickPaletteOpen(true)}
+              title="Trocar de ferramenta (Ctrl+K)"
+              aria-label="Ir para outra ferramenta do SISCOM"
+              className="hidden md:inline-flex items-center gap-2 min-h-[34px] px-2.5 rounded-xl siscom-liquid-chip hover:border-[#DFBC75]/45 text-xs text-[#A8B8AF] hover:text-[#F2F6F3] transition-colors cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5 text-[#DFBC75]" />
+              <span>Ferramentas</span>
+              <kbd className="font-mono text-[10px] text-[#8E9F96] pl-1 border-l border-white/[0.1]">
+                Ctrl K
+              </kbd>
+            </button>
+          </div>
+        </header>
+      )}
 
-      {/* Home Dashboard & Active Module View — Rule 7: frequent flows open instantaneously without mode="wait" delay */}
+      {/* Home Dashboard & Active Module View — Standardized crisp ~190ms entry across every module */}
       {activeScreen === 'home' ? (
         <div key="screen-home" className="flex-1 flex flex-col min-h-screen">
           <HomeDashboard
@@ -523,33 +521,24 @@ function WorkspaceShell() {
           />
         </div>
       ) : (activeScreen === 'admin' ? account.role === 'admin' : hasModuleAccess(activeScreen)) ? (
-        (() => {
-          const isFrequent = FREQUENT_MODULE_IDS.has(activeScreen);
-          return (
-            <motion.div
-              key={`screen-${activeScreen}`}
-              initial={isFrequent ? false : { opacity: 0, scale: 0.985, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={
-                isFrequent
-                  ? INSTANT_TRANSITION
-                  : { duration: 0.22, ease: SISCOM_EASE }
-              }
-              className={`workspace-split-container relative z-10 flex-1 flex flex-col min-h-0 ${
-                isTabletPortrait ? 'overflow-hidden' : 'lg:overflow-hidden'
-              }`}
-            >
-              <ErrorBoundary
-                key={`${activeScreen}-${moduleResetTick}`}
-                inline
-                scopeLabel={getScreenTitle(activeScreen)}
-                onReset={() => setModuleResetTick((tick) => tick + 1)}
-              >
-                {renderScreenContent(activeScreen)}
-              </ErrorBoundary>
-            </motion.div>
-          );
-        })()
+        <motion.div
+          key={`screen-${activeScreen}`}
+          initial={{ opacity: 0, scale: 0.988, y: 6 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={MODULE_CONTENT_TRANSITION}
+          className={`workspace-split-container relative z-10 flex-1 flex flex-col min-h-0 ${
+            isTabletPortrait ? 'overflow-hidden' : 'lg:overflow-hidden'
+          }`}
+        >
+          <ErrorBoundary
+            key={`${activeScreen}-${moduleResetTick}`}
+            inline
+            scopeLabel={getScreenTitle(activeScreen)}
+            onReset={() => setModuleResetTick((tick) => tick + 1)}
+          >
+            {renderScreenContent(activeScreen)}
+          </ErrorBoundary>
+        </motion.div>
       ) : null}
 
       <div className="no-print relative z-10">
@@ -579,6 +568,7 @@ export default function App() {
 
   return (
     <ErrorBoundary key={resetKey} onReset={() => setResetKey((k) => k + 1)}>
+      <SiscomLiquidGlassEngine />
       <MotionConfig reducedMotion="user">
         <LayoutGroup>
           <UndoToastProvider>

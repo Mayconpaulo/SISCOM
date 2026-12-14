@@ -41,7 +41,7 @@ import {
   TabletWorkspaceDrawer,
   WorkspaceSplitLayout,
 } from '../../../shared/WorkspaceSplitLayout';
-import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
+import { SiscomAlert, SiscomRangeSlider, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 import { CARTOES_ASSETS } from '../shared/cartoesAssets';
 import { CommanderSignatureControls } from '../shared/CommanderSignatureControls';
@@ -1797,13 +1797,17 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
                 Cartões por folha A4 ({effectiveCardsPerPage} de {capacityInfo.maxPerPage})
               </span>
               <div className="flex items-center gap-2">
-                <input
-                  type="range"
+                <SiscomRangeSlider
+                  aria-label="Cartões por folha A4"
+                  scrubLabel="Cartões por folha"
+                  scrubValueLabel={`${effectiveCardsPerPage} / ${capacityInfo.maxPerPage}`}
                   min={1}
                   max={capacityInfo.maxPerPage}
+                  step={1}
                   value={effectiveCardsPerPage}
-                  onChange={(e) => handleCardsPerPageChange(Number(e.target.value))}
-                  className="flex-1 accent-[#2D5A43]"
+                  defaultResetValue={Math.min(DEFAULT_PROMOCAO_BATCH_CONFIG.cardsPerPage, capacityInfo.maxPerPage)}
+                  onChange={(next) => handleCardsPerPageChange(next)}
+                  className="flex-1"
                 />
                 <span className="font-mono text-xs text-[#E5C17B] shrink-0">
                   {totalPages} folha(s)
@@ -2138,13 +2142,17 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
                   </div>
                 ) : (
                   <div className="flex items-center gap-2.5">
-                    <input
-                      type="range"
+                    <SiscomRangeSlider
+                      aria-label="Cartões por folha A4"
+                      scrubLabel="Cartões por folha"
+                      scrubValueLabel={`${effectiveCardsPerPage} / ${capacityInfo.maxPerPage}`}
                       min={1}
                       max={capacityInfo.maxPerPage}
+                      step={1}
                       value={effectiveCardsPerPage}
-                      onChange={(e) => handleCardsPerPageChange(Number(e.target.value))}
-                      className="flex-1 accent-[#2D5A43]"
+                      defaultResetValue={Math.min(DEFAULT_PROMOCAO_BATCH_CONFIG.cardsPerPage, capacityInfo.maxPerPage)}
+                      onChange={(next) => handleCardsPerPageChange(next)}
+                      className="flex-1"
                     />
                     <input
                       type="number"

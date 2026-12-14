@@ -51,16 +51,11 @@ export interface TabletRibbonButtonProps
 }
 
 const VARIANT_CLASSES: Record<TabletRibbonButtonVariant, string> = {
-  default:
-    'bg-white/[0.065] hover:bg-white/[0.12] text-[#E8EEEA] border-white/[0.13]',
-  primary:
-    'bg-gradient-to-b from-[#3A7456]/92 to-[#27523C]/95 hover:from-[#438562] hover:to-[#2E6047] text-white border-[#8AC0A3]/38',
-  gold:
-    'bg-gradient-to-b from-[#C9A961]/24 to-[#201A10]/80 hover:from-[#D8B870]/32 text-[#F3D797] border-[#C9A961]/46',
-  active:
-    'bg-[#2D5A43]/88 text-white border-[#8AC0A3]/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]',
-  danger:
-    'bg-red-950/55 hover:bg-red-900/65 text-red-200 border-red-400/35',
+  default: 'siscom-btn-secondary',
+  primary: 'siscom-btn-primary',
+  gold: 'siscom-btn-gold',
+  active: 'siscom-apple-glass-selected text-[#FAF5E8]',
+  danger: 'siscom-btn-danger',
 };
 
 export const TabletRibbonButton: React.FC<TabletRibbonButtonProps> = ({
@@ -81,7 +76,7 @@ export const TabletRibbonButton: React.FC<TabletRibbonButtonProps> = ({
   return (
     <button
       type={type}
-      className={`min-h-[44px] px-3.5 py-2 rounded-xl border inline-flex items-center justify-center gap-2 text-[13px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-[0.97] disabled:opacity-45 disabled:cursor-not-allowed ${VARIANT_CLASSES[effectiveVariant]} ${className}`}
+      className={`min-h-[44px] px-3.5 py-2 rounded-xl inline-flex items-center justify-center gap-2 text-[13px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-[0.97] disabled:opacity-45 disabled:cursor-not-allowed ${VARIANT_CLASSES[effectiveVariant]} ${className}`}
       {...rest}
     >
       {icon && <span className="shrink-0 flex items-center">{icon}</span>}
@@ -123,10 +118,10 @@ export const TabletRibbonIconButton: React.FC<TabletRibbonIconButtonProps> = ({
 }) => (
   <button
     type={type}
-    className={`w-11 h-11 rounded-xl border inline-flex items-center justify-center shrink-0 cursor-pointer transition-all active:scale-[0.95] disabled:opacity-40 ${
+    className={`w-11 h-11 rounded-xl inline-flex items-center justify-center shrink-0 cursor-pointer transition-all active:scale-[0.95] disabled:opacity-40 ${
       active
-        ? 'bg-[#2D5A43]/88 border-[#8AC0A3]/65 text-white'
-        : 'bg-white/[0.065] hover:bg-white/[0.12] border-white/[0.13] text-[#DCE5DF]'
+        ? 'siscom-apple-glass-selected text-white'
+        : 'siscom-btn-secondary !p-0 text-[#DCE5DF]'
     } ${className}`}
     {...rest}
   >
@@ -156,7 +151,7 @@ export function TabletRibbonSegment<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="inline-flex items-center p-1 rounded-xl bg-black/44 border border-white/[0.12] gap-1 shrink-0"
+      className="siscom-tab-track inline-flex items-center p-1 rounded-xl gap-1 shrink-0"
     >
       {options.map((opt) => {
         const isActive = opt.value === value;
@@ -169,7 +164,7 @@ export function TabletRibbonSegment<T extends string>({
             onClick={() => onChange(opt.value)}
             className={`min-h-[36px] px-3 rounded-lg inline-flex items-center justify-center gap-1.5 text-[13px] font-medium whitespace-nowrap cursor-pointer transition-all ${
               isActive
-                ? 'bg-[#2D5A43] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]'
+                ? 'siscom-apple-glass-selected text-white'
                 : 'text-[#A2B1A8] hover:text-[#EEF3F0]'
             }`}
           >

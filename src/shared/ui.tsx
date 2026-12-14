@@ -458,7 +458,7 @@ export const SiscomAlert: React.FC<SiscomAlertProps> = ({
       animate="animate"
       exit="exit"
       className={cn(
-        'rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2.5 shadow-[inset_0_1px_0_rgba(255,250,236,0.12)]',
+        'rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2.5 shadow-[inset_0_1px_0.5px_rgba(255,252,242,0.26),0_14px_30px_-18px_rgba(0,0,0,0.72)]',
         styles[tone],
         className
       )}
@@ -660,7 +660,7 @@ export function SiscomSegmentedTabs<T extends string>({
               <motion.span
                 layoutId={layoutId}
                 transition={SPRING_SNAPPY}
-                className="absolute inset-0 rounded-[9px] bg-gradient-to-b from-[#3E7C5C]/90 to-[#27523C]/95 border border-[#9CD0B4]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_6px_14px_-6px_rgba(0,0,0,0.65)]"
+                className="siscom-tab-lens absolute inset-0 rounded-[9px]"
               />
             )}
             <span className="relative z-10">{opt.label}</span>
@@ -1269,7 +1269,7 @@ export const ZoomablePreviewFrame: React.FC<ZoomablePreviewFrameProps> = ({
   );
 };
 
-/* ── Uniform Tactile Range Slider with Fill Track + Double-Tap Reset ─────── */
+/* ── Uniform Tactile Range Slider with Fill Track, Double-Tap Reset & Live Translucent Scrubbing ── */
 
 export interface SiscomRangeSliderProps
   extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'onChange'> {
@@ -1278,6 +1278,12 @@ export interface SiscomRangeSliderProps
   step?: number;
   value: number;
   defaultResetValue?: number;
+  /** Optional label displayed in the top floating readout pill while scrubbing on mobile/tablet */
+  scrubLabel?: string;
+  /** Optional formatted value displayed in the floating readout pill while scrubbing */
+  scrubValueLabel?: string;
+  /** Disable the mobile/tablet translucent preview peek-through for a specific slider */
+  disableScrubPreview?: boolean;
   onChange: (next: number) => void;
   onReset?: () => void;
 }
@@ -1288,62 +1294,287 @@ export const SiscomRangeSlider: React.FC<SiscomRangeSliderProps> = ({
   step = 1,
   value,
   defaultResetValue,
+  scrubLabel,
+  scrubValueLabel,
+  disableScrubPreview = false,
   onChange,
   onReset,
   className,
   style,
   title,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  onDoubleClick,
   ...rest
 }) => {
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const lastTapRef = useRef(0);
-  const clamped = Math.max(min, Math.min(max, value));
+  const pointerDownRef = useRef(false);
+  const startXRef = useRef(0);
+  const dragMovedRef = useRef(false);
+  const scrubbingActiveRef = useRef(false);
+  const touchedNodesRef = useRef<Array<{ el: HTMLElement; attr: string }>>([]);
+  const resetTimerRef = useRef<number | null>(null);
+  const scrubExitTimerRef = useRef<number | null>(null);
+
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [justReset, setJustReset] = useState(false);
+
+  const clamped = Math.max(min, Math.min(max, Number.isFinite(value) ? value : min));
   const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0;
+  const canReset = Boolean(onReset || defaultResetValue !== undefined);
+
+  const cleanupScrubDom = useCallback(() => {
+    if (scrubExitTimerRef.current !== null) {
+      window.clearTimeout(scrubExitTimerRef.current);
+      scrubExitTimerRef.current = null;
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.removeAttribute('data-siscom-scrubbing');
+      document.documentElement.removeAttribute('data-siscom-scrub-exiting');
+    }
+    for (const { el, attr } of touchedNodesRef.current) {
+      el.removeAttribute(attr);
+    }
+    touchedNodesRef.current = [];
+  }, []);
+
+  const stopScrubbing = useCallback(
+    (immediate = false) => {
+      if (!scrubbingActiveRef.current) return;
+      scrubbingActiveRef.current = false;
+      setIsScrubbing(false);
+
+      if (immediate || typeof document === 'undefined' || typeof window === 'undefined') {
+        cleanupScrubDom();
+        return;
+      }
+
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reducedMotion) {
+        cleanupScrubDom();
+        return;
+      }
+
+      document.documentElement.setAttribute('data-siscom-scrub-exiting', 'true');
+      if (scrubExitTimerRef.current !== null) {
+        window.clearTimeout(scrubExitTimerRef.current);
+      }
+      scrubExitTimerRef.current = window.setTimeout(() => {
+        cleanupScrubDom();
+      }, 320);
+    },
+    [cleanupScrubDom]
+  );
+
+  const startScrubbing = useCallback(() => {
+    if (disableScrubPreview || typeof window === 'undefined') return;
+
+    // If re-grabbed during soft fade-out, cancel exit and resume seamlessly
+    if (scrubExitTimerRef.current !== null) {
+      window.clearTimeout(scrubExitTimerRef.current);
+      scrubExitTimerRef.current = null;
+      document.documentElement.removeAttribute('data-siscom-scrub-exiting');
+      scrubbingActiveRef.current = true;
+      setIsScrubbing(true);
+      return;
+    }
+
+    if (scrubbingActiveRef.current) return;
+    const input = inputRef.current;
+    if (!input) return;
+
+    const panel = input.closest<HTMLElement>('[data-siscom-scrub-panel="true"]');
+    if (!panel) return;
+
+    const mode = panel.getAttribute('data-siscom-scrub-mode');
+    // Activate peek-through on Tablet Portrait floating drawers ('overlay') or Phone/narrow stacked panels (< 1024px)
+    const shouldPeek = mode === 'overlay' || (mode === 'stacked' && window.innerWidth < 1024);
+    if (!shouldPeek) return;
+
+    scrubbingActiveRef.current = true;
+    setIsScrubbing(true);
+
+    const mark = (el: HTMLElement, attr: string) => {
+      el.setAttribute(attr, 'true');
+      touchedNodesRef.current.push({ el, attr });
+    };
+
+    // Identify the compact control block around the slider so label + value stay readable with the slider
+    const candidateHost = input.closest<HTMLElement>('label, .siscom-liquid-subcard');
+    const host =
+      candidateHost && candidateHost !== panel && panel.contains(candidateHost)
+        ? candidateHost
+        : input.parentElement && input.parentElement !== panel && panel.contains(input.parentElement)
+          ? input.parentElement
+          : input;
+
+    mark(host, 'data-siscom-scrub-host');
+
+    // Walk up to panel: keep ancestor chain transparent & dim only direct non-path siblings
+    let cur: HTMLElement | null = host;
+    while (cur && cur !== panel) {
+      const parent: HTMLElement | null = cur.parentElement;
+      if (!parent) break;
+      if (parent !== panel) {
+        mark(parent, 'data-siscom-scrub-branch');
+      }
+      for (const child of Array.from(parent.children)) {
+        if (child !== cur && child instanceof HTMLElement) {
+          mark(child, 'data-siscom-scrub-dim');
+        }
+      }
+      cur = parent;
+    }
+
+    mark(panel, 'data-siscom-scrub-active-panel');
+    document.documentElement.removeAttribute('data-siscom-scrub-exiting');
+    document.documentElement.setAttribute('data-siscom-scrubbing', 'true');
+  }, [disableScrubPreview]);
+
+  useEffect(() => {
+    const finishGesture = () => {
+      pointerDownRef.current = false;
+      stopScrubbing(false);
+    };
+    window.addEventListener('pointerup', finishGesture, true);
+    window.addEventListener('pointercancel', finishGesture, true);
+    window.addEventListener('touchend', finishGesture, true);
+    window.addEventListener('blur', finishGesture);
+    return () => {
+      window.removeEventListener('pointerup', finishGesture, true);
+      window.removeEventListener('pointercancel', finishGesture, true);
+      window.removeEventListener('touchend', finishGesture, true);
+      window.removeEventListener('blur', finishGesture);
+      cleanupScrubDom();
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+    };
+  }, [stopScrubbing, cleanupScrubDom]);
 
   const triggerReset = () => {
+    if (!canReset) return;
+    stopScrubbing();
     if (onReset) {
       onReset();
     } else if (defaultResetValue !== undefined) {
       onChange(defaultResetValue);
     }
+    setJustReset(true);
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+    }
+    resetTimerRef.current = window.setTimeout(() => {
+      setJustReset(false);
+      resetTimerRef.current = null;
+    }, 1150);
   };
 
-  const canReset = Boolean(onReset || defaultResetValue !== undefined);
+  const displayLabel = scrubLabel || rest['aria-label'] || 'Ajuste';
+  const displayValue =
+    scrubValueLabel ??
+    (Number.isInteger(step) ? String(Math.round(value)) : Number(value).toFixed(step < 0.1 ? 2 : 1));
 
   return (
-    <input
-      type="range"
-      min={min}
-      max={max}
-      step={step}
-      value={value}
-      onChange={(e) => onChange(Number(e.target.value))}
-      onDoubleClick={canReset ? triggerReset : undefined}
-      onTouchEnd={
-        canReset
-          ? () => {
-              const now = Date.now();
-              if (now - lastTapRef.current < 300) {
-                lastTapRef.current = 0;
-                triggerReset();
-              } else {
-                lastTapRef.current = now;
-              }
+    <>
+      <input
+        ref={inputRef}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        data-siscom-just-reset={justReset ? 'true' : undefined}
+        onChange={(e) => {
+          if (pointerDownRef.current) {
+            dragMovedRef.current = true;
+            startScrubbing();
+          }
+          onChange(Number(e.target.value));
+        }}
+        onPointerDown={(e) => {
+          pointerDownRef.current = true;
+          startXRef.current = e.clientX;
+          dragMovedRef.current = false;
+          onPointerDown?.(e);
+        }}
+        onPointerMove={(e) => {
+          if (pointerDownRef.current && Math.abs(e.clientX - startXRef.current) > 5) {
+            dragMovedRef.current = true;
+            startScrubbing();
+          }
+          onPointerMove?.(e);
+        }}
+        onPointerUp={(e) => {
+          const wasDrag = dragMovedRef.current;
+          pointerDownRef.current = false;
+          stopScrubbing();
+          if (canReset && !wasDrag && (e.pointerType === 'touch' || e.pointerType === 'pen')) {
+            const now = Date.now();
+            if (now - lastTapRef.current < 320) {
+              lastTapRef.current = 0;
+              triggerReset();
+            } else {
+              lastTapRef.current = now;
             }
-          : undefined
-      }
-      title={
-        title ||
-        (canReset ? 'Arraste para ajustar · Clique 2× para restaurar o padrão' : undefined)
-      }
-      className={cn('w-full', className)}
-      style={
-        {
-          ...style,
-          '--range-fill': `${pct.toFixed(1)}%`,
-        } as React.CSSProperties
-      }
-      {...rest}
-    />
+          }
+          onPointerUp?.(e);
+        }}
+        onPointerCancel={(e) => {
+          pointerDownRef.current = false;
+          stopScrubbing();
+          onPointerCancel?.(e);
+        }}
+        onDoubleClick={(e) => {
+          if (canReset) {
+            triggerReset();
+          }
+          onDoubleClick?.(e);
+        }}
+        title={
+          title ||
+          (canReset ? 'Arraste para ajustar · 2 toques/cliques para restaurar o padrão' : undefined)
+        }
+        className={cn('w-full', className)}
+        style={
+          {
+            ...style,
+            '--range-fill': `${pct.toFixed(1)}%`,
+          } as React.CSSProperties
+        }
+        {...rest}
+      />
+
+      {typeof document !== 'undefined' &&
+        (isScrubbing || justReset) &&
+        createPortal(
+          <div
+            aria-live="polite"
+            className="no-print pointer-events-none fixed inset-x-0 top-[58px] z-[95] flex justify-center px-3"
+          >
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#0A110E]/88 backdrop-blur-md border border-[#D8B46E]/45 px-3.5 py-1.5 text-xs shadow-[0_12px_30px_-8px_rgba(0,0,0,0.85)]">
+              {justReset ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#8AC0A3] shrink-0" />
+                  <span className="font-medium text-[#EDF2EE]">Padrão restaurado</span>
+                </>
+              ) : (
+                <>
+                  <span className="text-[#B8C7BE] truncate max-w-[180px]">{displayLabel}</span>
+                  <span className="w-1 h-1 rounded-full bg-[#C9A660]/70 shrink-0" aria-hidden="true" />
+                  <span className="font-mono font-semibold text-[#F4DDA6] tabular-nums shrink-0">
+                    {displayValue}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
   );
 };
 

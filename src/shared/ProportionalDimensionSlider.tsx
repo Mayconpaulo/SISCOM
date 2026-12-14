@@ -1,5 +1,6 @@
 import React, { useMemo, useRef } from 'react';
 import { Maximize2 } from 'lucide-react';
+import { SiscomRangeSlider } from './ui';
 
 export interface ProportionalDimensionSliderProps {
   width: number;
@@ -113,16 +114,18 @@ export const ProportionalDimensionSlider: React.FC<ProportionalDimensionSliderPr
           </span>
         </span>
       </div>
-      <input
-        type="range"
+      <SiscomRangeSlider
         aria-label={ariaLabel}
+        scrubLabel="Escala proporcional"
+        scrubValueLabel={`${percent}% (${formatDim(safeW)}×${formatDim(safeH)} ${unit})`}
         disabled={disabled}
         min={feasibleMinW}
         max={feasibleMaxW}
         step={Math.min(precision, 0.5)}
         value={clampedCurrentW}
-        onChange={(e) => handleSliderChange(Number(e.target.value))}
-        className="w-full accent-[#2D5A43] cursor-pointer disabled:opacity-40"
+        defaultResetValue={Math.min(feasibleMaxW, Math.max(feasibleMinW, denom))}
+        onChange={(next) => handleSliderChange(next)}
+        className="disabled:opacity-40"
       />
     </div>
   );

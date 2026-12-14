@@ -849,7 +849,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                   className="metal-surface rounded-xl overflow-hidden w-full min-w-0"
                 >
                   {/* Group Heading */}
-                  <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 bg-[#1A3327]/75 border-b border-white/[0.08] flex items-center justify-between gap-3 min-w-0">
+                  <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 bg-white/[0.05] border-b border-white/[0.1] flex items-center justify-between gap-3 min-w-0">
                     <h3 className="font-display text-[13.5px] sm:text-[15px] font-semibold text-[#E8EEEA] leading-snug break-words min-w-0">
                       {group.category}
                     </h3>

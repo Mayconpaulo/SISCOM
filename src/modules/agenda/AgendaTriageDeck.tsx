@@ -335,7 +335,7 @@ export const AgendaTriageDeck: React.FC<AgendaTriageDeckProps> = ({
                 transform: `scale(${0.95 + dragProgress * 0.04}) translateY(${8 - dragProgress * 6}px)`,
                 opacity: 0.48 + dragProgress * 0.35,
               }}
-              className="pointer-events-none absolute inset-x-3 top-2 bottom-1 rounded-2xl border border-white/10 bg-[#121815]/85 p-5 transition-none flex flex-col justify-between"
+              className="pointer-events-none absolute inset-x-3 top-2 bottom-1 rounded-2xl border border-white/14 bg-black/35 backdrop-blur-md p-5 transition-none flex flex-col justify-between"
             >
               <div className="space-y-1">
                 <span className="text-[10px] font-mono uppercase tracking-wider text-[#8FA197]">

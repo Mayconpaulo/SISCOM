@@ -245,9 +245,9 @@ export const FileDropOverlay: React.FC<FileDropOverlayProps> = ({
   return (
     <div
       onClick={() => resetAllDragging()}
-      className={`fixed inset-0 ${zIndexClass} pointer-events-none flex items-center justify-center p-4 bg-[#070E0A]/72 backdrop-blur-sm`}
+      className={`fixed inset-0 ${zIndexClass} pointer-events-none flex items-center justify-center p-4 bg-black/62 backdrop-blur-sm`}
     >
-      <div className="w-full max-w-md rounded-2xl border-2 border-dashed border-[#E5C17B] bg-[#101C16]/95 shadow-[0_24px_70px_-12px_rgba(0,0,0,0.85)] px-6 py-8 flex flex-col items-center justify-center gap-3 text-center">
+      <div className="metal-elevated w-full max-w-md rounded-2xl border-2 border-dashed border-[#E5C17B] px-6 py-8 flex flex-col items-center justify-center gap-3 text-center">
         <div className="w-14 h-14 rounded-2xl bg-[#C9A961]/18 border border-[#E5C17B]/45 flex items-center justify-center text-[#E5C17B]">
           <Upload className="w-7 h-7" />
         </div>
