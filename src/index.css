@@ -943,6 +943,10 @@ html[data-siscom-scrubbing="true"][data-siscom-scrub-exiting="true"] .siscom-mob
     z-index: 70 !important;
   }
 
+  html[data-siscom-scrubbing="true"] [data-siscom-scrub-overlay-root="true"] {
+    z-index: 70 !important;
+  }
+
   html[data-siscom-scrubbing="true"] [data-siscom-scrub-preview="true"] {
     position: fixed !important;
     inset: 52px 0 0 0 !important;

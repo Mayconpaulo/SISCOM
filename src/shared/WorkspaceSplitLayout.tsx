@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { SISCOM_EASE, SISCOM_MODAL_SCRIM_CLASS } from './motion';
@@ -20,17 +21,17 @@ export function useTabletCanvasBounds(): TabletCanvasBounds | null {
 }
 
 export interface TabletWorkspaceDrawer {
-  /** Which bar the floating panel anchors to */
+  /** Legacy anchor hint (kept for compatibility; tablet options now open as a centered popup) */
   position?: 'top' | 'bottom';
   /** Alias for position */
   anchor?: 'top' | 'bottom';
-  /** Concise title shown in the drawer header */
+  /** Concise title shown in the popup header */
   title: string;
   /** Called when backdrop, close button, or Escape is pressed */
   onClose: () => void;
   /** Panel body */
   content: React.ReactNode;
-  /** Optional compact actions in the drawer header */
+  /** Optional compact actions in the popup header */
   headerActions?: React.ReactNode;
   /** Alias for headerActions */
   headerAction?: React.ReactNode;
@@ -49,7 +50,7 @@ export interface WorkspaceSplitLayoutProps {
   tabletBottomBar?: React.ReactNode;
   /** When only one bar exists in Tablet Portrait, choose whether it docks at top (default) or bottom */
   tabletSingleBarPosition?: 'bottom' | 'top';
-  /** Optional floating drawer anchored below the top bar or above the bottom bar in Tablet Portrait */
+  /** Optional floating popup panel opened from the tablet bars in Tablet Portrait */
   tabletDrawer?: TabletWorkspaceDrawer | null;
   /** Desktop fixed left sidebar width classes */
   sidebarWidthClass?: string;
@@ -69,7 +70,8 @@ const TABLET_CANVAS_PAD_PX = 16; // px-2 (8px left + 8px right) & py-2 (8px top 
  * - Tablet Portrait (600px–1366px portrait):
  *     • Spacious static horizontal bars (top and/or bottom) with clean breathing room and natural wrapping.
  *     • Center A4 / preview canvas auto-maximizes to fill all available space between the bars at 100% zoom.
- *     • Complex forms & lists open inside anchored floating glass sheets without shifting the canvas.
+ *     • Complex forms & option groups open inside a centered glass popup over a full-screen blurred backdrop,
+ *       dismissible by tapping anywhere outside, pressing Escape, or clicking the close button.
  *     • When only one bar exists, docks at the top by default.
  * - Phone (< 600px): single-column stacked flow.
  */
@@ -90,6 +92,7 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
   const rootRef = useRef<HTMLElement | null>(null);
   const paneElRef = useRef<HTMLDivElement | null>(null);
   const bottomBarRef = useRef<HTMLElement | null>(null);
+  const backdropPointerDownRef = useRef(false);
   const [tabletBounds, setTabletBounds] = useState<TabletCanvasBounds | null>(null);
 
   const setMergedContentRef = useCallback(
@@ -197,6 +200,79 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
   }, [isTabletPortrait, hasBottom]);
 
   if (isTabletPortrait) {
+    const tabletPopupLayer = (
+      <AnimatePresence>
+        {tabletDrawer && (() => {
+          const drawerActions = tabletDrawer.headerActions ?? tabletDrawer.headerAction;
+          return [
+            <motion.div
+              key="tablet-drawer-backdrop"
+              data-siscom-scrub-backdrop="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16, ease: SISCOM_EASE }}
+              aria-hidden="true"
+              className={`no-print fixed inset-0 z-[45] pointer-events-none ${SISCOM_MODAL_SCRIM_CLASS}`}
+            />,
+            <motion.div
+              key="tablet-drawer-stage"
+              data-siscom-scrub-overlay-root="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16, ease: SISCOM_EASE }}
+              onPointerDown={(e) => {
+                backdropPointerDownRef.current = e.target === e.currentTarget;
+              }}
+              onClick={(e) => {
+                if (e.target === e.currentTarget && backdropPointerDownRef.current) {
+                  tabletDrawer.onClose();
+                }
+                backdropPointerDownRef.current = false;
+              }}
+              className="no-print fixed inset-0 z-[45] flex items-center justify-center p-5 sm:p-8 cursor-pointer"
+            >
+              <motion.div
+                key={`tablet-drawer-${tabletDrawer.title}`}
+                data-siscom-scrub-panel="true"
+                data-siscom-scrub-mode="overlay"
+                role="dialog"
+                aria-modal="true"
+                aria-label={tabletDrawer.title}
+                initial={{ opacity: 0, scale: 0.94, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 6 }}
+                transition={{ duration: 0.18, ease: SISCOM_EASE }}
+                onClick={(e) => e.stopPropagation()}
+                className="metal-elevated cursor-default w-[min(88vw,520px)] max-h-[76dvh] rounded-2xl flex flex-col overflow-hidden"
+              >
+                <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.08] bg-white/[0.02] shrink-0">
+                  <span className="font-display text-sm font-semibold text-[#F4E6C4] truncate">
+                    {tabletDrawer.title}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {drawerActions}
+                    <button
+                      type="button"
+                      onClick={tabletDrawer.onClose}
+                      aria-label="Fechar painel"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl inline-flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain">
+                  {tabletDrawer.content}
+                </div>
+              </motion.div>
+            </motion.div>,
+          ];
+        })()}
+      </AnimatePresence>
+    );
+
     return (
       <main
         ref={rootRef}
@@ -222,67 +298,6 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
               {children}
             </TabletCanvasBoundsContext.Provider>
           </div>
-
-          {/* Anchored Floating Glass Drawer */}
-          <AnimatePresence>
-            {tabletDrawer && (() => {
-              const drawerPos = tabletDrawer.position ?? tabletDrawer.anchor ?? 'top';
-              const drawerActions = tabletDrawer.headerActions ?? tabletDrawer.headerAction;
-              return [
-                <motion.div
-                  key="tablet-drawer-backdrop"
-                  data-siscom-scrub-backdrop="true"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.15 }}
-                  onClick={tabletDrawer.onClose}
-                  aria-hidden="true"
-                  className={`no-print absolute inset-0 z-20 ${SISCOM_MODAL_SCRIM_CLASS}`}
-                />,
-                <motion.div
-                  key={`tablet-drawer-${drawerPos}-${tabletDrawer.title}`}
-                  data-siscom-scrub-panel="true"
-                  data-siscom-scrub-mode="overlay"
-                  role="dialog"
-                  aria-label={tabletDrawer.title}
-                  initial={{
-                    opacity: 0,
-                    y: drawerPos === 'top' ? -12 : 12,
-                  }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{
-                    opacity: 0,
-                    y: drawerPos === 'top' ? -10 : 10,
-                  }}
-                  transition={{ duration: 0.18, ease: SISCOM_EASE }}
-                  className={`no-print absolute left-3 right-3 z-30 metal-elevated rounded-2xl border border-[#C9A961]/32 flex flex-col overflow-hidden max-h-[76%] ${
-                    drawerPos === 'top' ? 'top-2.5' : 'bottom-2.5'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-white/[0.09] bg-white/[0.03] shrink-0">
-                    <span className="font-display text-sm font-semibold text-[#F4E6C4] truncate">
-                      {tabletDrawer.title}
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {drawerActions}
-                      <button
-                        type="button"
-                        onClick={tabletDrawer.onClose}
-                        aria-label="Fechar painel"
-                        className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl inline-flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="p-4 overflow-y-auto overscroll-contain">
-                    {tabletDrawer.content}
-                  </div>
-                </motion.div>,
-              ];
-            })()}
-          </AnimatePresence>
         </section>
 
         {/* Bottom Static Horizontal Bar */}
@@ -294,6 +309,11 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
             {bottomContent}
           </aside>
         )}
+
+        {/* Centered Floating Glass Popup Over Full-Screen Blurred Backdrop */}
+        {typeof document !== 'undefined'
+          ? createPortal(tabletPopupLayer, document.body)
+          : tabletPopupLayer}
       </main>
     );
   }
