@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
+  Check,
   CheckSquare,
   FileSpreadsheet,
   FileUp,
@@ -12,7 +14,17 @@ import {
   X,
 } from 'lucide-react';
 import { MONTHS_PT } from './aniversariantesParser';
-import { SiscomAlert, SiscomSpinner } from '../../../shared/ui';
+import {
+  SISCOM_MODAL_SCRIM_CLASS,
+  modalBackdropVariants,
+  modalPanelVariants,
+} from '../../../shared/motion';
+import {
+  SiscomAlert,
+  SiscomPulseButton,
+  SiscomSpinner,
+  useSavePulse,
+} from '../../../shared/ui';
 import {
   COMMANDER_IMPORT_ACCEPT,
   extractCommandersFromFile,
@@ -63,6 +75,7 @@ export const CommanderImportReviewModal: React.FC<CommanderImportReviewModalProp
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isDragOverDropzone, setIsDragOverDropzone] = useState(false);
+  const { pulsed: importSavedPulse, triggerPulse: triggerImportPulse } = useSavePulse(1500);
 
   const processFile = async (file: File) => {
     setErrorMsg(null);
@@ -254,9 +267,14 @@ export const CommanderImportReviewModal: React.FC<CommanderImportReviewModalProp
           `Importação concluída com avisos (${result.createdCount} criado(s), ${result.updatedCount} atualizado(s)). Erros: ${result.errors.slice(0, 3).join(' • ')}`
         );
       } else {
-        setRows([]);
-        setSourceFileName(null);
-        onClose();
+        setSaveProgress(null);
+        triggerImportPulse();
+        window.setTimeout(() => {
+          setRows([]);
+          setSourceFileName(null);
+          onClose();
+        }, 360);
+        return;
       }
     } catch (err) {
       setErrorMsg(
@@ -278,8 +296,15 @@ export const CommanderImportReviewModal: React.FC<CommanderImportReviewModalProp
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[115] flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4"
+    <motion.div
+      variants={modalBackdropVariants}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isBusy) onClose();
+      }}
+      className={`fixed inset-0 z-[115] flex items-center justify-center p-2 sm:p-4 ${SISCOM_MODAL_SCRIM_CLASS}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="commander-import-title"
@@ -295,9 +320,16 @@ export const CommanderImportReviewModal: React.FC<CommanderImportReviewModalProp
         }}
       />
 
-      <div className="metal-surface w-full max-w-6xl max-h-[92vh] rounded-2xl border border-white/15 shadow-2xl flex flex-col overflow-hidden">
+      <motion.div
+        variants={modalPanelVariants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        onClick={(e) => e.stopPropagation()}
+        className="metal-elevated w-full max-w-6xl max-h-[92vh] rounded-2xl border border-white/15 shadow-2xl flex flex-col overflow-hidden"
+      >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 bg-white/[0.02] shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-white/10 flex items-center justify-between gap-3 bg-white/[0.02] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[#E5C17B]/15 border border-[#E5C17B]/35 flex items-center justify-center shrink-0">
               <Sparkles className="w-5 h-5 text-[#E5C17B]" />
@@ -322,7 +354,7 @@ export const CommanderImportReviewModal: React.FC<CommanderImportReviewModalProp
             disabled={isBusy}
             onClick={onClose}
             aria-label="Fechar"
-            className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[#C6D4CC] flex items-center justify-center cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[#C6D4CC] flex items-center justify-center cursor-pointer disabled:opacity-50 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -579,7 +611,8 @@ export const CommanderImportReviewModal: React.FC<CommanderImportReviewModalProp
                             disabled={isBusy}
                             onClick={() => handleRemoveRow(row.rowId)}
                             title="Remover linha da conferência"
-                            className="w-7 h-7 rounded-lg bg-red-950/40 hover:bg-red-900/50 border border-red-400/25 text-red-300 flex items-center justify-center cursor-pointer"
+                            aria-label="Remover linha da conferência"
+                            className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg bg-red-950/40 hover:bg-red-900/50 border border-red-400/25 text-red-300 flex items-center justify-center cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -767,28 +800,31 @@ export const CommanderImportReviewModal: React.FC<CommanderImportReviewModalProp
               type="button"
               disabled={isBusy}
               onClick={onClose}
-              className="min-h-[40px] px-4 rounded-xl text-xs font-medium bg-white/[0.05] hover:bg-white/[0.09] border border-white/10 text-[#C6D4CC] cursor-pointer disabled:opacity-50"
+              className="siscom-btn siscom-btn-secondary text-xs"
             >
               Fechar
             </button>
             {rows.length > 0 && (
-              <button
+              <SiscomPulseButton
                 type="button"
                 disabled={isBusy || stats.selectedCount === 0}
-                onClick={() => void handleConfirm()}
-                className="min-h-[40px] px-5 rounded-xl text-xs font-semibold bg-[#2D5A43] hover:bg-[#3A7456] text-white border border-[#83B499]/40 inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 shadow-lg"
-              >
-                {saveProgress && <SiscomSpinner className="w-3.5 h-3.5" />}
-                <span>
-                  {saveProgress
+                loading={Boolean(saveProgress)}
+                confirmed={importSavedPulse}
+                icon={<Check className="w-3.5 h-3.5" />}
+                label={`Confirmar e salvar (${stats.selectedCount})`}
+                loadingLabel={
+                  saveProgress
                     ? `Salvando ${saveProgress.current}/${saveProgress.total}...`
-                    : `Confirmar e salvar (${stats.selectedCount})`}
-                </span>
-              </button>
+                    : 'Salvando...'
+                }
+                confirmedLabel="Importado"
+                onClick={() => void handleConfirm()}
+                className="siscom-btn siscom-btn-primary text-xs"
+              />
             )}
           </div>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

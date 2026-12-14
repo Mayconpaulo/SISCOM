@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Calendar as CalendarIcon,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -29,12 +31,16 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../core/auth/AuthContext';
 import {
+  BlurSwapIcon,
+  ElasticScrollContainer,
   SiscomActionMenu,
   type SiscomActionMenuItem,
   SiscomAlert,
   SiscomEmptyState,
+  SiscomListSkeleton,
   SiscomSegmentedTabs,
   SiscomSpinner,
+  useSavePulse,
 } from '../../shared/ui';
 import { WorkspaceSplitLayout } from '../../shared/WorkspaceSplitLayout';
 import {
@@ -815,17 +821,25 @@ export function AgendaComsoc() {
       );
   }, [visibleEvents]);
 
+  const {
+    pulsed: eventSavedPulse,
+    triggerPulse: triggerEventSavedPulse,
+    resetPulse: resetEventSavedPulse,
+  } = useSavePulse(1500);
+
   // Modal helpers
   const openCreateModal = (dateForEvent?: Date) => {
     if (dateForEvent) {
       setSelectedDay(startOfDay(dateForEvent));
     }
+    resetEventSavedPulse();
     setEditingEvent(null);
     setModalError(null);
     setModalOpen(true);
   };
 
   const openEditModal = (ev: AgendaEvent) => {
+    resetEventSavedPulse();
     setEditingEvent(ev);
     setModalError(null);
     setModalOpen(true);
@@ -944,13 +958,16 @@ export function AgendaComsoc() {
             setNotice('Alterações salvas na Agenda do SISCOM.');
           }
 
-          setModalOpen(false);
-          setEditingEvent(null);
+          setSavingEvent(false);
+          triggerEventSavedPulse();
+          window.setTimeout(() => {
+            setModalOpen(false);
+            setEditingEvent(null);
+          }, 360);
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Erro ao salvar alterações.';
           setModalError(msg);
           setErrorMsg(msg);
-        } finally {
           setSavingEvent(false);
         }
       };
@@ -1046,10 +1063,13 @@ export function AgendaComsoc() {
         }
 
         setSelectedDay(parseEventDate(baseInput.startAt, values.allDay, false));
-        setModalOpen(false);
+        setSavingEvent(false);
+        triggerEventSavedPulse();
+        window.setTimeout(() => {
+          setModalOpen(false);
+        }, 360);
       } catch (err) {
         setModalError(err instanceof Error ? err.message : 'Erro ao cadastrar atividade.');
-      } finally {
         setSavingEvent(false);
       }
     };
@@ -1311,8 +1331,10 @@ export function AgendaComsoc() {
     ];
 
     return (
-      <article
+      <motion.article
         key={ev.id}
+        whileHover={{ y: -1 }}
+        transition={{ duration: 0.14 }}
         className="rounded-xl border border-white/[0.11] bg-[#0E1612]/58 backdrop-blur-md p-3.5 sm:p-4 space-y-2.5 transition-colors hover:border-white/[0.22] shadow-[inset_0_1px_0_rgba(255,250,236,0.1)]"
       >
         <div className="flex items-start justify-between gap-3">
@@ -1472,7 +1494,7 @@ export function AgendaComsoc() {
             />
           </div>
         </div>
-      </article>
+      </motion.article>
     );
   };
 
@@ -1516,9 +1538,12 @@ export function AgendaComsoc() {
           }
         />
       ) : (
-        <div className="space-y-3">
+        <ElasticScrollContainer
+          className="max-h-[54vh] overflow-y-auto pr-0.5"
+          innerClassName="space-y-3"
+        >
           {selectedDayEvents.map((ev) => renderEventCard(ev, true))}
-        </div>
+        </ElasticScrollContainer>
       )}
     </div>
   );
@@ -1915,15 +1940,17 @@ export function AgendaComsoc() {
                         <button
                           type="button"
                           onClick={() => setShowAdminCalPicker((v) => !v)}
-                          className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-2.5 text-xs"
+                          className="siscom-btn siscom-btn-secondary !min-h-[44px] sm:!min-h-[36px] !px-2.5 text-xs"
                           title="Alterar calendário associado (somente Administrador)"
                         >
                           <Settings2 className="w-3.5 h-3.5" />
-                          {showAdminCalPicker ? (
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          ) : (
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          )}
+                          <BlurSwapIcon iconKey={showAdminCalPicker ? 'up' : 'down'}>
+                            {showAdminCalPicker ? (
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                          </BlurSwapIcon>
                         </button>
                       )}
 
@@ -2049,9 +2076,15 @@ export function AgendaComsoc() {
                           setCopiedDomain(true);
                           setTimeout(() => setCopiedDomain(false), 2500);
                         }}
-                        className="siscom-btn siscom-btn-secondary !min-h-[32px] !px-2.5 text-[11px]"
+                        className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-2.5 text-[11px]"
                       >
-                        <Copy className="w-3.5 h-3.5" />
+                        <BlurSwapIcon iconKey={copiedDomain ? 'copied' : 'copy'}>
+                          {copiedDomain ? (
+                            <Check className="w-3.5 h-3.5 text-[#A7E0BE]" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </BlurSwapIcon>
                         <span>{copiedDomain ? 'Domínio copiado!' : 'Copiar domínio'}</span>
                       </button>
                       <a
@@ -2115,9 +2148,8 @@ export function AgendaComsoc() {
 
           {/* Main Content Area */}
           {loadingEvents ? (
-            <div className="siscom-card p-12 flex flex-col items-center justify-center gap-3">
-              <SiscomSpinner className="w-6 h-6" />
-              <p className="text-xs text-[#98A89F]">Carregando atividades da Agenda...</p>
+            <div className="siscom-card p-4 sm:p-5">
+              <SiscomListSkeleton rows={5} variant="card" />
             </div>
           ) : viewMode === 'month' ? (
             /* ── MONTHLY VIEW ─────────────────────────────────────────────────── */
@@ -2333,9 +2365,12 @@ export function AgendaComsoc() {
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <ElasticScrollContainer
+              className="max-h-[68vh] overflow-y-auto pr-0.5"
+              innerClassName="space-y-3"
+            >
               {selectedDayEvents.map((ev) => renderEventCard(ev, false))}
-            </div>
+            </ElasticScrollContainer>
           )}
         </section>
       ) : (
@@ -2367,16 +2402,22 @@ export function AgendaComsoc() {
                 Ainda não há atividades concluídas ou passadas neste calendário.
               </div>
             ) : (
-              <div className="space-y-3">
+              <ElasticScrollContainer
+                className="max-h-[64vh] overflow-y-auto pr-0.5"
+                innerClassName="space-y-3"
+              >
                 {historyEvents.map((ev) => renderEventCard(ev, false))}
-              </div>
+              </ElasticScrollContainer>
             )
           ) : auditLogs.length === 0 ? (
             <div className="py-10 text-center text-xs text-[#98A89F]">
               Nenhum registro de auditoria disponível ainda.
             </div>
           ) : (
-            <div className="divide-y divide-white/[0.07] rounded-xl siscom-liquid-subcard">
+            <ElasticScrollContainer
+              className="max-h-[64vh] overflow-y-auto rounded-xl siscom-liquid-subcard"
+              innerClassName="divide-y divide-white/[0.07]"
+            >
               {auditLogs.map((log) => (
                 <div
                   key={log.id}
@@ -2399,12 +2440,35 @@ export function AgendaComsoc() {
                   </span>
                 </div>
               ))}
-            </div>
+            </ElasticScrollContainer>
           )}
         </section>
       )}
         </div>
+        <div className="h-16 sm:hidden" aria-hidden="true" />
       </WorkspaceSplitLayout>
+
+      {/* Rule 8: Mobile Thumb-Zone Bottom CTA Bar */}
+      <div className="siscom-mobile-bottom-cta sm:hidden">
+        <button
+          type="button"
+          onClick={() => openCreateModal(selectedDay)}
+          className="siscom-btn siscom-btn-primary flex-1 text-xs"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>Nova atividade</span>
+        </button>
+        {pendingTriageEvents.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setTriageOpen(true)}
+            className="siscom-btn siscom-btn-gold shrink-0 text-xs"
+          >
+            <Layers className="w-4 h-4 shrink-0" />
+            <span>Triagem ({pendingTriageEvents.length})</span>
+          </button>
+        )}
+      </div>
 
       {/* Tinder-Style Swipe Triage Deck */}
       <AgendaTriageDeck
@@ -2426,6 +2490,7 @@ export function AgendaComsoc() {
         locationSuggestions={locationSuggestions}
         actor={account}
         saving={savingEvent}
+        savedPulse={eventSavedPulse}
         errorMsg={modalError}
         onClose={() => {
           if (!savingEvent) {

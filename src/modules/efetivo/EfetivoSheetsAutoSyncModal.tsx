@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { SiscomSpinner } from '../../shared/ui';
+import { SISCOM_MODAL_SCRIM_CLASS } from '../../shared/motion';
 import { useEfetivo } from './EfetivoContext';
 import { formatShortPtBrDate } from './efetivoTypes';
 
@@ -89,7 +90,12 @@ export const EfetivoSheetsAutoSyncModal: React.FC = () => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="no-print fixed inset-0 z-[160] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !confirmingAutoSheetPush) {
+                dismissPendingAutoSheetPush();
+              }
+            }}
+            className={`no-print fixed inset-0 z-[160] ${SISCOM_MODAL_SCRIM_CLASS} flex items-center justify-center p-4`}
           >
             <motion.div
               role="alertdialog"
@@ -99,6 +105,7 @@ export const EfetivoSheetsAutoSyncModal: React.FC = () => {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }}
               transition={{ duration: 0.18 }}
+              onClick={(e) => e.stopPropagation()}
               className="w-full max-w-lg rounded-2xl border border-[#D8B46E]/55 bg-[#101914]/98 p-5 space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.75)]"
             >
               {/* Header */}
@@ -124,7 +131,7 @@ export const EfetivoSheetsAutoSyncModal: React.FC = () => {
                   disabled={confirmingAutoSheetPush}
                   onClick={dismissPendingAutoSheetPush}
                   aria-label="Fechar confirmação"
-                  className="text-[#98A89F] hover:text-white cursor-pointer disabled:opacity-50"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-lg flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -208,7 +215,7 @@ export const EfetivoSheetsAutoSyncModal: React.FC = () => {
                   type="button"
                   disabled={confirmingAutoSheetPush}
                   onClick={dismissPendingAutoSheetPush}
-                  className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-3.5 text-xs"
+                  className="siscom-btn siscom-btn-secondary !min-h-[44px] sm:!min-h-[36px] !px-3.5 text-xs"
                 >
                   Agora não
                 </button>
@@ -216,7 +223,7 @@ export const EfetivoSheetsAutoSyncModal: React.FC = () => {
                   type="button"
                   disabled={confirmingAutoSheetPush}
                   onClick={() => void confirmPendingAutoSheetPush()}
-                  className="siscom-btn siscom-btn-primary !min-h-[36px] !px-4 text-xs"
+                  className="siscom-btn siscom-btn-primary !min-h-[44px] sm:!min-h-[36px] !px-4 text-xs"
                 >
                   {confirmingAutoSheetPush ? (
                     <SiscomSpinner className="w-3.5 h-3.5" />

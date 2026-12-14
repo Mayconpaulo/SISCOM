@@ -33,10 +33,13 @@ import {
   subscribeModuleArchive,
 } from './moduleArchiveService';
 import {
+  ElasticScrollContainer,
   SiscomActionMenu,
   SiscomAlert,
   SiscomEmptyState,
+  SiscomPulseButton,
   SiscomSectionHeader,
+  useSavePulse,
 } from './ui';
 
 interface ModuleArchivePanelProps<TPayload> {
@@ -82,6 +85,13 @@ export function ModuleArchivePanel<TPayload>({
   const [inlineNewFolderName, setInlineNewFolderName] = useState('');
   const [showInlineNewFolder, setShowInlineNewFolder] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const { pulsed: quickSavedPulse, triggerPulse: triggerQuickSavedPulse } = useSavePulse(1500);
+  const {
+    pulsed: saveAsPulse,
+    triggerPulse: triggerSaveAsPulse,
+    resetPulse: resetSaveAsPulse,
+  } = useSavePulse(1500);
 
   // Create folder inside current directory
   const [showNewFolderBox, setShowNewFolderBox] = useState(false);
@@ -157,6 +167,7 @@ export function ModuleArchivePanel<TPayload>({
 
   const openSaveDialog = () => {
     setErrorMsg(null);
+    resetSaveAsPulse();
     setSaveTitle(activeDocTitle || getSuggestedTitle());
     setSaveFolderId(activeDocId ? activeDocFolderId : currentFolderId);
     setShowInlineNewFolder(false);
@@ -180,6 +191,7 @@ export function ModuleArchivePanel<TPayload>({
         payload: getCurrentPayload(),
       });
       onActiveDocChange({ id: saved.id, title: saved.title, folderId: saved.folderId });
+      triggerQuickSavedPulse();
       onNotify?.(`"${saved.title}" atualizado com sucesso.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Não foi possível salvar.');
@@ -202,8 +214,11 @@ export function ModuleArchivePanel<TPayload>({
       });
       onActiveDocChange({ id: saved.id, title: saved.title, folderId: saved.folderId });
       setCurrentFolderId(saved.folderId);
-      setShowSaveForm(false);
+      triggerSaveAsPulse();
       onNotify?.(`"${saved.title}" salvo na pasta selecionada.`);
+      window.setTimeout(() => {
+        setShowSaveForm(false);
+      }, 360);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Não foi possível salvar.');
     } finally {
@@ -352,21 +367,24 @@ export function ModuleArchivePanel<TPayload>({
                 onClick={() => onActiveDocChange(null)}
                 title="Desvincular deste documento salvo"
                 aria-label="Desvincular deste documento salvo"
-                className="siscom-btn-ghost siscom-btn-icon !w-7 !h-7 !min-w-[28px] !min-h-[28px]"
+                className="siscom-btn-ghost siscom-btn-icon sm:!w-7 sm:!h-7 sm:!min-w-[28px] sm:!min-h-[28px]"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <button
+              <SiscomPulseButton
                 type="button"
                 disabled={saving}
+                loading={saving}
+                confirmed={quickSavedPulse}
+                icon={<Save className="w-3.5 h-3.5 shrink-0" />}
+                label="Atualizar"
+                loadingLabel="Salvando..."
+                confirmedLabel="Atualizado"
                 onClick={() => void handleQuickUpdateActive()}
                 className="siscom-btn-primary siscom-btn-sm"
-              >
-                <Save className="w-3.5 h-3.5 shrink-0" />
-                <span>{saving ? 'Salvando...' : 'Atualizar'}</span>
-              </button>
+              />
               <button
                 type="button"
                 onClick={openSaveDialog}
@@ -415,7 +433,7 @@ export function ModuleArchivePanel<TPayload>({
                 type="button"
                 onClick={() => setShowSaveForm(false)}
                 aria-label="Fechar formulário de salvamento"
-                className="siscom-btn-ghost siscom-btn-icon !w-7 !h-7 !min-w-[28px] !min-h-[28px]"
+                className="siscom-btn-ghost siscom-btn-icon sm:!w-7 sm:!h-7 sm:!min-w-[28px] sm:!min-h-[28px]"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -475,14 +493,17 @@ export function ModuleArchivePanel<TPayload>({
             </div>
 
             <div className="grid grid-cols-2 gap-2 pt-0.5">
-              <button
+              <SiscomPulseButton
                 type="submit"
                 disabled={saving}
+                loading={saving}
+                confirmed={saveAsPulse}
+                icon={<Check className="w-3.5 h-3.5 shrink-0" />}
+                label="Confirmar"
+                loadingLabel="Salvando..."
+                confirmedLabel="Salvo"
                 className="siscom-btn-primary siscom-btn-sm"
-              >
-                <Check className="w-3.5 h-3.5 shrink-0" />
-                <span>{saving ? 'Salvando...' : 'Confirmar'}</span>
-              </button>
+              />
               <button
                 type="button"
                 onClick={() => setShowSaveForm(false)}
@@ -511,7 +532,7 @@ export function ModuleArchivePanel<TPayload>({
                 type="button"
                 onClick={() => setShowNewFolderBox(false)}
                 aria-label="Fechar nova pasta"
-                className="siscom-btn-ghost siscom-btn-icon !w-7 !h-7 !min-w-[28px] !min-h-[28px]"
+                className="siscom-btn-ghost siscom-btn-icon sm:!w-7 sm:!h-7 sm:!min-w-[28px] sm:!min-h-[28px]"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -616,7 +637,7 @@ export function ModuleArchivePanel<TPayload>({
         )}
 
         {/* Folders list */}
-        <div className="space-y-1.5 max-h-[340px] overflow-y-auto pr-0.5">
+        <ElasticScrollContainer className="space-y-1.5 max-h-[340px] overflow-y-auto pr-0.5">
           {visibleFolders.map((folder) => {
             const counts = countItemsInFolder(folder.id);
             const isRenaming = renamingFolderId === folder.id;
@@ -655,7 +676,7 @@ export function ModuleArchivePanel<TPayload>({
 
                   <SiscomActionMenu
                     ariaLabel={`Opções da pasta ${folder.name}`}
-                    triggerClassName="!w-8 !h-8 !min-w-[32px] !min-h-[32px]"
+                    triggerClassName="sm:!w-8 sm:!h-8 sm:!min-w-[32px] sm:!min-h-[32px]"
                     items={[
                       {
                         id: 'rename',
@@ -828,7 +849,7 @@ export function ModuleArchivePanel<TPayload>({
 
                   <SiscomActionMenu
                     ariaLabel={`Opções de ${item.title}`}
-                    triggerClassName="!w-8 !h-8 !min-w-[32px] !min-h-[32px]"
+                    triggerClassName="sm:!w-8 sm:!h-8 sm:!min-w-[32px] sm:!min-h-[32px]"
                     items={[
                       {
                         id: 'open',
@@ -976,7 +997,7 @@ export function ModuleArchivePanel<TPayload>({
               }
             />
           )}
-        </div>
+        </ElasticScrollContainer>
       </div>
     </div>
   );

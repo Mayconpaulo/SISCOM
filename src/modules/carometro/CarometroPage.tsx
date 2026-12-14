@@ -17,7 +17,16 @@ import {
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { useAuth } from '../../core/auth/AuthContext';
-import { SiscomActionMenu, SiscomAlert, SiscomSpinner } from '../../shared/ui';
+import {
+  BlurSwapIcon,
+  MaskReveal,
+  SiscomActionMenu,
+  SiscomAlert,
+  SiscomModal,
+  SiscomPulseButton,
+  SiscomSpinner,
+  useSavePulse,
+} from '../../shared/ui';
 import {
   CAROMETRO_LIMITS,
   CarometroConfig,
@@ -93,14 +102,16 @@ function PortraitImage({
   }
 
   return (
-    <img
-      src={src}
-      alt={alt}
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      style={{ objectPosition: `50% ${positionY}%` }}
-      className="w-full h-full object-cover bg-white"
-    />
+    <MaskReveal revealKey={src} className="w-full h-full">
+      <img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        style={{ objectPosition: `50% ${positionY}%` }}
+        className="w-full h-full object-cover bg-white"
+      />
+    </MaskReveal>
   );
 }
 
@@ -153,6 +164,12 @@ export function CarometroPage() {
   const [confirmDeleteEntry, setConfirmDeleteEntry] = useState(false);
   const [uploadingPhotoForId, setUploadingPhotoForId] = useState<string | null>(null);
   const [uploadingModalPhoto, setUploadingModalPhoto] = useState(false);
+
+  const {
+    pulsed: entrySavedPulse,
+    triggerPulse: triggerEntrySavedPulse,
+    resetPulse: resetEntrySavedPulse,
+  } = useSavePulse(1500);
 
   const [editingEmblemSide, setEditingEmblemSide] = useState<'left' | 'right' | null>(null);
   const [uploadingEmblem, setUploadingEmblem] = useState(false);
@@ -404,6 +421,7 @@ export function CarometroPage() {
   const handleOpenEditEntry = (entry: CarometroEntry) => {
     if (cleanPreview) return;
     setConfirmDeleteEntry(false);
+    resetEntrySavedPulse();
     setEditingEntry({
       id: entry.id,
       row: entry.row,
@@ -418,6 +436,7 @@ export function CarometroPage() {
   const handleOpenAddEntry = () => {
     const maxRow = effectiveEntries.reduce((acc, item) => Math.max(acc, item.row), 0);
     setConfirmDeleteEntry(false);
+    resetEntrySavedPulse();
     setEditingEntry({
       row: Math.min(CAROMETRO_LIMITS.MAX_ROW, maxRow + 1),
       order: 1,
@@ -496,8 +515,12 @@ export function CarometroPage() {
         currentVisibleEntries: effectiveEntries,
         hasCloudEntries,
       });
-      setEditingEntry(null);
-      showOk(editingEntry.id ? 'Comandante atualizado.' : 'Comandante adicionado ao Carômetro.');
+      const wasExisting = Boolean(editingEntry.id);
+      triggerEntrySavedPulse();
+      showOk(wasExisting ? 'Comandante atualizado.' : 'Comandante adicionado ao Carômetro.');
+      window.setTimeout(() => {
+        setEditingEntry(null);
+      }, 360);
     } catch (err) {
       showError(err, 'Não foi possível salvar os dados do comandante.');
     } finally {
@@ -686,17 +709,14 @@ export function CarometroPage() {
                 cleanPreview ? 'siscom-btn-gold' : 'siscom-btn-secondary'
               }`}
             >
-              {cleanPreview ? (
-                <>
+              <BlurSwapIcon iconKey={cleanPreview ? 'edit' : 'preview'}>
+                {cleanPreview ? (
                   <Pencil className="w-3.5 h-3.5 shrink-0" />
-                  <span>Voltar a editar</span>
-                </>
-              ) : (
-                <>
+                ) : (
                   <Eye className="w-3.5 h-3.5 shrink-0" />
-                  <span>Visualização limpa</span>
-                </>
-              )}
+                )}
+              </BlurSwapIcon>
+              <span>{cleanPreview ? 'Voltar a editar' : 'Visualização limpa'}</span>
             </button>
           </div>
 
@@ -1035,31 +1055,17 @@ export function CarometroPage() {
       </div>
 
       {/* Modal: Edit Emblem (Left or Right) */}
-      {editingEmblemSide && (
-        <div
-          className="no-print fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => !uploadingEmblem && setEditingEmblemSide(null)}
-        >
-          <div
-            className="metal-elevated w-full max-w-sm rounded-2xl p-5 text-[#EDF2EE]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <h3 className="font-display text-base font-semibold text-[#F6EAD0]">
-                {editingEmblemSide === 'left' ? 'Brasão esquerdo' : 'Brasão direito'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingEmblemSide(null)}
-                disabled={uploadingEmblem}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-[#98A9A0] hover:text-white hover:bg-white/10 transition-colors"
-                aria-label="Fechar"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="w-28 h-32 mx-auto mb-5 rounded-xl bg-white p-2 flex items-center justify-center border border-white/15">
+      <SiscomModal
+        open={Boolean(editingEmblemSide)}
+        onClose={() => !uploadingEmblem && setEditingEmblemSide(null)}
+        dismissible={!uploadingEmblem}
+        maxWidthClass="max-w-sm"
+        title={editingEmblemSide === 'left' ? 'Brasão esquerdo' : 'Brasão direito'}
+        panelClassName="text-[#EDF2EE]"
+      >
+        {editingEmblemSide && (
+          <>
+            <div className="w-28 h-32 mx-auto rounded-xl bg-white p-2 flex items-center justify-center border border-white/15">
               <EmblemImage
                 src={
                   editingEmblemSide === 'left'
@@ -1095,35 +1101,20 @@ export function CarometroPage() {
                 <span>Restaurar brasão original</span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </SiscomModal>
 
       {/* Modal: Edit / Add Commander */}
-      {editingEntry && (
-        <div
-          className="no-print fixed inset-0 z-50 bg-black/72 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
-          onClick={() => !savingEntry && setEditingEntry(null)}
-        >
-          <div
-            className="metal-elevated w-full max-w-lg rounded-2xl p-5 sm:p-6 text-[#EDF2EE] my-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <h3 className="font-display text-base sm:text-lg font-semibold text-[#F6EAD0]">
-                {editingEntry.id ? 'Editar comandante' : 'Adicionar comandante'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingEntry(null)}
-                disabled={savingEntry}
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-[#98A9A0] hover:text-white hover:bg-white/10 transition-colors"
-                aria-label="Fechar"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+      <SiscomModal
+        open={Boolean(editingEntry)}
+        onClose={() => !savingEntry && setEditingEntry(null)}
+        dismissible={!savingEntry}
+        maxWidthClass="max-w-lg"
+        title={editingEntry?.id ? 'Editar comandante' : 'Adicionar comandante'}
+        panelClassName="text-[#EDF2EE]"
+      >
+        {editingEntry && (
             <form onSubmit={handleSaveEntryModal} className="flex flex-col gap-4">
               {/* Photo Upload + Framing */}
               <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 rounded-xl bg-black/30 border border-white/10">
@@ -1307,7 +1298,7 @@ export function CarometroPage() {
                           type="button"
                           onClick={handleDeleteEntryModal}
                           disabled={savingEntry}
-                          className="siscom-btn siscom-btn-danger !min-h-[38px] !px-3 text-xs"
+                          className="siscom-btn siscom-btn-danger !min-h-[44px] sm:!min-h-[38px] !px-3 text-xs"
                         >
                           Confirmar exclusão
                         </button>
@@ -1315,7 +1306,7 @@ export function CarometroPage() {
                           type="button"
                           onClick={() => setConfirmDeleteEntry(false)}
                           disabled={savingEntry}
-                          className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-2.5 text-xs"
+                          className="siscom-btn siscom-btn-secondary !min-h-[44px] sm:!min-h-[38px] !px-2.5 text-xs"
                         >
                           Não
                         </button>
@@ -1325,7 +1316,7 @@ export function CarometroPage() {
                         type="button"
                         onClick={() => setConfirmDeleteEntry(true)}
                         disabled={savingEntry}
-                        className="siscom-btn siscom-btn-danger !min-h-[38px] !px-3 text-xs"
+                        className="siscom-btn siscom-btn-danger !min-h-[44px] sm:!min-h-[38px] !px-3 text-xs"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Excluir</span>
@@ -1338,28 +1329,26 @@ export function CarometroPage() {
                     type="button"
                     onClick={() => setEditingEntry(null)}
                     disabled={savingEntry}
-                    className="siscom-btn siscom-btn-secondary !min-h-[40px] !px-4 text-sm"
+                    className="siscom-btn siscom-btn-secondary !min-h-[44px] sm:!min-h-[40px] !px-4 text-sm"
                   >
                     Cancelar
                   </button>
-                  <button
+                  <SiscomPulseButton
                     type="submit"
                     disabled={savingEntry || uploadingModalPhoto}
-                    className="siscom-btn siscom-btn-primary !min-h-[40px] !px-5 text-sm"
-                  >
-                    {savingEntry ? (
-                      <SiscomSpinner className="w-4 h-4" />
-                    ) : (
-                      <Check className="w-4 h-4" />
-                    )}
-                    <span>Salvar</span>
-                  </button>
+                    loading={savingEntry}
+                    confirmed={entrySavedPulse}
+                    icon={<Check className="w-4 h-4" />}
+                    label="Salvar"
+                    loadingLabel="Salvando..."
+                    confirmedLabel="Salvo"
+                    className="siscom-btn siscom-btn-primary !min-h-[44px] sm:!min-h-[40px] !px-5 text-sm"
+                  />
                 </div>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+        )}
+      </SiscomModal>
     </div>
   );
 }

@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarCheck2, ShieldCheck, X } from 'lucide-react';
+import { CalendarCheck2, Save, ShieldCheck } from 'lucide-react';
 import { MONTHS_PT } from './aniversariantesParser';
-import { SiscomAlert, SiscomSpinner } from '../../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomModal,
+  SiscomPulseButton,
+  useSavePulse,
+} from '../../../shared/ui';
 import {
   EB_BRANCH_SUGGESTIONS,
   EB_RANK_SUGGESTIONS,
@@ -37,9 +42,11 @@ export const CommanderFormModal: React.FC<CommanderFormModalProps> = ({
   const [omName, setOmName] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { pulsed: savedPulse, triggerPulse: triggerSavedPulse, resetPulse } = useSavePulse(1500);
 
   useEffect(() => {
     if (!open) return;
+    resetPulse();
     setErrorMsg(null);
     if (editingCommander) {
       setFullName(editingCommander.fullName);
@@ -58,16 +65,7 @@ export const CommanderFormModal: React.FC<CommanderFormModalProps> = ({
       setBirthYear('');
       setOmName('');
     }
-  }, [open, editingCommander]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [open, saving, onClose]);
+  }, [open, editingCommander, resetPulse]);
 
   const duplicateWarning = useMemo(() => {
     if (!open) return null;
@@ -81,8 +79,6 @@ export const CommanderFormModal: React.FC<CommanderFormModalProps> = ({
       others
     );
   }, [open, editingCommander, existingCommanders, fullName, omName, birthDay, birthMonth]);
-
-  if (!open) return null;
 
   const validateAndBuildInput = (): OmCommanderInput | null => {
     const cleanName = fullName.trim();
@@ -136,61 +132,41 @@ export const CommanderFormModal: React.FC<CommanderFormModalProps> = ({
     setSaving(true);
     try {
       await onSubmit(input, updateExistingTarget ?? editingCommander ?? null);
-      onClose();
+      setSaving(false);
+      triggerSavedPulse();
+      window.setTimeout(() => {
+        onClose();
+      }, 360);
     } catch (err) {
+      setSaving(false);
       setErrorMsg(
         err instanceof Error ? err.message : 'Não foi possível salvar o comandante.'
       );
-    } finally {
-      setSaving(false);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="commander-form-title"
-    >
-      <div className="metal-surface w-full max-w-xl rounded-2xl border border-white/15 shadow-2xl overflow-hidden my-auto">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 bg-white/[0.02]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#2D5A43]/30 border border-[#83B499]/35 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4 text-[#83B499]" />
-            </div>
-            <div className="min-w-0">
-              <h2
-                id="commander-form-title"
-                className="text-sm sm:text-base font-semibold text-white truncate"
-              >
-                {editingCommander ? 'Editar Comandante de OM' : 'Novo Comandante de OM'}
-              </h2>
-              <p className="text-[11px] text-[#98A89F]">
-                Cadastro permanente com sincronização automática na Agenda COMSOC
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={onClose}
-            aria-label="Fechar"
-            className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[#C6D4CC] flex items-center justify-center cursor-pointer disabled:opacity-50"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <SiscomModal
+      open={open}
+      onClose={saving ? undefined : onClose}
+      dismissible={!saving}
+      title={editingCommander ? 'Editar Comandante de OM' : 'Novo Comandante de OM'}
+      subtitle="Cadastro permanente com sincronização automática na Agenda COMSOC"
+      headerIcon={
+        <div className="w-9 h-9 rounded-xl bg-[#2D5A43]/30 border border-[#83B499]/35 flex items-center justify-center shrink-0">
+          <ShieldCheck className="w-4 h-4 text-[#83B499]" />
         </div>
-
-        {/* Form Body */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void handleSave();
-          }}
-          className="p-5 space-y-4"
-        >
+      }
+      maxWidthClass="max-w-xl"
+      zIndexClass="z-[110]"
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleSave();
+        }}
+        className="space-y-4"
+      >
           {errorMsg && <SiscomAlert tone="error">{errorMsg}</SiscomAlert>}
 
           {duplicateWarning && !editingCommander && (
@@ -338,32 +314,27 @@ export const CommanderFormModal: React.FC<CommanderFormModalProps> = ({
           </div>
 
           {/* Actions */}
-          <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-white/10">
+          <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-white/10">
             <button
               type="button"
               disabled={saving}
               onClick={onClose}
-              className="min-h-[40px] px-4 rounded-xl text-xs font-medium bg-white/[0.05] hover:bg-white/[0.09] border border-white/10 text-[#C6D4CC] cursor-pointer disabled:opacity-50"
+              className="siscom-btn siscom-btn-secondary text-xs"
             >
               Cancelar
             </button>
-            <button
+            <SiscomPulseButton
               type="submit"
-              disabled={saving}
-              className="min-h-[40px] px-5 rounded-xl text-xs font-semibold bg-[#2D5A43] hover:bg-[#3A7456] text-white border border-[#83B499]/40 inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 shadow-lg"
-            >
-              {saving && <SiscomSpinner className="w-3.5 h-3.5" />}
-              <span>
-                {saving
-                  ? 'Salvando e sincronizando...'
-                  : editingCommander
-                    ? 'Salvar alterações'
-                    : 'Cadastrar comandante'}
-              </span>
-            </button>
+              loading={saving}
+              confirmed={savedPulse}
+              icon={<Save className="w-3.5 h-3.5" />}
+              label={editingCommander ? 'Salvar alterações' : 'Cadastrar comandante'}
+              loadingLabel="Salvando e sincronizando..."
+              confirmedLabel="Salvo"
+              className="siscom-btn siscom-btn-primary text-xs"
+            />
           </div>
         </form>
-      </div>
-    </div>
+    </SiscomModal>
   );
 };

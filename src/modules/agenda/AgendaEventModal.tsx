@@ -24,7 +24,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { SiscomAlert, SiscomModal, SiscomSpinner } from '../../shared/ui';
+import { SiscomAlert, SiscomModal, SiscomPulseButton, SiscomSpinner } from '../../shared/ui';
 import {
   FileDropOverlay,
   extractDroppedFiles,
@@ -101,6 +101,7 @@ interface AgendaEventModalProps {
   locationSuggestions: string[];
   actor?: { uid: string; username?: string; displayName?: string } | null;
   saving: boolean;
+  savedPulse?: boolean;
   errorMsg: string | null;
   onClose: () => void;
   onSubmit: (values: EventFormValues) => void;
@@ -222,6 +223,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
   locationSuggestions,
   actor,
   saving,
+  savedPulse = false,
   errorMsg,
   onClose,
   onSubmit,
@@ -1186,7 +1188,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
                 type="button"
                 disabled={step === 0}
                 onClick={() => setStep((s) => Math.max(0, s - 1))}
-                className="siscom-btn siscom-btn-secondary !min-h-[36px] !px-3 text-xs"
+                className="siscom-btn siscom-btn-secondary !min-h-[44px] sm:!min-h-[36px] !px-3 text-xs"
               >
                 <ChevronLeft className="w-4 h-4" />
                 <span>Anterior</span>
@@ -1200,7 +1202,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setStep((s) => Math.min(REGISTRATION_STEPS.length - 1, s + 1))}
-                  className="siscom-btn siscom-btn-gold !min-h-[36px] !px-3 text-xs"
+                  className="siscom-btn siscom-btn-gold !min-h-[44px] sm:!min-h-[36px] !px-3 text-xs"
                 >
                   <span>Próximo</span>
                   <ChevronRight className="w-4 h-4" />
@@ -1229,24 +1231,16 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
               >
                 Cancelar
               </button>
-              <button
+              <SiscomPulseButton
                 type="submit"
-                disabled={saving}
+                loading={saving}
+                confirmed={savedPulse}
+                icon={<Check className="w-3.5 h-3.5" />}
+                label={editingEvent ? 'Salvar alterações' : 'Cadastrar atividade'}
+                loadingLabel="Salvando..."
+                confirmedLabel="Salvo"
                 className="siscom-btn siscom-btn-primary text-xs"
-              >
-                {saving ? (
-                  <SiscomSpinner className="w-3.5 h-3.5" />
-                ) : (
-                  <Check className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {saving
-                    ? 'Salvando...'
-                    : editingEvent
-                      ? 'Salvar alterações'
-                      : 'Cadastrar atividade'}
-                </span>
-              </button>
+              />
             </div>
           </div>
         </form>

@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
+import { SISCOM_MODAL_SCRIM_CLASS } from '../../shared/motion';
 
 export interface PopupOrigin {
   x: number;
@@ -88,7 +89,7 @@ export const EfetivoOriginPopup: React.FC<EfetivoOriginPopupProps> = ({
               onClose();
             }
           }}
-          className={`no-print fixed inset-0 ${zIndexClass} flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm`}
+          className={`no-print fixed inset-0 ${zIndexClass} flex items-center justify-center p-3 sm:p-4 ${SISCOM_MODAL_SCRIM_CLASS}`}
         >
           <motion.div
             key="efetivo-origin-popup-panel"
@@ -132,7 +133,7 @@ export const EfetivoOriginPopup: React.FC<EfetivoOriginPopupProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Voltar para a tela anterior"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-lg flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

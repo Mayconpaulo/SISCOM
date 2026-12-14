@@ -27,9 +27,9 @@ import {
 } from '../modules/registry';
 import {
   CREST_LAYOUT_TRANSITION,
+  FREQUENT_MODULE_IDS,
   MODULE_EXPAND_TRANSITION,
   MODULE_LOCKUP_TRANSITION,
-  SISCOM_EASE,
 } from '../shared/motion';
 import { SiscomAlert } from '../shared/ui';
 import { useTabletPortrait } from '../shared/useTabletPortrait';
@@ -173,12 +173,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       </div>
 
       {/* Compact Institutional Glass Top Bar (No Traditional Menu) */}
-      <motion.header
-        initial={{ opacity: 0, y: -4 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, ease: SISCOM_EASE }}
-        className="no-print siscom-liquid-bar sticky top-0 z-20 w-full border-b border-white/[0.09]"
-      >
+      <header className="no-print siscom-liquid-bar sticky top-0 z-20 w-full border-b border-white/[0.09]">
         <div
           className={`w-full flex items-center justify-between gap-2 ${
             isTabletPortrait
@@ -272,7 +267,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 onClick={() => onNavigate('admin')}
                 title="Configurações e Administração"
                 aria-label="Configurações e Administração"
-                className="relative siscom-btn siscom-btn-gold !min-h-[38px] !w-[38px] !px-0 shrink-0"
+                className="relative siscom-btn siscom-btn-gold !min-h-[44px] !w-[44px] sm:!min-h-[38px] sm:!w-[38px] !px-0 shrink-0"
               >
                 <motion.div
                   layoutId="module-surface-admin"
@@ -294,13 +289,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               onClick={() => void signOutCurrentUser()}
               title="Sair"
               aria-label="Sair"
-              className="siscom-btn siscom-btn-secondary !min-h-[38px] !w-[38px] !px-0 text-[#D4DFD8] shrink-0"
+              className="siscom-btn siscom-btn-secondary !min-h-[44px] !w-[44px] sm:!min-h-[38px] sm:!w-[38px] !px-0 text-[#D4DFD8] shrink-0"
             >
               <LogOut className="w-4 h-4 text-[#9AA8A0]" />
             </button>
           </div>
         </div>
-      </motion.header>
+      </header>
 
       {/* Main Content */}
       <main
@@ -318,12 +313,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               : 'md:flex-row md:items-end md:justify-between gap-2 md:gap-6'
           }`}
         >
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, delay: 0.02, ease: SISCOM_EASE }}
-            className="min-w-0 space-y-0.5"
-          >
+          <div className="min-w-0 space-y-0.5">
             {todayLabel && (
               <p
                 className={`${
@@ -343,12 +333,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               {greeting},{' '}
               <span className="text-[#E7C580]">{account.displayName}</span>
             </h2>
-          </motion.div>
+          </div>
 
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, delay: 0.04, ease: SISCOM_EASE }}
+          <div
             className={
               isTabletPortrait
                 ? 'w-full sm:w-[290px] shrink-0'
@@ -361,7 +348,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               onSubmit={handleSearchSubmit}
               onKeyDown={handleSearchKeyDown}
             />
-          </motion.div>
+          </div>
         </div>
 
         {/* Access Notice (live feedback when admin adds or revokes a module) */}
@@ -429,19 +416,22 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   <AnimatePresence mode="popLayout" initial={false}>
                     {filteredCards.map((card, idx) => {
                       const isHighlighted = Boolean(normalizedQuery) && idx === highlightedIdx;
+                      const isFrequent = FREQUENT_MODULE_IDS.has(card.id);
 
                       const cardInner = (
                         <>
-                          <motion.div
-                            layoutId={`module-surface-${card.id}`}
-                            transition={MODULE_EXPAND_TRANSITION}
-                            className="absolute inset-0 rounded-xl sm:rounded-2xl pointer-events-none"
-                          />
+                          {!isFrequent && (
+                            <motion.div
+                              layoutId={`module-surface-${card.id}`}
+                              transition={MODULE_EXPAND_TRANSITION}
+                              className="absolute inset-0 rounded-xl sm:rounded-2xl pointer-events-none"
+                            />
+                          )}
 
                           {/* Subtle top-right directional affordance */}
                           <span
                             aria-hidden="true"
-                            className={`absolute ${cornerPosClasses} z-10 transition-all duration-200 ${
+                            className={`absolute ${cornerPosClasses} z-10 transition-all duration-150 ${
                               card.externalUrl
                                 ? 'text-[#84958C] group-hover:text-[#E7C580]'
                                 : 'text-[#84958C]/0 -translate-x-0.5 translate-y-0.5 group-hover:text-[#E7C580]/85 group-hover:translate-x-0 group-hover:translate-y-0'
@@ -455,7 +445,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           </span>
 
                           <motion.div
-                            layoutId={`module-icon-${card.id}`}
+                            layoutId={isFrequent ? undefined : `module-icon-${card.id}`}
                             transition={MODULE_LOCKUP_TRANSITION}
                             className={`relative z-10 siscom-icon-vessel shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${iconVesselClasses}`}
                           >
@@ -464,7 +454,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
                           <div className="relative z-10 w-full min-w-0 px-0.5">
                             <motion.span
-                              layoutId={`module-title-${card.id}`}
+                              layoutId={isFrequent ? undefined : `module-title-${card.id}`}
                               transition={MODULE_LOCKUP_TRANSITION}
                               className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-tight text-center truncate ${titleClasses}`}
                             >

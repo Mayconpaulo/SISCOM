@@ -88,15 +88,10 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
 
     const motionProps = {
       layout: prefersReducedMotion ? false : layout,
-      initial: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 },
+      initial: false as const,
       animate: { opacity: 1, y: 0, scale: 1 },
-      exit: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94 },
-      transition: prefersReducedMotion
-        ? { duration: 0.1 }
-        : {
-            ...SPRING_EXPRESSIVE,
-            delay: Math.min(index * 0.012, 0.08),
-          },
+      exit: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, transition: { duration: 0.12 } },
+      transition: prefersReducedMotion ? { duration: 0.01 } : SPRING_EXPRESSIVE,
       whileTap: prefersReducedMotion ? undefined : { scale: 0.978 },
       onPointerMove: handlePointerMove,
       onPointerLeave: handlePointerLeave,

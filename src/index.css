@@ -75,12 +75,14 @@
     --text-secondary: #98a9a0;
     --text-muted: #6c7c73;
 
-    /* Material 3 Expressive motion & duration tokens */
+    /* SISCOM Motion & Duration Tokens (strictly < 400ms budget) */
     --ease-siscom: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
-    --dur-micro: 160ms;
-    --dur-ui: 230ms;
-    --dur-panel: 290ms;
+    --dur-micro: 150ms;
+    --dur-ui: 210ms;
+    --dur-panel: 260ms;
+    --dur-pulse: 250ms;
+    --dur-reveal: 340ms;
   }
 
   html {
@@ -562,7 +564,7 @@ textarea.siscom-input {
 @media (max-width: 639px) {
   .siscom-input,
   .siscom-select {
-    min-height: 42px;
+    min-height: 44px;
     font-size: 0.875rem;
   }
 }
@@ -628,6 +630,7 @@ textarea.siscom-input {
     opacity var(--dur-micro) var(--ease-siscom);
 }
 
+/* Rule 8 (Fitts's Law): Minimum 44x44px touch targets on mobile screens */
 @media (max-width: 639px) {
   .siscom-btn,
   .siscom-btn-primary,
@@ -635,7 +638,7 @@ textarea.siscom-input {
   .siscom-btn-secondary,
   .siscom-btn-danger,
   .siscom-btn-ghost {
-    min-height: 42px;
+    min-height: 44px;
   }
 }
 
@@ -649,7 +652,8 @@ textarea.siscom-input {
 
 @media (max-width: 639px) {
   .siscom-btn-sm {
-    min-height: 40px;
+    min-height: 44px;
+    padding: 0.45rem 0.85rem;
   }
 }
 
@@ -662,9 +666,30 @@ textarea.siscom-input {
 
 @media (max-width: 639px) {
   .siscom-btn-icon {
-    min-height: 40px;
-    min-width: 40px;
+    min-height: 44px;
+    min-width: 44px;
   }
+}
+
+/* Rule 8: Compact mobile thumb-zone sticky primary CTA bar (<= 64px height) */
+.siscom-mobile-bottom-cta {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 35;
+  padding: 0.55rem 0.875rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(
+    180deg,
+    rgba(10, 16, 13, 0.84) 0%,
+    rgba(7, 11, 9, 0.96) 100%
+  );
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+  border-top: 1px solid rgba(235, 224, 200, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 236, 0.12),
+    0 -12px 28px -14px rgba(0, 0, 0, 0.84);
 }
 
 .siscom-btn:active:not(:disabled),

@@ -64,7 +64,7 @@ import {
   TabletRibbonSegment,
 } from '../../../shared/TabletRibbonPrimitives';
 import { stepSlideVariants } from '../../../shared/motion';
-import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
+import { MaskReveal, SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 import { ComandantesOmWorkspace } from './ComandantesOmWorkspace';
 
@@ -1968,6 +1968,10 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
           sheetAspectRatio={ANIV_W_PX / ANIV_H_PX}
           className="rounded-xl shadow-2xl border border-white/10 bg-white"
         >
+          <MaskReveal
+            revealKey={`${audience}-${inputMode}-${selectedEntry?.id ?? 'indiv'}`}
+            className="w-full"
+          >
             <svg
               viewBox={`0 0 ${ANIV_W_PX} ${ANIV_H_PX}`}
               className="w-full h-auto bg-white block select-none"
@@ -2133,6 +2137,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
                 </text>
               )}
             </svg>
+          </MaskReveal>
         </PinchZoomSheetFrame>
       </div>
     </WorkspaceSplitLayout>

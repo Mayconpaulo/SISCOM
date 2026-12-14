@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, FileText, Image as ImageIcon } from 'lucide-react';
-import { SiscomAlert, SiscomModal, SiscomSpinner } from '../../shared/ui';
+import { MaskReveal, SiscomAlert, SiscomModal, SiscomSpinner } from '../../shared/ui';
 import type { GoogleEventAttachment } from './agendaTypes';
 import {
   LoadedSiscomAttachment,
@@ -114,12 +114,14 @@ export const AgendaAttachmentPreviewModal: React.FC<AgendaAttachmentPreviewModal
             </div>
 
             {isImage ? (
-              <div className="rounded-xl bg-black/40 border border-white/10 p-2 flex items-center justify-center">
-                <img
-                  src={loaded.blobUrl}
-                  alt={loaded.fileName}
-                  className="max-h-[68vh] w-auto max-w-full object-contain rounded-lg"
-                />
+              <div className="rounded-xl bg-black/40 border border-white/10 p-2 flex items-center justify-center overflow-hidden">
+                <MaskReveal revealKey={loaded.blobUrl} className="flex items-center justify-center">
+                  <img
+                    src={loaded.blobUrl}
+                    alt={loaded.fileName}
+                    className="max-h-[68vh] w-auto max-w-full object-contain rounded-lg"
+                  />
+                </MaskReveal>
               </div>
             ) : isPdf ? (
               <div className="rounded-xl overflow-hidden border border-white/12 bg-white">

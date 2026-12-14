@@ -41,7 +41,17 @@ import {
   TabletRibbonRow,
   TabletRibbonSegment,
 } from '../../../shared/TabletRibbonPrimitives';
-import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
+import {
+  BlurSwapIcon,
+  ElasticScrollContainer,
+  SiscomActionMenu,
+  SiscomAlert,
+  SiscomListSkeleton,
+  SiscomPulseButton,
+  SiscomSegmentedTabs,
+  SiscomSpinner,
+  useSavePulse,
+} from '../../../shared/ui';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 import {
   CartaoModelSwitcherSidebar,
@@ -390,12 +400,15 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
     }
   };
 
+  const { pulsed: cardSavedPulse, triggerPulse: triggerCardSavedPulse } = useSavePulse(1500);
+
   const handleSaveCardCustomization = async () => {
     if (!selectedCommander || !account) return;
     setErrorMsg(null);
     setIsSavingCard(true);
     try {
       await saveCommanderCardCustomization(selectedCommander, draftConfig, account);
+      triggerCardSavedPulse();
       showSuccessToast(
         'Cartão personalizado salvo e anexo atualizado automaticamente na Agenda.'
       );
@@ -925,10 +938,7 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
 
       {/* List */}
       {loadingList ? (
-        <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-[#98A89F]">
-          <SiscomSpinner className="w-5 h-5" />
-          <span>Carregando comandantes...</span>
-        </div>
+        <SiscomListSkeleton rows={6} variant="row" />
       ) : filteredCommanders.length === 0 ? (
         <div className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center space-y-2">
           <ShieldCheck className="w-6 h-6 text-[#83B499]/70 mx-auto" />
@@ -944,11 +954,16 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
           </p>
         </div>
       ) : (
-        <div
+        <ElasticScrollContainer
           className={
             compactForDrawer
-              ? 'grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[340px] overflow-y-auto pr-1'
-              : 'space-y-1.5 max-h-[420px] overflow-y-auto pr-1'
+              ? 'max-h-[340px] overflow-y-auto pr-1'
+              : 'max-h-[420px] overflow-y-auto pr-1'
+          }
+          innerClassName={
+            compactForDrawer
+              ? 'grid grid-cols-1 sm:grid-cols-2 gap-2'
+              : 'space-y-1.5'
           }
         >
           {filteredCommanders.map((cmd) => {
@@ -1003,28 +1018,30 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
                     </div>
                   </button>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      title="Editar cadastro"
-                      onClick={() => {
-                        setEditingCommander(cmd);
-                        setFormModalOpen(true);
-                      }}
-                      className="w-7 h-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 text-[#C6D4CC] flex items-center justify-center cursor-pointer"
-                    >
-                      <PencilLine className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Excluir comandante"
-                      onClick={() =>
-                        setConfirmDeleteId((prev) => (prev === cmd.id ? null : cmd.id))
-                      }
-                      className="w-7 h-7 rounded-lg bg-red-950/40 hover:bg-red-900/55 border border-red-400/25 text-red-300 flex items-center justify-center cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                  <div className="shrink-0">
+                    <SiscomActionMenu
+                      ariaLabel={`Opções para ${cmd.omName}`}
+                      items={[
+                        {
+                          id: 'edit',
+                          label: 'Editar cadastro',
+                          icon: <PencilLine className="w-3.5 h-3.5 text-[#E5C17B]" />,
+                          onSelect: () => {
+                            setEditingCommander(cmd);
+                            setFormModalOpen(true);
+                          },
+                        },
+                        {
+                          id: 'delete',
+                          label: 'Excluir comandante',
+                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                          tone: 'danger',
+                          dividerBefore: true,
+                          onSelect: () =>
+                            setConfirmDeleteId((prev) => (prev === cmd.id ? null : cmd.id)),
+                        },
+                      ]}
+                    />
                   </div>
                 </div>
 
@@ -1057,7 +1074,7 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
               </div>
             );
           })}
-        </div>
+        </ElasticScrollContainer>
       )}
     </div>
   );
@@ -1312,14 +1329,20 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
                   disabled={isSavingCard}
                   onClick={() => void handleSaveCardCustomization()}
                   icon={
-                    isSavingCard ? (
-                      <SiscomSpinner className="w-3.5 h-3.5" />
-                    ) : (
-                      <Save className="w-3.5 h-3.5" />
-                    )
+                    <BlurSwapIcon
+                      iconKey={isSavingCard ? 'saving' : cardSavedPulse ? 'saved' : 'idle'}
+                    >
+                      {isSavingCard ? (
+                        <SiscomSpinner className="w-3.5 h-3.5" />
+                      ) : cardSavedPulse ? (
+                        <Check className="w-3.5 h-3.5 text-[#A7E0BE]" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                    </BlurSwapIcon>
                   }
                 >
-                  Salvar
+                  {cardSavedPulse ? 'Salvo' : 'Salvar'}
                 </TabletRibbonButton>
               )}
             </TabletRibbonGroup>
@@ -1420,31 +1443,30 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
 
             <div className="border-t border-white/8 pt-3 space-y-2.5">
               {selectedCommander && (
-                <button
+                <SiscomPulseButton
                   type="button"
-                  disabled={isSavingCard}
-                  onClick={() => void handleSaveCardCustomization()}
-                  className={`w-full min-h-[42px] px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60 ${
+                  loading={isSavingCard}
+                  confirmed={cardSavedPulse}
+                  spinnerTone={hasUnsavedCardChanges ? 'olive' : 'light'}
+                  icon={
+                    hasUnsavedCardChanges ? (
+                      <Save className="w-4 h-4" />
+                    ) : (
+                      <Check className="w-4 h-4" />
+                    )
+                  }
+                  label={
                     hasUnsavedCardChanges
-                      ? 'bg-[#E5C17B] hover:bg-[#ecd094] text-[#0D1912] shadow-lg'
-                      : 'bg-[#2D5A43] hover:bg-[#3A7456] text-white border border-[#83B499]/40'
+                      ? 'Salvar alterações & Atualizar Agenda'
+                      : 'Regerar e sincronizar na Agenda'
+                  }
+                  loadingLabel="Salvando e atualizando Agenda..."
+                  confirmedLabel="Salvo na Agenda"
+                  onClick={() => void handleSaveCardCustomization()}
+                  className={`w-full siscom-btn text-xs ${
+                    hasUnsavedCardChanges ? 'siscom-btn-gold' : 'siscom-btn-primary'
                   }`}
-                >
-                  {isSavingCard ? (
-                    <SiscomSpinner className="w-4 h-4" />
-                  ) : hasUnsavedCardChanges ? (
-                    <Save className="w-4 h-4" />
-                  ) : (
-                    <Check className="w-4 h-4" />
-                  )}
-                  <span>
-                    {isSavingCard
-                      ? 'Salvando e atualizando Agenda...'
-                      : hasUnsavedCardChanges
-                        ? 'Salvar alterações & Atualizar Agenda'
-                        : 'Regerar e sincronizar na Agenda'}
-                  </span>
-                </button>
+                />
               )}
 
               <SaveAsTemplateButton
@@ -1517,25 +1539,11 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
             )}
 
             <div className="flex flex-wrap items-center gap-2">
-              {selectedCommander && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingCommander(selectedCommander);
-                    setFormModalOpen(true);
-                  }}
-                  className="min-h-[36px] px-3 rounded-lg text-xs font-medium bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[#C6D4CC] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <PencilLine className="w-3.5 h-3.5 text-[#E5C17B]" />
-                  <span>Editar dados</span>
-                </button>
-              )}
-
               <button
                 type="button"
                 disabled={isExportingPng}
                 onClick={() => void handleDownloadPng()}
-                className="min-h-[36px] px-3.5 rounded-lg text-xs font-semibold bg-[#2D5A43] hover:bg-[#3A7456] text-white border border-[#83B499]/40 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="siscom-btn siscom-btn-primary siscom-btn-sm"
               >
                 {isExportingPng ? (
                   <SiscomSpinner className="w-3.5 h-3.5" />
@@ -1549,7 +1557,7 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
                 type="button"
                 disabled={isSharing}
                 onClick={() => void handleShareCard()}
-                className="min-h-[36px] px-3.5 rounded-lg text-xs font-medium bg-[#E5C17B]/15 hover:bg-[#E5C17B]/25 text-[#F4E6C4] border border-[#E5C17B]/35 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="siscom-btn siscom-btn-gold siscom-btn-sm"
               >
                 {isSharing ? (
                   <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
@@ -1558,6 +1566,35 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
                 )}
                 <span>Compartilhar</span>
               </button>
+
+              {selectedCommander && (
+                <SiscomActionMenu
+                  ariaLabel="Mais ações para este comandante"
+                  items={[
+                    {
+                      id: 'edit-data',
+                      label: 'Editar dados cadastrais',
+                      icon: <PencilLine className="w-3.5 h-3.5 text-[#E5C17B]" />,
+                      onSelect: () => {
+                        setEditingCommander(selectedCommander);
+                        setFormModalOpen(true);
+                      },
+                    },
+                    ...(hasCustomCardOverride
+                      ? [
+                          {
+                            id: 'reset-card',
+                            label: 'Restaurar cartão padrão',
+                            icon: <RotateCcw className="w-3.5 h-3.5" />,
+                            disabled: isSavingCard,
+                            dividerBefore: true,
+                            onSelect: () => void handleResetFullDefaultTemplate(),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              )}
             </div>
           </div>
 
@@ -1565,10 +1602,11 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
           <PinchZoomSheetFrame
             maxWidthClass="max-w-[920px]"
             sheetAspectRatio={1600 / 1135}
-            className="rounded-xl shadow-2xl border border-white/10 bg-white"
+            className="rounded-xl shadow-2xl border border-white/10 bg-white mb-16 sm:mb-0"
           >
             <CommanderCardPreview
               config={draftConfig}
+              revealKey={selectedCommander?.id ?? 'sample'}
               highlightBlock={
                 editorTab === 'estilo' || tabletDrawer === 'estilo'
                   ? selectedStyleBlock
@@ -1578,6 +1616,49 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
           </PinchZoomSheetFrame>
         </div>
       </WorkspaceSplitLayout>
+
+      {/* Rule 8: Mobile Thumb-Zone Bottom CTA Bar */}
+      <div className="siscom-mobile-bottom-cta sm:hidden">
+        <button
+          type="button"
+          onClick={() => {
+            setEditingCommander(null);
+            setFormModalOpen(true);
+          }}
+          className="siscom-btn siscom-btn-secondary flex-1 text-xs"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>Novo Cmt</span>
+        </button>
+
+        {selectedCommander && hasUnsavedCardChanges ? (
+          <SiscomPulseButton
+            type="button"
+            loading={isSavingCard}
+            confirmed={cardSavedPulse}
+            icon={<Save className="w-4 h-4" />}
+            label="Salvar"
+            loadingLabel="Salvando..."
+            confirmedLabel="Salvo"
+            onClick={() => void handleSaveCardCustomization()}
+            className="siscom-btn siscom-btn-gold flex-1 text-xs"
+          />
+        ) : (
+          <button
+            type="button"
+            disabled={isExportingPng}
+            onClick={() => void handleDownloadPng()}
+            className="siscom-btn siscom-btn-primary flex-1 text-xs"
+          >
+            {isExportingPng ? (
+              <SiscomSpinner className="w-4 h-4" />
+            ) : (
+              <Download className="w-4 h-4 shrink-0" />
+            )}
+            <span>Baixar PNG</span>
+          </button>
+        )}
+      </div>
     </>
   );
 };

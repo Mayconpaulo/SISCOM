@@ -56,7 +56,12 @@ import {
   TabletRibbonGroup,
   TabletRibbonRow,
 } from '../../shared/TabletRibbonPrimitives';
-import { SiscomActionMenu, SiscomAlert, SiscomSpinner } from '../../shared/ui';
+import {
+  ElasticScrollContainer,
+  SiscomActionMenu,
+  SiscomAlert,
+  SiscomSpinner,
+} from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
 import {
   FileDropOverlay,
@@ -572,7 +577,7 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
   // ==================== FOLDER VIEW ====================
   if (!activeDoc) {
     return (
-      <div className="flex-1 min-h-0 w-full lg:overflow-y-auto lg:overscroll-contain">
+      <ElasticScrollContainer className="flex-1 min-h-0 w-full lg:overflow-y-auto">
       <FileDropOverlay
         visible={isDraggingFiles}
         title="Solte os arquivos para importar"
@@ -581,7 +586,7 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
       <motion.main
         key="docs-folder"
         variants={fadeSlideVariants}
-        initial="initial"
+        initial={false}
         animate="animate"
         transition={UI_TRANSITION}
         className="max-w-6xl w-full mx-auto p-4 sm:p-6 space-y-6"
@@ -673,7 +678,12 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {/* Built-in Cloud-Synced Document: Autoridades */}
-          <div className="metal-surface rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-[#4A8A68]/50 transition-colors duration-200">
+          <motion.div
+            whileHover={{ y: -2 }}
+            whileTap={{ scale: 0.985 }}
+            transition={{ duration: 0.14 }}
+            className="metal-surface rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-[#4A8A68]/50 transition-colors duration-200"
+          >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="w-9 h-9 rounded-lg siscom-liquid-subcard flex items-center justify-center shrink-0 text-[#E5C17B]">
@@ -693,18 +703,21 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
               <button
                 type="button"
                 onClick={() => openDocument(AUTORIDADES_DOC_ID)}
-                className="siscom-btn siscom-btn-primary flex-1 min-h-[40px] px-3 text-xs"
+                className="siscom-btn siscom-btn-primary flex-1 min-h-[44px] sm:min-h-[40px] px-3 text-xs"
               >
                 <span>Abrir</span>
               </button>
             </div>
-          </div>
+          </motion.div>
 
           {documents.map((doc) => {
             const isPronto = isProntoArmamentoDoc(doc);
             return (
-              <div
+              <motion.div
                 key={doc.id}
+                whileHover={{ y: -2 }}
+                whileTap={{ scale: 0.985 }}
+                transition={{ duration: 0.14 }}
                 className="metal-surface rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-[#4A8A68]/50 transition-colors duration-200"
               >
                 <div className="space-y-3">
@@ -763,12 +776,12 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
                     ]}
                   />
                 </div>
-              </div>
+              </motion.div>
             );
           })}
         </div>
       </motion.main>
-      </div>
+      </ElasticScrollContainer>
     );
   }
 

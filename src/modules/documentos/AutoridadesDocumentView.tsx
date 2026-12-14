@@ -6,6 +6,7 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Save,
   Search,
   Trash2,
   X,
@@ -13,7 +14,15 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '../../core/auth/AuthContext';
 import { logActivity } from '../../core/audit/activityLogger';
-import { SiscomAlert, SiscomSpinner } from '../../shared/ui';
+import {
+  ElasticScrollContainer,
+  SiscomActionMenu,
+  SiscomAlert,
+  SiscomModal,
+  SiscomPulseButton,
+  SiscomSpinner,
+  useSavePulse,
+} from '../../shared/ui';
 import { fadeSlideVariants, UI_TRANSITION } from '../../shared/motion';
 import {
   AUTORIDADES_LIMITS,
@@ -106,6 +115,17 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
   const [exportingPdf, setExportingPdf] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const {
+    pulsed: entrySavedPulse,
+    triggerPulse: triggerEntrySavedPulse,
+    resetPulse: resetEntrySavedPulse,
+  } = useSavePulse(1500);
+  const {
+    pulsed: headerSavedPulse,
+    triggerPulse: triggerHeaderSavedPulse,
+    resetPulse: resetHeaderSavedPulse,
+  } = useSavePulse(1500);
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -306,6 +326,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
         : DEFAULT_AUTORIDADES_CATEGORIES[DEFAULT_AUTORIDADES_CATEGORIES.length - 1];
     const maxOrder = allEntries.reduce((acc, item) => Math.max(acc, item.order), 0);
     setConfirmDeleteInModal(false);
+    resetEntrySavedPulse();
     setEditingDraft({
       category: defaultCat,
       customCategory: '',
@@ -318,6 +339,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
 
   const openEditEntryModal = (entry: AutoridadeEntry) => {
     setConfirmDeleteInModal(false);
+    resetEntrySavedPulse();
     const isKnown = availableCategories.includes(entry.category);
     setEditingDraft({
       id: entry.id,
@@ -365,20 +387,23 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
         currentVisibleEntries: allEntries,
         isCloudInitialized,
       });
+      setSavingEntry(false);
+      triggerEntrySavedPulse();
       setNotice({
         tone: 'success',
         text: editingDraft.id
           ? `Registro de ${editingDraft.name.trim()} atualizado.`
           : `${editingDraft.name.trim()} adicionado à lista de Autoridades.`,
       });
-      setEditingDraft(null);
+      window.setTimeout(() => {
+        setEditingDraft(null);
+      }, 360);
     } catch (err) {
+      setSavingEntry(false);
       setNotice({
         tone: 'error',
         text: err instanceof Error ? err.message : 'Não foi possível salvar a autoridade.',
       });
-    } finally {
-      setSavingEntry(false);
     }
   };
 
@@ -411,6 +436,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
   };
 
   const openHeaderModal = () => {
+    resetHeaderSavedPulse();
     setHeaderTitleDraft(activeConfig.title);
     setHeaderSubtitleDraft(activeConfig.subtitle);
     setHeaderModalOpen(true);
@@ -433,15 +459,18 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
         subtitle: headerSubtitleDraft.trim(),
         initialized: isCloudInitialized,
       });
+      setSavingHeader(false);
+      triggerHeaderSavedPulse();
       setNotice({ tone: 'success', text: 'Cabeçalho do documento atualizado.' });
-      setHeaderModalOpen(false);
+      window.setTimeout(() => {
+        setHeaderModalOpen(false);
+      }, 360);
     } catch (err) {
+      setSavingHeader(false);
       setNotice({
         tone: 'error',
         text: err instanceof Error ? err.message : 'Erro ao salvar o cabeçalho.',
       });
-    } finally {
-      setSavingHeader(false);
     }
   };
 
@@ -530,59 +559,36 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
       `}</style>
 
       {/* ==================== INTERACTIVE SCREEN VIEW ==================== */}
-      <div className="no-print flex-1 min-h-0 w-full overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain">
+      <ElasticScrollContainer className="no-print flex-1 min-h-0 w-full overflow-x-hidden lg:overflow-y-auto">
         <motion.main
           key="doc-autoridades"
           variants={fadeSlideVariants}
-          initial="initial"
+          initial={false}
           animate="animate"
           transition={UI_TRANSITION}
-          className="max-w-6xl w-full mx-auto px-3 py-3.5 sm:p-6 space-y-4 sm:space-y-5 box-border"
+          className="max-w-6xl w-full mx-auto px-3 py-3.5 sm:p-6 pb-24 sm:pb-6 space-y-4 sm:space-y-5 box-border"
         >
           {/* Top Document Bar */}
           <div className="metal-surface rounded-xl p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 w-full min-w-0 overflow-hidden">
             <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3.5 lg:gap-4 min-w-0">
               {/* Navigation + Title Block */}
               <div className="flex flex-col sm:flex-row sm:items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
-                {/* Mobile Top Row: Pasta on left, Edit Header icon on right */}
                 <div className="flex items-center justify-between gap-2 sm:contents">
                   <button
                     type="button"
                     onClick={onBackToFolder}
                     title="Voltar para Documentos"
-                    className="siscom-btn siscom-btn-secondary min-h-[36px] sm:min-h-[40px] px-3 text-xs shrink-0 whitespace-nowrap"
+                    className="siscom-btn siscom-btn-secondary siscom-btn-sm shrink-0 whitespace-nowrap"
                   >
                     <ArrowLeft className="w-3.5 h-3.5 text-[#83B499] shrink-0" />
                     <span>Pasta</span>
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={openHeaderModal}
-                    title="Editar título e subtítulo"
-                    aria-label="Editar título do documento"
-                    className="sm:hidden min-h-[36px] min-w-[36px] px-2.5 rounded-lg inline-flex items-center justify-center gap-1.5 text-xs text-[#83B499] hover:text-[#E5C17B] bg-white/[0.04] border border-white/[0.08] transition-colors cursor-pointer shrink-0"
-                  >
-                    <Edit3 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Editar título</span>
-                  </button>
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <h2 className="font-display text-[15px] sm:text-lg font-semibold text-[#E8EEEA] leading-snug break-words min-w-0">
-                      {activeConfig.title}
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={openHeaderModal}
-                      title="Editar título e subtítulo"
-                      aria-label="Editar título do documento"
-                      className="hidden sm:inline-flex min-h-[32px] min-w-[32px] px-1.5 rounded-lg items-center justify-center text-[#83B499] hover:text-[#E5C17B] hover:bg-white/[0.05] transition-colors cursor-pointer shrink-0"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  <h2 className="font-display text-[15px] sm:text-lg font-semibold text-[#E8EEEA] leading-snug break-words min-w-0">
+                    {activeConfig.title}
+                  </h2>
                   {activeConfig.subtitle && (
                     <p className="text-xs text-[#98A89F] mt-0.5 leading-relaxed break-words">
                       {activeConfig.subtitle}
@@ -598,33 +604,24 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                 </div>
               </div>
 
-              {/* Action Controls — symmetrical grid on mobile, inline row on tablet/desktop */}
-              <div className="w-full lg:w-auto flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 shrink-0">
+              {/* Rule 9 (Hick's Law): 2 primary actions visible + discreet overflow menu */}
+              <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={openNewEntryModal}
-                  className="siscom-btn siscom-btn-primary w-full sm:w-auto min-h-[38px] sm:min-h-[40px] px-3.5 text-xs justify-center whitespace-nowrap"
+                  className="siscom-btn siscom-btn-primary flex-1 sm:flex-initial text-xs justify-center whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5 shrink-0" />
                   <span>Adicionar autoridade</span>
                 </button>
 
                 {!confirmReset ? (
-                  <div className="grid grid-cols-3 sm:flex sm:items-center gap-2 w-full sm:w-auto">
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      className="siscom-btn siscom-btn-secondary min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 text-xs justify-center whitespace-nowrap"
-                    >
-                      <Printer className="w-3.5 h-3.5 text-[#83B499] shrink-0" />
-                      <span>Imprimir</span>
-                    </button>
-
+                  <>
                     <button
                       type="button"
                       disabled={exportingPdf}
                       onClick={handleExportPdf}
-                      className="siscom-btn siscom-btn-gold min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3.5 text-xs justify-center whitespace-nowrap"
+                      className="siscom-btn siscom-btn-gold text-xs justify-center whitespace-nowrap"
                     >
                       {exportingPdf ? (
                         <SiscomSpinner tone="gold" className="w-3.5 h-3.5 shrink-0" />
@@ -634,16 +631,32 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                       <span>{exportingPdf ? 'Gerando...' : 'PDF'}</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setConfirmReset(true)}
-                      title="Restaurar lista original do documento"
-                      className="siscom-btn siscom-btn-secondary min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 text-xs justify-center whitespace-nowrap"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5 text-[#83B499] shrink-0" />
-                      <span>Restaurar</span>
-                    </button>
-                  </div>
+                    <SiscomActionMenu
+                      ariaLabel="Mais opções da lista de Autoridades"
+                      items={[
+                        {
+                          id: 'print',
+                          label: 'Imprimir lista A4',
+                          icon: <Printer className="w-3.5 h-3.5 text-[#83B499]" />,
+                          onSelect: () => window.print(),
+                        },
+                        {
+                          id: 'edit-header',
+                          label: 'Editar título e subtítulo',
+                          icon: <Edit3 className="w-3.5 h-3.5 text-[#E5C17B]" />,
+                          onSelect: openHeaderModal,
+                        },
+                        {
+                          id: 'reset',
+                          label: 'Restaurar lista original',
+                          icon: <RotateCcw className="w-3.5 h-3.5" />,
+                          tone: 'danger',
+                          dividerBefore: true,
+                          onSelect: () => setConfirmReset(true),
+                        },
+                      ]}
+                    />
+                  </>
                 ) : (
                   <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 bg-red-950/55 border border-red-400/35 rounded-lg px-3 py-1.5 w-full sm:w-auto">
                     <span className="text-[11px] text-red-100">
@@ -654,7 +667,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                         type="button"
                         disabled={resetting}
                         onClick={() => void handleResetDefaults()}
-                        className="min-h-[30px] px-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer disabled:opacity-60"
+                        className="min-h-[34px] px-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer disabled:opacity-60"
                       >
                         {resetting ? 'Restaurando...' : 'Confirmar'}
                       </button>
@@ -662,7 +675,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                         type="button"
                         disabled={resetting}
                         onClick={() => setConfirmReset(false)}
-                        className="min-h-[30px] px-2 rounded-md text-red-200 hover:bg-white/10 text-[11px] cursor-pointer"
+                        className="min-h-[34px] px-2 rounded-md text-red-200 hover:bg-white/10 text-[11px] cursor-pointer"
                       >
                         Cancelar
                       </button>
@@ -892,6 +905,31 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
             </div>
           )}
         </motion.main>
+      </ElasticScrollContainer>
+
+      {/* Rule 8: Mobile Thumb-Zone Bottom CTA Bar */}
+      <div className="siscom-mobile-bottom-cta no-print sm:hidden">
+        <button
+          type="button"
+          onClick={openNewEntryModal}
+          className="siscom-btn siscom-btn-primary flex-1 text-xs"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>Adicionar autoridade</span>
+        </button>
+        <button
+          type="button"
+          disabled={exportingPdf}
+          onClick={handleExportPdf}
+          className="siscom-btn siscom-btn-gold shrink-0 text-xs"
+        >
+          {exportingPdf ? (
+            <SiscomSpinner tone="gold" className="w-4 h-4 shrink-0" />
+          ) : (
+            <Download className="w-4 h-4 text-[#E5C17B] shrink-0" />
+          )}
+          <span>PDF</span>
+        </button>
       </div>
 
       {/* ==================== CLEAN A4 PRINT SHEET ==================== */}
@@ -952,301 +990,244 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
         </table>
       </div>
 
-      {/* ==================== ADD / EDIT AUTHORITY MODAL ==================== */}
-      <AnimatePresence>
+      {/* ==================== ADD / EDIT AUTHORITY MODAL (Rule 1 + Rule 6) ==================== */}
+      <SiscomModal
+        open={Boolean(editingDraft)}
+        onClose={savingEntry ? undefined : () => setEditingDraft(null)}
+        dismissible={!savingEntry}
+        title={editingDraft?.id ? 'Editar autoridade' : 'Adicionar autoridade'}
+        maxWidthClass="max-w-lg"
+      >
         {editingDraft && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={() => !savingEntry && setEditingDraft(null)}
-            className="no-print fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              onClick={(e) => e.stopPropagation()}
-              className="metal-surface w-full max-w-lg rounded-xl border border-white/15 shadow-2xl overflow-hidden"
-            >
-              <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
-                <h3 className="font-display text-base font-semibold text-[#E8EEEA]">
-                  {editingDraft.id ? 'Editar autoridade' : 'Adicionar autoridade'}
-                </h3>
+          <form onSubmit={handleSaveEntry} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="aut-category" className="siscom-field-label">
+                Grupo / Categoria
+              </label>
+              <select
+                id="aut-category"
+                value={editingDraft.category}
+                onChange={(e) =>
+                  setEditingDraft((prev) =>
+                    prev ? { ...prev, category: e.target.value } : null
+                  )
+                }
+                className="siscom-input w-full min-h-[42px] px-3 text-sm"
+              >
+                {availableCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option value={CUSTOM_CATEGORY_SENTINEL}>
+                  + Outra categoria personalizada...
+                </option>
+              </select>
+            </div>
+
+            {editingDraft.category === CUSTOM_CATEGORY_SENTINEL && (
+              <div className="space-y-1.5">
+                <label htmlFor="aut-custom-category" className="siscom-field-label">
+                  Nome da nova categoria
+                </label>
+                <input
+                  id="aut-custom-category"
+                  type="text"
+                  required
+                  maxLength={AUTORIDADES_LIMITS.CATEGORY_MAX}
+                  value={editingDraft.customCategory}
+                  onChange={(e) =>
+                    setEditingDraft((prev) =>
+                      prev ? { ...prev, customCategory: e.target.value } : null
+                    )
+                  }
+                  placeholder="Ex.: Autoridades Municipais"
+                  className="siscom-input w-full min-h-[42px] px-3 text-sm"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label htmlFor="aut-rank" className="siscom-field-label">
+                Posto / Graduação / Cargo
+              </label>
+              <input
+                id="aut-rank"
+                type="text"
+                maxLength={AUTORIDADES_LIMITS.RANK_MAX}
+                value={editingDraft.rank}
+                onChange={(e) =>
+                  setEditingDraft((prev) =>
+                    prev ? { ...prev, rank: e.target.value } : null
+                  )
+                }
+                placeholder="Ex.: General de Brigada, Coronel PM, Juiz Federal, Delegado..."
+                className="siscom-input w-full min-h-[42px] px-3 text-sm"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="aut-name" className="siscom-field-label">
+                Nome completo
+              </label>
+              <input
+                id="aut-name"
+                type="text"
+                required
+                autoFocus
+                maxLength={AUTORIDADES_LIMITS.NAME_MAX}
+                value={editingDraft.name}
+                onChange={(e) =>
+                  setEditingDraft((prev) =>
+                    prev ? { ...prev, name: e.target.value } : null
+                  )
+                }
+                placeholder="Ex.: PEDRO CELSO COELHO MONTENEGRO"
+                className="siscom-input w-full min-h-[42px] px-3 text-sm"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="aut-role" className="siscom-field-label">
+                Função / Comando / Órgão
+              </label>
+              <textarea
+                id="aut-role"
+                rows={3}
+                maxLength={AUTORIDADES_LIMITS.ROLE_MAX}
+                value={editingDraft.role}
+                onChange={(e) =>
+                  setEditingDraft((prev) =>
+                    prev ? { ...prev, role: e.target.value } : null
+                  )
+                }
+                placeholder="Ex.: Comandante Militar do Leste"
+                className="siscom-input w-full px-3 py-2.5 text-sm resize-y"
+              />
+            </div>
+
+            <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                {editingDraft.id && !confirmDeleteInModal && (
+                  <button
+                    type="button"
+                    disabled={savingEntry}
+                    onClick={() => setConfirmDeleteInModal(true)}
+                    className="siscom-btn siscom-btn-danger text-xs"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Excluir</span>
+                  </button>
+                )}
+                {editingDraft.id && confirmDeleteInModal && (
+                  <div className="inline-flex items-center gap-1.5 bg-red-950/60 border border-red-400/35 rounded-lg px-2.5 py-1">
+                    <span className="text-[11px] text-red-100">Excluir?</span>
+                    <button
+                      type="button"
+                      disabled={savingEntry}
+                      onClick={() => void handleDeleteEntry()}
+                      className="min-h-[34px] px-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer"
+                    >
+                      Sim
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingEntry}
+                      onClick={() => setConfirmDeleteInModal(false)}
+                      className="min-h-[34px] px-2 rounded-md text-red-200 hover:bg-white/10 text-[11px] cursor-pointer"
+                    >
+                      Não
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 ml-auto">
                 <button
                   type="button"
                   disabled={savingEntry}
                   onClick={() => setEditingDraft(null)}
-                  aria-label="Fechar janela"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/10 cursor-pointer"
+                  className="siscom-btn siscom-btn-secondary text-xs"
                 >
-                  <X className="w-4 h-4" />
+                  Cancelar
                 </button>
+                <SiscomPulseButton
+                  type="submit"
+                  loading={savingEntry}
+                  confirmed={entrySavedPulse}
+                  icon={<Save className="w-3.5 h-3.5" />}
+                  label="Salvar"
+                  loadingLabel="Salvando..."
+                  confirmedLabel="Salvo"
+                  className="siscom-btn siscom-btn-primary text-xs"
+                />
               </div>
-
-              <form onSubmit={handleSaveEntry} className="p-5 space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="aut-category" className="siscom-field-label">
-                    Grupo / Categoria
-                  </label>
-                  <select
-                    id="aut-category"
-                    value={editingDraft.category}
-                    onChange={(e) =>
-                      setEditingDraft((prev) =>
-                        prev ? { ...prev, category: e.target.value } : null
-                      )
-                    }
-                    className="siscom-input w-full min-h-[42px] px-3 text-sm"
-                  >
-                    {availableCategories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                    <option value={CUSTOM_CATEGORY_SENTINEL}>
-                      + Outra categoria personalizada...
-                    </option>
-                  </select>
-                </div>
-
-                {editingDraft.category === CUSTOM_CATEGORY_SENTINEL && (
-                  <div className="space-y-1.5">
-                    <label htmlFor="aut-custom-category" className="siscom-field-label">
-                      Nome da nova categoria
-                    </label>
-                    <input
-                      id="aut-custom-category"
-                      type="text"
-                      required
-                      maxLength={AUTORIDADES_LIMITS.CATEGORY_MAX}
-                      value={editingDraft.customCategory}
-                      onChange={(e) =>
-                        setEditingDraft((prev) =>
-                          prev ? { ...prev, customCategory: e.target.value } : null
-                        )
-                      }
-                      placeholder="Ex.: Autoridades Municipais"
-                      className="siscom-input w-full min-h-[42px] px-3 text-sm"
-                    />
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <label htmlFor="aut-rank" className="siscom-field-label">
-                    Posto / Graduação / Cargo
-                  </label>
-                  <input
-                    id="aut-rank"
-                    type="text"
-                    maxLength={AUTORIDADES_LIMITS.RANK_MAX}
-                    value={editingDraft.rank}
-                    onChange={(e) =>
-                      setEditingDraft((prev) =>
-                        prev ? { ...prev, rank: e.target.value } : null
-                      )
-                    }
-                    placeholder="Ex.: General de Brigada, Coronel PM, Juiz Federal, Delegado..."
-                    className="siscom-input w-full min-h-[42px] px-3 text-sm"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="aut-name" className="siscom-field-label">
-                    Nome completo
-                  </label>
-                  <input
-                    id="aut-name"
-                    type="text"
-                    required
-                    autoFocus
-                    maxLength={AUTORIDADES_LIMITS.NAME_MAX}
-                    value={editingDraft.name}
-                    onChange={(e) =>
-                      setEditingDraft((prev) =>
-                        prev ? { ...prev, name: e.target.value } : null
-                      )
-                    }
-                    placeholder="Ex.: PEDRO CELSO COELHO MONTENEGRO"
-                    className="siscom-input w-full min-h-[42px] px-3 text-sm"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="aut-role" className="siscom-field-label">
-                    Função / Comando / Órgão
-                  </label>
-                  <textarea
-                    id="aut-role"
-                    rows={3}
-                    maxLength={AUTORIDADES_LIMITS.ROLE_MAX}
-                    value={editingDraft.role}
-                    onChange={(e) =>
-                      setEditingDraft((prev) =>
-                        prev ? { ...prev, role: e.target.value } : null
-                      )
-                    }
-                    placeholder="Ex.: Comandante Militar do Leste"
-                    className="siscom-input w-full px-3 py-2.5 text-sm resize-y"
-                  />
-                </div>
-
-                <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
-                  <div>
-                    {editingDraft.id && !confirmDeleteInModal && (
-                      <button
-                        type="button"
-                        disabled={savingEntry}
-                        onClick={() => setConfirmDeleteInModal(true)}
-                        className="siscom-btn siscom-btn-danger min-h-[40px] px-3 text-xs"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Excluir</span>
-                      </button>
-                    )}
-                    {editingDraft.id && confirmDeleteInModal && (
-                      <div className="inline-flex items-center gap-1.5 bg-red-950/60 border border-red-400/35 rounded-lg px-2.5 py-1">
-                        <span className="text-[11px] text-red-100">Excluir?</span>
-                        <button
-                          type="button"
-                          disabled={savingEntry}
-                          onClick={() => void handleDeleteEntry()}
-                          className="min-h-[30px] px-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer"
-                        >
-                          Sim
-                        </button>
-                        <button
-                          type="button"
-                          disabled={savingEntry}
-                          onClick={() => setConfirmDeleteInModal(false)}
-                          className="min-h-[30px] px-2 rounded-md text-red-200 hover:bg-white/10 text-[11px] cursor-pointer"
-                        >
-                          Não
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 ml-auto">
-                    <button
-                      type="button"
-                      disabled={savingEntry}
-                      onClick={() => setEditingDraft(null)}
-                      className="siscom-btn siscom-btn-secondary min-h-[40px] px-4 text-xs"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingEntry}
-                      className="siscom-btn siscom-btn-primary min-h-[40px] px-4 text-xs"
-                    >
-                      {savingEntry ? (
-                        <>
-                          <SiscomSpinner tone="light" className="w-3.5 h-3.5" />
-                          <span>Salvando...</span>
-                        </>
-                      ) : (
-                        <span>Salvar</span>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </form>
-            </motion.div>
-          </motion.div>
+            </div>
+          </form>
         )}
-      </AnimatePresence>
+      </SiscomModal>
 
-      {/* ==================== EDIT HEADER MODAL ==================== */}
-      <AnimatePresence>
-        {headerModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={() => !savingHeader && setHeaderModalOpen(false)}
-            className="no-print fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              onClick={(e) => e.stopPropagation()}
-              className="metal-surface w-full max-w-md rounded-xl border border-white/15 shadow-2xl overflow-hidden"
+      {/* ==================== EDIT HEADER MODAL (Rule 1 + Rule 6) ==================== */}
+      <SiscomModal
+        open={headerModalOpen}
+        onClose={savingHeader ? undefined : () => setHeaderModalOpen(false)}
+        dismissible={!savingHeader}
+        title="Editar cabeçalho do documento"
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveHeader} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="aut-header-title" className="siscom-field-label">
+              Título
+            </label>
+            <input
+              id="aut-header-title"
+              type="text"
+              required
+              autoFocus
+              maxLength={AUTORIDADES_LIMITS.TITLE_MAX}
+              value={headerTitleDraft}
+              onChange={(e) => setHeaderTitleDraft(e.target.value)}
+              className="siscom-input w-full min-h-[42px] px-3 text-sm"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="aut-header-subtitle" className="siscom-field-label">
+              Subtítulo (opcional)
+            </label>
+            <input
+              id="aut-header-subtitle"
+              type="text"
+              maxLength={AUTORIDADES_LIMITS.SUBTITLE_MAX}
+              value={headerSubtitleDraft}
+              onChange={(e) => setHeaderSubtitleDraft(e.target.value)}
+              className="siscom-input w-full min-h-[42px] px-3 text-sm"
+            />
+          </div>
+
+          <div className="pt-2 border-t border-white/[0.08] flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={savingHeader}
+              onClick={() => setHeaderModalOpen(false)}
+              className="siscom-btn siscom-btn-secondary text-xs"
             >
-              <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
-                <h3 className="font-display text-base font-semibold text-[#E8EEEA]">
-                  Editar cabeçalho do documento
-                </h3>
-                <button
-                  type="button"
-                  disabled={savingHeader}
-                  onClick={() => setHeaderModalOpen(false)}
-                  aria-label="Fechar janela"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/10 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveHeader} className="p-5 space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="aut-header-title" className="siscom-field-label">
-                    Título
-                  </label>
-                  <input
-                    id="aut-header-title"
-                    type="text"
-                    required
-                    autoFocus
-                    maxLength={AUTORIDADES_LIMITS.TITLE_MAX}
-                    value={headerTitleDraft}
-                    onChange={(e) => setHeaderTitleDraft(e.target.value)}
-                    className="siscom-input w-full min-h-[42px] px-3 text-sm"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="aut-header-subtitle" className="siscom-field-label">
-                    Subtítulo (opcional)
-                  </label>
-                  <input
-                    id="aut-header-subtitle"
-                    type="text"
-                    maxLength={AUTORIDADES_LIMITS.SUBTITLE_MAX}
-                    value={headerSubtitleDraft}
-                    onChange={(e) => setHeaderSubtitleDraft(e.target.value)}
-                    className="siscom-input w-full min-h-[42px] px-3 text-sm"
-                  />
-                </div>
-
-                <div className="pt-2 border-t border-white/[0.08] flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    disabled={savingHeader}
-                    onClick={() => setHeaderModalOpen(false)}
-                    className="siscom-btn siscom-btn-secondary min-h-[40px] px-4 text-xs"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingHeader}
-                    className="siscom-btn siscom-btn-primary min-h-[40px] px-4 text-xs"
-                  >
-                    {savingHeader ? 'Salvando...' : 'Salvar'}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              Cancelar
+            </button>
+            <SiscomPulseButton
+              type="submit"
+              loading={savingHeader}
+              confirmed={headerSavedPulse}
+              icon={<Save className="w-3.5 h-3.5" />}
+              label="Salvar"
+              loadingLabel="Salvando..."
+              confirmedLabel="Salvo"
+              className="siscom-btn siscom-btn-primary text-xs"
+            />
+          </div>
+        </form>
+      </SiscomModal>
     </>
   );
 };

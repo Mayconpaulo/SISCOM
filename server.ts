@@ -804,6 +804,7 @@ async function startServer() {
         createViteServer({
           server: {
             middlewareMode: true,
+            allowedHosts: true,
             hmr: false,
             ws: false,
           },

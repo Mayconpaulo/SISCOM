@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import {
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
   History,
   KeyRound,
+  Power,
   Search,
   Shield,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
   Users,
@@ -48,11 +52,16 @@ import {
   TabletRibbonSegment,
 } from '../../shared/TabletRibbonPrimitives';
 import {
+  BlurSwapIcon,
+  ElasticScrollContainer,
+  SiscomActionMenu,
   SiscomAlert,
   SiscomEmptyState,
+  SiscomListSkeleton,
+  SiscomPulseButton,
   SiscomSectionHeader,
   SiscomSegmentedTabs,
-  SiscomSpinner,
+  useSavePulse,
 } from '../../shared/ui';
 
 type AdminMainTab = 'contas' | 'historico';
@@ -147,6 +156,9 @@ export function AdminPanel() {
   const [filterModule, setFilterModule] = useState<string>('all');
   const [historySearch, setHistorySearch] = useState<string>('');
   const [tabletDrawer, setTabletDrawer] = useState<'own' | 'create' | null>(null);
+  const [expandedUserUid, setExpandedUserUid] = useState<string | null>(null);
+  const { pulsed: ownSavedPulse, triggerPulse: triggerOwnSavedPulse } = useSavePulse(1500);
+  const { pulsed: userCreatedPulse, triggerPulse: triggerUserCreatedPulse } = useSavePulse(1500);
 
   useEffect(() => {
     if (!account) return;
@@ -247,6 +259,7 @@ export function AdminPanel() {
       });
       setOwnCurrentPassword('');
       setOwnNewPassword('');
+      triggerOwnSavedPulse();
       if (result.mode === 'created_secondary') {
         setNotice(`Login admin "${result.username}" criado. Já pode entrar com usuário e senha.`);
       } else if (result.mode === 'migrated_username') {
@@ -289,6 +302,7 @@ export function AdminPanel() {
       setNewPassword('');
       setNewRole('user');
       setNewPerms(DEFAULT_NEW_USER_PERMS);
+      triggerUserCreatedPulse();
       setNotice(`Login criado: ${created.displayName} (entrar com "${warClean}" ou "${created.username}").`);
       setTabletDrawer(null);
     } catch (err) {
@@ -409,18 +423,16 @@ export function AdminPanel() {
         </div>
       </div>
 
-      <button
+      <SiscomPulseButton
         type="submit"
-        disabled={savingOwn}
+        loading={savingOwn}
+        confirmed={ownSavedPulse}
+        icon={<Shield className="w-3.5 h-3.5" />}
+        label="Salvar login admin"
+        loadingLabel="Salvando..."
+        confirmedLabel="Salvo"
         className="siscom-btn siscom-btn-primary text-xs"
-      >
-        {savingOwn ? (
-          <SiscomSpinner className="w-3.5 h-3.5" />
-        ) : (
-          <Shield className="w-3.5 h-3.5" />
-        )}
-        <span>{savingOwn ? 'Salvando...' : 'Salvar login admin'}</span>
-      </button>
+      />
     </form>
   );
 
@@ -514,18 +526,17 @@ export function AdminPanel() {
         </div>
       </div>
 
-      <button
+      <SiscomPulseButton
         type="submit"
-        disabled={creatingUser}
+        loading={creatingUser}
+        confirmed={userCreatedPulse}
+        spinnerTone="gold"
+        icon={<UserPlus className="w-3.5 h-3.5" />}
+        label="Criar login"
+        loadingLabel="Criando..."
+        confirmedLabel="Login criado"
         className="siscom-btn siscom-btn-gold text-xs"
-      >
-        {creatingUser ? (
-          <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-        ) : (
-          <UserPlus className="w-3.5 h-3.5" />
-        )}
-        <span>{creatingUser ? 'Criando...' : 'Criar login'}</span>
-      </button>
+      />
     </form>
   );
 
@@ -669,7 +680,128 @@ export function AdminPanel() {
             meta={`${managedUsers.length} conta${managedUsers.length === 1 ? '' : 's'}`}
           />
 
-          <div className="overflow-x-auto -mx-2 px-2">
+          {/* Mobile Compact Account Cards (Rules 4, 8, 9 — 44px targets + overflow menu) */}
+          <ElasticScrollContainer
+            className="md:hidden max-h-[65vh] overflow-y-auto pr-0.5"
+            innerClassName="space-y-2.5"
+          >
+            {managedUsers.map((u) => {
+              const isSelf = u.uid === firebaseUser.uid;
+              const isActive = u.uid in pendingActive ? pendingActive[u.uid] : u.active;
+              const isExpanded = expandedUserUid === u.uid;
+              const enabledCount = ALL_MODULE_KEYS.filter((mod) => {
+                const permKey = `${u.uid}:${mod}`;
+                return permKey in pendingPerms
+                  ? pendingPerms[permKey]
+                  : resolveModulePermissionFlag(u, mod);
+              }).length;
+
+              return (
+                <div
+                  key={u.uid}
+                  className="rounded-xl border border-white/[0.1] bg-white/[0.025] p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-semibold text-[#EEF3F0] truncate">
+                          {u.displayName}
+                        </span>
+                        {u.role === 'admin' && (
+                          <span className="text-[10px] font-mono uppercase text-[#E5C17B]">
+                            · Admin
+                          </span>
+                        )}
+                        <span
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                            isActive
+                              ? 'bg-[#2D5A43]/30 text-[#A7D3BA] border-[#83B499]/35'
+                              : 'bg-red-950/40 text-red-200 border-red-400/30'
+                          }`}
+                        >
+                          {isActive ? 'Ativa' : 'Inativa'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-mono text-[#98A89F] mt-0.5">
+                        @{u.username}
+                      </p>
+                    </div>
+
+                    {!isSelf && (
+                      <SiscomActionMenu
+                        ariaLabel={`Ações para ${u.username}`}
+                        items={[
+                          {
+                            id: 'toggle-active',
+                            label: isActive ? 'Desativar conta' : 'Ativar conta',
+                            icon: <Power className="w-3.5 h-3.5 text-[#E5C17B]" />,
+                            onSelect: () => void handleToggleActive(u),
+                          },
+                          {
+                            id: 'delete',
+                            label: 'Remover conta',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            tone: 'danger',
+                            dividerBefore: true,
+                            onSelect: () => void handleDeleteUser(u),
+                          },
+                        ]}
+                      />
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setExpandedUserUid((prev) => (prev === u.uid ? null : u.uid))}
+                    className="w-full min-h-[44px] px-3 rounded-lg border border-white/[0.08] bg-black/25 flex items-center justify-between text-xs text-[#C6D4CC] hover:text-white cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-[#83B499]" />
+                      <span>
+                        Permissões ({enabledCount}/{ALL_MODULE_KEYS.length})
+                      </span>
+                    </span>
+                    <BlurSwapIcon iconKey={isExpanded ? 'open' : 'closed'}>
+                      {isExpanded ? (
+                        <ChevronUp className="w-4 h-4 text-[#98A89F]" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-[#98A89F]" />
+                      )}
+                    </BlurSwapIcon>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/[0.06]">
+                      {ALL_MODULE_KEYS.map((mod) => {
+                        const permKey = `${u.uid}:${mod}`;
+                        const checked =
+                          permKey in pendingPerms
+                            ? pendingPerms[permKey]
+                            : resolveModulePermissionFlag(u, mod);
+                        return (
+                          <label
+                            key={mod}
+                            className="min-h-[44px] px-2.5 rounded-lg bg-white/[0.025] border border-white/[0.06] inline-flex items-center gap-2 text-xs text-[#E4EAE6] cursor-pointer select-none"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => handleTogglePerm(u, mod, e.target.checked)}
+                              className="h-4 w-4 accent-[#2D5A43] cursor-pointer shrink-0"
+                            />
+                            <span className="truncate">{MODULE_LABELS[mod]}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </ElasticScrollContainer>
+
+          {/* Desktop Permission Matrix with Discreet Action Menu (Rule 9) */}
+          <div className="hidden md:block overflow-x-auto -mx-2 px-2">
             <table className="siscom-table min-w-[680px]">
               <thead>
                 <tr>
@@ -680,12 +812,13 @@ export function AdminPanel() {
                       {MODULE_LABELS[mod]}
                     </th>
                   ))}
-                  <th className="pl-2 text-right">Ação</th>
+                  <th className="pl-2 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody>
                 {managedUsers.map((u) => {
                   const isSelf = u.uid === firebaseUser.uid;
+                  const isActive = u.uid in pendingActive ? pendingActive[u.uid] : u.active;
                   return (
                     <tr key={u.uid}>
                       <td className="py-3 pr-3">
@@ -711,9 +844,7 @@ export function AdminPanel() {
                         <label className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center cursor-pointer">
                           <input
                             type="checkbox"
-                            checked={
-                              u.uid in pendingActive ? pendingActive[u.uid] : u.active
-                            }
+                            checked={isActive}
                             disabled={isSelf}
                             aria-label={`Ativo para ${u.username}`}
                             onChange={() => handleToggleActive(u)}
@@ -745,15 +876,25 @@ export function AdminPanel() {
 
                       <td className="py-2 pl-2 text-right">
                         {!isSelf && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteUser(u)}
-                            title={`Remover ${u.username}`}
-                            aria-label={`Remover ${u.username}`}
-                            className="siscom-btn-ghost siscom-btn-icon hover:!text-red-300 hover:!bg-red-950/45"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <SiscomActionMenu
+                            ariaLabel={`Ações para ${u.username}`}
+                            items={[
+                              {
+                                id: 'toggle-active',
+                                label: isActive ? 'Desativar conta' : 'Ativar conta',
+                                icon: <Power className="w-3.5 h-3.5 text-[#E5C17B]" />,
+                                onSelect: () => void handleToggleActive(u),
+                              },
+                              {
+                                id: 'delete',
+                                label: 'Remover conta',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                tone: 'danger',
+                                dividerBefore: true,
+                                onSelect: () => void handleDeleteUser(u),
+                              },
+                            ]}
+                          />
                         )}
                       </td>
                     </tr>
@@ -830,10 +971,7 @@ export function AdminPanel() {
             {logsError && <SiscomAlert tone="error">{logsError}</SiscomAlert>}
 
             {loadingLogs ? (
-              <div className="py-10 flex items-center justify-center gap-2 text-xs text-[#98A89F]">
-                <SiscomSpinner className="w-4 h-4" tone="gold" />
-                <span>Carregando histórico...</span>
-              </div>
+              <SiscomListSkeleton rows={6} variant="row" />
             ) : filteredLogs.length === 0 ? (
               <SiscomEmptyState
                 icon={<History className="w-4 h-4" />}
@@ -841,7 +979,10 @@ export function AdminPanel() {
                 description="Ajuste os filtros de conta, módulo ou pesquisa para visualizar outros registros."
               />
             ) : (
-              <div className="divide-y divide-white/[0.07] max-h-[60vh] overflow-y-auto pr-1">
+              <ElasticScrollContainer
+                className="max-h-[60vh] overflow-y-auto pr-1"
+                innerClassName="divide-y divide-white/[0.07]"
+              >
                 {filteredLogs.map((log) => (
                   <div
                     key={log.id}
@@ -878,7 +1019,7 @@ export function AdminPanel() {
                     </div>
                   </div>
                 ))}
-              </div>
+              </ElasticScrollContainer>
             )}
           </section>
         )}

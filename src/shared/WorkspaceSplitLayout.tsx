@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
-import { SISCOM_EASE } from './motion';
+import { SISCOM_EASE, SISCOM_MODAL_SCRIM_CLASS } from './motion';
 import { useTabletPortrait } from './useTabletPortrait';
 
 export interface TabletCanvasBounds {
@@ -234,7 +234,7 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
                   transition={{ duration: 0.15 }}
                   onClick={tabletDrawer.onClose}
                   aria-hidden="true"
-                  className="no-print absolute inset-0 z-20 bg-black/48 backdrop-blur-[2px]"
+                  className={`no-print absolute inset-0 z-20 ${SISCOM_MODAL_SCRIM_CLASS}`}
                 />,
                 <motion.div
                   key={`tablet-drawer-${drawerPos}-${tabletDrawer.title}`}
@@ -264,7 +264,7 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
                         type="button"
                         onClick={tabletDrawer.onClose}
                         aria-label="Fechar painel"
-                        className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+                        className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl inline-flex items-center justify-center text-[#98A89F] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
