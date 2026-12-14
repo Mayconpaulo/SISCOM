@@ -30,6 +30,12 @@ export interface AniversarianteEntry {
 
 export type MilitaryGender = 'M' | 'F';
 
+export interface ApresentacaoChild {
+  id: string;
+  name: string;
+  gender: MilitaryGender;
+}
+
 export interface ApresentacaoMilitary {
   id: string;
   gender?: MilitaryGender;
@@ -39,6 +45,13 @@ export interface ApresentacaoMilitary {
   warName?: string;
   originOm: string;
   reasonOrRole: string;
+  birthDate?: string;
+  birthCityState?: string;
+  hasSpouse?: boolean;
+  spouseGender?: MilitaryGender;
+  spouseName?: string;
+  hasChildren?: boolean;
+  children?: ApresentacaoChild[];
   coursesAndInternships?: string;
   formResponseId?: string;
 }
@@ -281,12 +294,19 @@ export function createDefaultRoteiroState(): RoteiroDocumentState {
         rank: '1º TENENTE',
         branch: 'DE INFANTARIA',
         fullName: 'JOÃO CARLOS MENDES',
-        originOm: '2º BATALHÃO DE INFANTARIA MOTORIZADO (ESCOLA)',
+        originOm: 'ESCOLA DE APERFEIÇOAMENTO DE OFICIAIS',
         reasonOrRole: '',
+        birthDate: '',
+        birthCityState: '',
+        hasSpouse: false,
+        spouseGender: 'F',
+        spouseName: '',
+        hasChildren: false,
+        children: [],
         coursesAndInternships: '',
       },
     ],
-    apresentacaoSeparateBoxes: false,
+    apresentacaoSeparateBoxes: true,
     despedidaList: [
       {
         id: createRoteiroId('desp'),
@@ -582,15 +602,385 @@ function buildAniversariantesBoxHtml(state: RoteiroDocumentState): string {
   return linesToBoxHtml(lines);
 }
 
+const BRAZILIAN_STATES_BY_UF: Record<string, string> = {
+  AC: 'ACRE',
+  AL: 'ALAGOAS',
+  AP: 'AMAPÁ',
+  AM: 'AMAZONAS',
+  BA: 'BAHIA',
+  CE: 'CEARÁ',
+  DF: 'DISTRITO FEDERAL',
+  ES: 'ESPÍRITO SANTO',
+  GO: 'GOIÁS',
+  MA: 'MARANHÃO',
+  MT: 'MATO GROSSO',
+  MS: 'MATO GROSSO DO SUL',
+  MG: 'MINAS GERAIS',
+  PA: 'PARÁ',
+  PB: 'PARAÍBA',
+  PR: 'PARANÁ',
+  PE: 'PERNAMBUCO',
+  PI: 'PIAUÍ',
+  RJ: 'RIO DE JANEIRO',
+  RN: 'RIO GRANDE DO NORTE',
+  RS: 'RIO GRANDE DO SUL',
+  RO: 'RONDÔNIA',
+  RR: 'RORAIMA',
+  SC: 'SANTA CATARINA',
+  SP: 'SÃO PAULO',
+  SE: 'SERGIPE',
+  TO: 'TOCANTINS',
+};
+
+const MALE_NAMES_ENDING_IN_A = new Set([
+  'luca',
+  'lucca',
+  'joshua',
+  'nicola',
+  'akira',
+  'mustafa',
+  'elias',
+  'isaia',
+  'isaias',
+  'matias',
+  'tobias',
+  'jonatas',
+  'djalma',
+  'ubirajara',
+  'iraja',
+  'mika',
+  'noah',
+  'kaua',
+]);
+
+const FEMALE_NAMES_NOT_ENDING_IN_A = new Set([
+  'beatriz',
+  'raquel',
+  'ester',
+  'esther',
+  'alice',
+  'clarice',
+  'thais',
+  'tais',
+  'lais',
+  'yasmin',
+  'iasmin',
+  'yasmim',
+  'iasmim',
+  'evelyn',
+  'evelin',
+  'nicole',
+  'nicoly',
+  'nicoli',
+  'isabel',
+  'isabelle',
+  'isabele',
+  'maite',
+  'liz',
+  'isis',
+  'francielle',
+  'franciele',
+  'caroline',
+  'karoline',
+  'carol',
+  'michele',
+  'michelle',
+  'aline',
+  'simone',
+  'denise',
+  'denize',
+  'monique',
+  'gisele',
+  'giselle',
+  'daniele',
+  'danielle',
+  'ingrid',
+  'astrid',
+  'ruth',
+  'rute',
+  'miriam',
+  'miria',
+  'suellen',
+  'suelen',
+  'helen',
+  'ellen',
+  'kellen',
+  'kelen',
+  'karen',
+  'carmen',
+  'carmem',
+  'mirelle',
+  'mirele',
+  'emanuelle',
+  'emanuele',
+  'gabrielle',
+  'gabriele',
+  'mariane',
+  'eliane',
+  'viviane',
+  'regiane',
+  'tatiane',
+  'cristiane',
+  'josiane',
+  'luciane',
+  'juliane',
+  'fabiane',
+  'liliane',
+  'daiane',
+  'ariane',
+  'kelly',
+  'kely',
+  'emily',
+  'emilly',
+  'emili',
+  'stephanie',
+  'stefany',
+  'stephany',
+  'cibele',
+  'cibelle',
+  'salete',
+  'ivone',
+  'irene',
+  'marlene',
+  'arlene',
+  'darlene',
+  'solange',
+  'cleide',
+  'neide',
+  'elaine',
+  'helaine',
+  'lorraine',
+  'jaqueline',
+  'jackeline',
+  'karine',
+  'carine',
+  'sabrine',
+  'deise',
+  'dayse',
+  'daisy',
+  'joyce',
+  'joice',
+  'luise',
+  'louise',
+  'elise',
+  'eloise',
+  'heloise',
+  'iris',
+  'ines',
+  'lourdes',
+  'mercedes',
+  'elisabete',
+  'elizabeth',
+  'elisabeth',
+  'margarete',
+  'janete',
+  'ivete',
+  'gislaine',
+  'clarisse',
+  'suzane',
+  'suzanne',
+  'jeane',
+  'rejane',
+  'milene',
+  'marilene',
+  'tamires',
+  'thamires',
+  'edilene',
+  'francine',
+  'nadine',
+  'natalie',
+  'nathalie',
+  'sophie',
+  'sofie',
+  'chloe',
+  'zoe',
+  'noemi',
+  'naomi',
+  'judite',
+  'edith',
+  'edite',
+  'odete',
+  'jennifer',
+  'jenifer',
+]);
+
+export function inferPersonGenderFromName(fullName: string): MilitaryGender {
+  const firstWord = fullName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .trim()
+    .split(/\s+/)[0];
+
+  if (!firstWord || firstWord.length < 2) return 'M';
+  if (MALE_NAMES_ENDING_IN_A.has(firstWord)) return 'M';
+  if (FEMALE_NAMES_NOT_ENDING_IN_A.has(firstWord)) return 'F';
+  if (firstWord.endsWith('a')) return 'F';
+  return 'M';
+}
+
+export function formatBirthDateFullPtBr(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+
+  // ISO YYYY-MM-DD (from <input type="date"> or Google Forms date field)
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (isoMatch) {
+    const year = isoMatch[1];
+    const monthIdx = Number(isoMatch[2]) - 1;
+    const day = isoMatch[3].padStart(2, '0');
+    const monthName = MONTHS_PT[monthIdx];
+    if (monthName) {
+      return `${day} DE ${monthName} DE ${year}`;
+    }
+  }
+
+  // Brazilian DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
+  const brMatch = trimmed.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})$/);
+  if (brMatch) {
+    const day = brMatch[1].padStart(2, '0');
+    const monthIdx = Number(brMatch[2]) - 1;
+    const yearNum = Number(brMatch[3]);
+    const year = yearNum < 100 ? String(yearNum >= 30 ? 1900 + yearNum : 2000 + yearNum) : brMatch[3];
+    const monthName = MONTHS_PT[monthIdx];
+    if (monthName) {
+      return `${day} DE ${monthName} DE ${year}`;
+    }
+  }
+
+  return trimmed.toUpperCase();
+}
+
+function formatOriginOmPhrase(originOm: string, gender?: MilitaryGender): string {
+  const clean = originOm
+    .trim()
+    .replace(/^(?:DO\(A\)|DOS|DAS|DO|DA)\s+/i, '')
+    .trim();
+  if (!clean) return '';
+
+  const oriundoWord = gender === 'F' ? 'ORIUNDA' : 'ORIUNDO';
+  const upper = clean.toUpperCase();
+  const ascii = upper.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+  const isFeminineOm =
+    /^(?:\d+A\s+|ESCOLA\b|ACADEMIA\b|BRIGADA\b|COMPANHIA\b|CIA\b|DIRETORIA\b|DIVISAO\b|BASE\b|COMISSAO\b|CHEFIA\b|SECAO\b|POLICLINICA\b|AGENCIA\b|COORDENADORIA\b|DELEGACIA\b|INSPETORIA\b|SECRETARIA\b|PREFEITURA\b|FUNDACAO\b|ORGANIZACAO\b|GUARNICAO\b|REGIAO\b|FORCA\b)/i.test(
+      ascii
+    );
+  const isMasculineOm =
+    /^(?:\d+O\s+|BATALHAO\b|BI\b|BIMEC\b|REGIMENTO\b|CENTRO\b|CPOR\b|NPOR\b|COMANDO\b|COLEGIO\b|DEPOSITO\b|PARQUE\b|QUARTEL\b|GRUPO\b|ESQUADRAO\b|HOSPITAL\b|ARSENAL\b|INSTITUTO\b|ESTABELECIMENTO\b|DEPARTAMENTO\b|GABINETE\b|TIRO\s+DE\s+GUERRA\b|CAMPO\b|DESTACAMENTO\b|PELOTAO\b|NUCLEO\b)/i.test(
+      ascii
+    );
+
+  const prep = isFeminineOm ? 'DA' : isMasculineOm ? 'DO' : 'DO(A)';
+  return `${oriundoWord} ${prep} ${upper}`;
+}
+
+function formatBirthPlacePhrase(rawCityState: string): string {
+  const clean = rawCityState.trim().replace(/\s+/g, ' ');
+  if (!clean) return '';
+
+  const upper = clean.toUpperCase();
+  if (/^(NO|NA|NOS|NAS|EM)\s+/i.test(upper)) {
+    return upper;
+  }
+
+  // Normalize "City / UF", "City - UF", "City, UF" into "CITY, FULL STATE"
+  let formatted = upper;
+  const ufMatch = upper.match(/^(.+?)\s*[-/,]\s*([A-Z]{2})$/);
+  if (ufMatch) {
+    const cityPart = ufMatch[1].trim();
+    const stateFull = BRAZILIAN_STATES_BY_UF[ufMatch[2]] || ufMatch[2];
+    const cityAscii = cityPart.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const stateAscii = stateFull.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    formatted = cityAscii === stateAscii ? cityPart : `${cityPart}, ${stateFull}`;
+  } else {
+    // Also clean "City - State" into "City, State"
+    const dashMatch = upper.match(/^(.+?)\s+[-–—/]\s+(.+)$/);
+    if (dashMatch) {
+      const cityPart = dashMatch[1].trim();
+      const statePart = dashMatch[2].trim();
+      const cityAscii = cityPart.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const stateAscii = statePart.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      formatted = cityAscii === stateAscii ? cityPart : `${cityPart}, ${statePart}`;
+    }
+  }
+
+  const ascii = formatted.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (/^(RIO\s+DE\s+JANEIRO|RECIFE|PORTO\s+ALEGRE|CABO\s+FRIO|GUARUJA|CRATO)\b/.test(ascii)) {
+    return `NO ${formatted}`;
+  }
+  if (/^(CACHOEIRA|SERRA|ILHA|BARRA|PRAIA|VILA|CIDADE)\b/.test(ascii)) {
+    return `NA ${formatted}`;
+  }
+  return `EM ${formatted}`;
+}
+
 function formatApresentacaoSentence(m: ApresentacaoMilitary): string {
   const identity = formatMilitaryIdentity(m.rank, m.branch, m.fullName);
-  const parts: string[] = [];
-  if (identity) parts.push(identity);
-  if (m.originOm.trim()) parts.push(`ORIUNDO DO(A) ${m.originOm.trim()}`);
-  if (m.reasonOrRole.trim()) parts.push(m.reasonOrRole.trim());
-  const text = parts.join(', ');
-  if (!text) return '';
-  return text.endsWith('.') ? text : `${text}.`;
+  const firstSentenceParts: string[] = [];
+  if (identity) firstSentenceParts.push(identity);
+  if (m.originOm.trim()) {
+    firstSentenceParts.push(formatOriginOmPhrase(m.originOm, m.gender));
+  }
+  if (m.reasonOrRole.trim()) {
+    firstSentenceParts.push(m.reasonOrRole.trim());
+  }
+
+  let firstSentence = firstSentenceParts.join(', ');
+  if (firstSentence && !firstSentence.endsWith('.')) {
+    firstSentence = `${firstSentence}.`;
+  }
+
+  // Birth date & city/state + spouse + children (matching official Regimento Sampaio script)
+  const nascidoWord = m.gender === 'F' ? 'NASCIDA' : 'NASCIDO';
+  const formattedDate = m.birthDate ? formatBirthDateFullPtBr(m.birthDate) : '';
+  const formattedPlace = m.birthCityState ? formatBirthPlacePhrase(m.birthCityState) : '';
+
+  let birthClause = '';
+  if (formattedDate && formattedPlace) {
+    birthClause = `${nascidoWord} EM ${formattedDate} ${formattedPlace}`;
+  } else if (formattedDate) {
+    birthClause = `${nascidoWord} EM ${formattedDate}`;
+  } else if (formattedPlace) {
+    birthClause = `${nascidoWord} ${formattedPlace}`;
+  }
+
+  const familyClauses: string[] = [];
+  const spouseClean = (m.spouseName || '').trim();
+  const includeSpouse = m.hasSpouse !== undefined ? m.hasSpouse && Boolean(spouseClean) : Boolean(spouseClean);
+  if (includeSpouse && spouseClean) {
+    const casadoWord = m.gender === 'F' ? 'CASADA' : 'CASADO';
+    const spouseGender = m.spouseGender || inferPersonGenderFromName(spouseClean);
+    const spouseTitle = spouseGender === 'M' ? 'O SENHOR' : 'A SENHORA';
+    familyClauses.push(`É ${casadoWord} COM ${spouseTitle} ${spouseClean}`);
+  }
+
+  const rawChildren = Array.isArray(m.children) ? m.children : [];
+  const validChildren = rawChildren.filter((c) => c.name.trim());
+  const includeChildren =
+    m.hasChildren !== undefined ? m.hasChildren && validChildren.length > 0 : validChildren.length > 0;
+  if (includeChildren && validChildren.length > 0) {
+    const parentWord = m.gender === 'F' ? 'MÃE' : 'PAI';
+    const childLabels = validChildren.map((c) => {
+      const childGender = c.gender || inferPersonGenderFromName(c.name);
+      const art = childGender === 'F' ? 'DA' : 'DO';
+      return `${art} ${c.name.trim()}`;
+    });
+    familyClauses.push(`É ${parentWord} ${joinPortugueseList(childLabels)}`);
+  }
+
+  const familyCombined = familyClauses.join(' E ');
+  let bioSentence = '';
+  if (birthClause && familyCombined) {
+    bioSentence = `${birthClause}, ${familyCombined}.`;
+  } else if (birthClause) {
+    bioSentence = `${birthClause}.`;
+  } else if (familyCombined) {
+    bioSentence = `${familyCombined}.`;
+  }
+
+  return [firstSentence, bioSentence].filter(Boolean).join(' ');
 }
 
 function buildApresentacaoMilitaryLines(m: ApresentacaoMilitary): string[] {
@@ -606,6 +996,7 @@ function buildApresentacaoMilitaryLines(m: ApresentacaoMilitary): string[] {
       .filter((l, idx, arr) => l.length > 0 || (idx > 0 && arr[idx - 1].trim().length > 0));
     const startsWithHeading =
       courseLines.length > 0 && /^CURSOS\s+E\s+EST[ÁA]GIOS\b/i.test(courseLines[0]);
+    lines.push('');
     if (!startsWithHeading) {
       lines.push('CURSOS E ESTÁGIOS:');
     }
@@ -620,27 +1011,40 @@ function buildApresentacaoBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[
   );
 
   if (state.apresentacaoSeparateBoxes && valid.length > 0) {
-    return valid.map((m, idx) => {
+    const boxes: LogicalRoteiroBox[] = [];
+    const locationPhrase = getReturnLocationPhrase(state.opening);
+    const destaqueId = 'ceremony_apresentacao_destaque';
+    const destaqueSentence =
+      valid.length === 1
+        ? `CONVIDAMOS ${getGenderArticles(valid[0].gender).art} MILITAR QUE SE APRESENTA A TOMAR POSIÇÃO DE DESTAQUE ${locationPhrase}.`
+        : `CONVIDAMOS OS MILITARES QUE SE APRESENTAM A TOMAR POSIÇÃO DE DESTAQUE ${locationPhrase}.`;
+    const destaqueAuto = linesToBoxHtml([destaqueSentence]);
+    const destaqueOverride = state.manualBoxOverrides[destaqueId];
+    boxes.push({
+      id: destaqueId,
+      label: 'Apresentação — Posição de destaque',
+      kind: 'apresentacao',
+      autoHtml: destaqueAuto,
+      html: destaqueOverride !== undefined ? sanitizeAlteracaoHtml(destaqueOverride) : destaqueAuto,
+      isManualOverride: destaqueOverride !== undefined,
+    });
+
+    valid.forEach((m, idx) => {
       const id = `ceremony_apresentacao_${m.id}`;
-      const prefix =
-        idx === 0
-          ? valid.length === 1
-            ? 'APRESENTA-SE A ESTA ORGANIZAÇÃO MILITAR O SEGUINTE MILITAR:'
-            : 'APRESENTAM-SE A ESTA ORGANIZAÇÃO MILITAR OS SEGUINTES MILITARES:'
-          : '';
       const milLines = buildApresentacaoMilitaryLines(m);
-      const lines = prefix ? [prefix, ...milLines] : milLines;
-      const autoHtml = linesToBoxHtml(lines);
+      const autoHtml = linesToBoxHtml(milLines);
       const override = state.manualBoxOverrides[id];
-      return {
+      boxes.push({
         id,
         label: `Apresentação (${idx + 1}/${valid.length})`,
         kind: 'apresentacao',
         autoHtml,
         html: override !== undefined ? sanitizeAlteracaoHtml(override) : autoHtml,
         isManualOverride: override !== undefined,
-      };
+      });
     });
+
+    return boxes;
   }
 
   const id = 'ceremony_apresentacao';
@@ -655,7 +1059,7 @@ function buildApresentacaoBoxes(state: RoteiroDocumentState): LogicalRoteiroBox[
     valid.forEach((m, idx) => {
       const milLines = buildApresentacaoMilitaryLines(m);
       if (milLines.length === 0) return;
-      if (idx > 0 && valid.some((item) => (item.coursesAndInternships || '').trim().length > 0)) {
+      if (idx > 0) {
         lines.push('');
       }
       lines.push(...milLines);

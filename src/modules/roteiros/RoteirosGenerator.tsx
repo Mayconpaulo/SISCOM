@@ -64,6 +64,7 @@ import {
 } from '../../shared/htmlSanitizer';
 import {
   AniversarianteEntry,
+  ApresentacaoChild,
   ApresentacaoMilitary,
   CEREMONY_META,
   CeremonyKind,
@@ -85,6 +86,7 @@ import {
   createDefaultRoteiroState,
   createRoteiroId,
   getEffectiveRoteiroTitle,
+  inferPersonGenderFromName,
   paginateRoteiroBoxesToA4Pages,
   parseBulkAniversariantesText,
   shouldShowExternalPage1Title,
@@ -405,11 +407,40 @@ export const RoteirosGenerator: React.FC = () => {
             ? saved.aniversariantesList
             : defaults.aniversariantesList,
           apresentacaoList: Array.isArray(saved.apresentacaoList)
-            ? saved.apresentacaoList.map((item) => ({
-                ...item,
-                gender: item.gender === 'F' ? 'F' : 'M',
-                coursesAndInternships: item.coursesAndInternships ?? '',
-              }))
+            ? saved.apresentacaoList.map((item) => {
+                const gender: MilitaryGender = item.gender === 'F' ? 'F' : 'M';
+                const spouseName = item.spouseName ?? '';
+                const children: ApresentacaoChild[] = Array.isArray(item.children)
+                  ? item.children.map((c) => ({
+                      id: c.id || createRoteiroId('filho'),
+                      name: c.name ?? '',
+                      gender: c.gender === 'F' ? 'F' : 'M',
+                    }))
+                  : [];
+                return {
+                  ...item,
+                  gender,
+                  birthDate: item.birthDate ?? '',
+                  birthCityState: item.birthCityState ?? '',
+                  hasSpouse:
+                    typeof item.hasSpouse === 'boolean'
+                      ? item.hasSpouse
+                      : Boolean(spouseName.trim()),
+                  spouseGender:
+                    item.spouseGender === 'M' || item.spouseGender === 'F'
+                      ? item.spouseGender
+                      : gender === 'F'
+                        ? 'M'
+                        : 'F',
+                  spouseName,
+                  hasChildren:
+                    typeof item.hasChildren === 'boolean'
+                      ? item.hasChildren
+                      : children.length > 0,
+                  children,
+                  coursesAndInternships: item.coursesAndInternships ?? '',
+                };
+              })
             : defaults.apresentacaoList,
           despedidaList: Array.isArray(saved.despedidaList)
             ? saved.despedidaList.map((item) => ({
@@ -879,6 +910,13 @@ export const RoteirosGenerator: React.FC = () => {
       fullName: '',
       originOm: '',
       reasonOrRole: '',
+      birthDate: '',
+      birthCityState: '',
+      hasSpouse: false,
+      spouseGender: 'F',
+      spouseName: '',
+      hasChildren: false,
+      children: [],
       coursesAndInternships: '',
     };
     setState((prev) => ({
@@ -919,6 +957,60 @@ export const RoteirosGenerator: React.FC = () => {
     setState((prev) => ({
       ...prev,
       apresentacaoList: prev.apresentacaoList.filter((m) => m.id !== id),
+    }));
+  };
+
+  const addApresentacaoChild = (militaryId: string) => {
+    const newChild: ApresentacaoChild = {
+      id: createRoteiroId('filho'),
+      name: '',
+      gender: 'M',
+    };
+    setState((prev) => ({
+      ...prev,
+      apresentacaoList: prev.apresentacaoList.map((m) =>
+        m.id === militaryId
+          ? {
+              ...m,
+              hasChildren: true,
+              children: [...(m.children || []), newChild],
+            }
+          : m
+      ),
+    }));
+  };
+
+  const updateApresentacaoChild = (
+    militaryId: string,
+    childId: string,
+    patch: Partial<ApresentacaoChild>
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      apresentacaoList: prev.apresentacaoList.map((m) =>
+        m.id === militaryId
+          ? {
+              ...m,
+              children: (m.children || []).map((c) =>
+                c.id === childId ? { ...c, ...patch } : c
+              ),
+            }
+          : m
+      ),
+    }));
+  };
+
+  const removeApresentacaoChild = (militaryId: string, childId: string) => {
+    setState((prev) => ({
+      ...prev,
+      apresentacaoList: prev.apresentacaoList.map((m) =>
+        m.id === militaryId
+          ? {
+              ...m,
+              children: (m.children || []).filter((c) => c.id !== childId),
+            }
+          : m
+      ),
     }));
   };
 
@@ -1410,10 +1502,40 @@ export const RoteirosGenerator: React.FC = () => {
           ? tpl.state.promocaoIncludeReturn
           : true,
       apresentacaoList: Array.isArray(tpl.state.apresentacaoList)
-        ? tpl.state.apresentacaoList.map((item) => ({
-            ...item,
-            gender: item.gender === 'F' ? 'F' : 'M',
-          }))
+        ? tpl.state.apresentacaoList.map((item) => {
+            const gender: MilitaryGender = item.gender === 'F' ? 'F' : 'M';
+            const spouseName = item.spouseName ?? '';
+            const children: ApresentacaoChild[] = Array.isArray(item.children)
+              ? item.children.map((c) => ({
+                  id: c.id || createRoteiroId('filho'),
+                  name: c.name ?? '',
+                  gender: c.gender === 'F' ? 'F' : 'M',
+                }))
+              : [];
+            return {
+              ...item,
+              gender,
+              birthDate: item.birthDate ?? '',
+              birthCityState: item.birthCityState ?? '',
+              hasSpouse:
+                typeof item.hasSpouse === 'boolean'
+                  ? item.hasSpouse
+                  : Boolean(spouseName.trim()),
+              spouseGender:
+                item.spouseGender === 'M' || item.spouseGender === 'F'
+                  ? item.spouseGender
+                  : gender === 'F'
+                    ? 'M'
+                    : 'F',
+              spouseName,
+              hasChildren:
+                typeof item.hasChildren === 'boolean'
+                  ? item.hasChildren
+                  : children.length > 0,
+              children,
+              coursesAndInternships: item.coursesAndInternships ?? '',
+            };
+          })
         : [],
       despedidaList: Array.isArray(tpl.state.despedidaList)
         ? tpl.state.despedidaList.map((item) => ({
@@ -1472,11 +1594,40 @@ export const RoteirosGenerator: React.FC = () => {
         ...(payload.opening || {}),
       },
       apresentacaoList: Array.isArray(payload.apresentacaoList)
-        ? payload.apresentacaoList.map((item) => ({
-            ...item,
-            gender: item.gender === 'F' ? 'F' : 'M',
-            coursesAndInternships: item.coursesAndInternships ?? '',
-          }))
+        ? payload.apresentacaoList.map((item) => {
+            const gender: MilitaryGender = item.gender === 'F' ? 'F' : 'M';
+            const spouseName = item.spouseName ?? '';
+            const children: ApresentacaoChild[] = Array.isArray(item.children)
+              ? item.children.map((c) => ({
+                  id: c.id || createRoteiroId('filho'),
+                  name: c.name ?? '',
+                  gender: c.gender === 'F' ? 'F' : 'M',
+                }))
+              : [];
+            return {
+              ...item,
+              gender,
+              birthDate: item.birthDate ?? '',
+              birthCityState: item.birthCityState ?? '',
+              hasSpouse:
+                typeof item.hasSpouse === 'boolean'
+                  ? item.hasSpouse
+                  : Boolean(spouseName.trim()),
+              spouseGender:
+                item.spouseGender === 'M' || item.spouseGender === 'F'
+                  ? item.spouseGender
+                  : gender === 'F'
+                    ? 'M'
+                    : 'F',
+              spouseName,
+              hasChildren:
+                typeof item.hasChildren === 'boolean'
+                  ? item.hasChildren
+                  : children.length > 0,
+              children,
+              coursesAndInternships: item.coursesAndInternships ?? '',
+            };
+          })
         : [],
       despedidaList: Array.isArray(payload.despedidaList)
         ? payload.despedidaList.map((item) => ({
@@ -2273,9 +2424,211 @@ export const RoteirosGenerator: React.FC = () => {
                         onChange={(e) =>
                           updateApresentacaoMilitary(m.id, { originOm: e.target.value })
                         }
-                        placeholder="OM de origem (ex.: 2º BI Mtz)"
+                        placeholder="Oriundo de (ex.: Escola de Aperfeiçoamento de Oficiais)"
                         className="siscom-input w-full text-xs"
                       />
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={m.birthDate || ''}
+                          onChange={(e) =>
+                            updateApresentacaoMilitary(m.id, { birthDate: e.target.value })
+                          }
+                          placeholder="Data nasc. (ex.: 18/06/1993)"
+                          className="siscom-input w-full text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={m.birthCityState || ''}
+                          onChange={(e) =>
+                            updateApresentacaoMilitary(m.id, { birthCityState: e.target.value })
+                          }
+                          placeholder="Cidade/UF (ex.: Rio de Janeiro - RJ)"
+                          className="siscom-input w-full text-xs"
+                        />
+                      </div>
+
+                      {/* Cônjuge (Esposa / Marido) */}
+                      <div className="pt-1.5 border-t border-white/[0.08] space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#B9C7BF]">
+                            Cônjuge (Esposa / Marido)
+                          </span>
+                          <div className="inline-flex rounded-md border border-white/15 bg-black/35 overflow-hidden text-[10.5px]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateApresentacaoMilitary(m.id, { hasSpouse: false })
+                              }
+                              className={`px-2 py-0.5 transition-colors cursor-pointer ${
+                                !m.hasSpouse
+                                  ? 'bg-[#2A5740] text-white font-semibold'
+                                  : 'text-[#9AA8A0] hover:text-white'
+                              }`}
+                            >
+                              Não
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateApresentacaoMilitary(m.id, {
+                                  hasSpouse: true,
+                                  spouseGender:
+                                    m.spouseGender || (m.gender === 'F' ? 'M' : 'F'),
+                                })
+                              }
+                              className={`px-2 py-0.5 transition-colors cursor-pointer ${
+                                m.hasSpouse
+                                  ? 'bg-[#2A5740] text-white font-semibold'
+                                  : 'text-[#9AA8A0] hover:text-white'
+                              }`}
+                            >
+                              Sim
+                            </button>
+                          </div>
+                        </div>
+
+                        {m.hasSpouse && (
+                          <div className="grid grid-cols-[96px_1fr] gap-1.5">
+                            <select
+                              aria-label="Tipo de cônjuge"
+                              value={m.spouseGender === 'M' ? 'M' : 'F'}
+                              onChange={(e) =>
+                                updateApresentacaoMilitary(m.id, {
+                                  spouseGender: e.target.value as MilitaryGender,
+                                })
+                              }
+                              className="siscom-input text-xs !px-1.5"
+                            >
+                              <option value="F">Esposa (Srª)</option>
+                              <option value="M">Marido (Sr)</option>
+                            </select>
+                            <input
+                              type="text"
+                              value={m.spouseName || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const patch: Partial<ApresentacaoMilitary> = { spouseName: val };
+                                if (!(m.spouseName || '').trim() && val.trim().includes(' ')) {
+                                  patch.spouseGender = inferPersonGenderFromName(val);
+                                }
+                                updateApresentacaoMilitary(m.id, patch);
+                              }}
+                              placeholder={
+                                m.spouseGender === 'M'
+                                  ? 'Nome completo do marido'
+                                  : 'Nome completo da esposa'
+                              }
+                              className="siscom-input w-full text-xs"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Filhos */}
+                      <div className="pt-1.5 border-t border-white/[0.08] space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#B9C7BF]">
+                            Tem filhos?
+                          </span>
+                          <div className="inline-flex rounded-md border border-white/15 bg-black/35 overflow-hidden text-[10.5px]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateApresentacaoMilitary(m.id, { hasChildren: false })
+                              }
+                              className={`px-2 py-0.5 transition-colors cursor-pointer ${
+                                !m.hasChildren
+                                  ? 'bg-[#2A5740] text-white font-semibold'
+                                  : 'text-[#9AA8A0] hover:text-white'
+                              }`}
+                            >
+                              Não
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateApresentacaoMilitary(m.id, {
+                                  hasChildren: true,
+                                  children:
+                                    m.children && m.children.length > 0
+                                      ? m.children
+                                      : [
+                                          {
+                                            id: createRoteiroId('filho'),
+                                            name: '',
+                                            gender: 'M',
+                                          },
+                                        ],
+                                })
+                              }
+                              className={`px-2 py-0.5 transition-colors cursor-pointer ${
+                                m.hasChildren
+                                  ? 'bg-[#2A5740] text-white font-semibold'
+                                  : 'text-[#9AA8A0] hover:text-white'
+                              }`}
+                            >
+                              Sim
+                            </button>
+                          </div>
+                        </div>
+
+                        {m.hasChildren && (
+                          <div className="space-y-1.5">
+                            {(m.children || []).map((child, childIdx) => (
+                              <div
+                                key={child.id}
+                                className="grid grid-cols-[62px_1fr_auto] items-center gap-1.5"
+                              >
+                                <select
+                                  aria-label={`Artigo do filho ${childIdx + 1}`}
+                                  value={child.gender === 'F' ? 'F' : 'M'}
+                                  onChange={(e) =>
+                                    updateApresentacaoChild(m.id, child.id, {
+                                      gender: e.target.value as MilitaryGender,
+                                    })
+                                  }
+                                  className="siscom-input text-xs !px-1.5"
+                                >
+                                  <option value="M">DO</option>
+                                  <option value="F">DA</option>
+                                </select>
+                                <input
+                                  type="text"
+                                  value={child.name}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    const patch: Partial<ApresentacaoChild> = { name: val };
+                                    if (!child.name.includes(' ') && val.includes(' ')) {
+                                      patch.gender = inferPersonGenderFromName(val);
+                                    }
+                                    updateApresentacaoChild(m.id, child.id, patch);
+                                  }}
+                                  placeholder={`Nome completo do(a) filho(a) ${childIdx + 1}`}
+                                  className="siscom-input w-full text-xs"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => removeApresentacaoChild(m.id, child.id)}
+                                  className="p-1 text-red-300/75 hover:text-red-200 cursor-pointer"
+                                  title="Remover filho(a)"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => addApresentacaoChild(m.id)}
+                              className="w-full py-1 px-2 rounded-md border border-dashed border-white/20 hover:border-[#7CB698]/60 bg-white/[0.03] hover:bg-[#1D3E2D]/40 text-[11px] text-[#CFE0D6] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                              Adicionar filho(a)
+                            </button>
+                          </div>
+                        )}
+                      </div>
 
                       <input
                         type="text"

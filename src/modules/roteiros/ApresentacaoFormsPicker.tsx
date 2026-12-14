@@ -10,7 +10,6 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { DEFAULT_INSTITUTIONAL_CALENDAR_EMAIL } from '../agenda/agendaTypes';
 import {
   GoogleCalendarSession,
   connectGoogleCalendar,
@@ -194,8 +193,7 @@ export const ApresentacaoFormsPicker: React.FC<ApresentacaoFormsPickerProps> = (
     setErrorMessage(null);
     setNeedsScopeReauth(false);
     try {
-      const loginHint = switchAccount ? '' : DEFAULT_INSTITUTIONAL_CALENDAR_EMAIL;
-      await connectGoogleCalendar(loginHint, { forceConsent });
+      await connectGoogleCalendar('', { forceConsent });
       onNotify?.('Conta Google conectada. Carregando inscritos do formulário...');
       await runSync({ forceRediscover: switchAccount });
     } catch (err) {
@@ -640,6 +638,36 @@ export const ApresentacaoFormsPicker: React.FC<ApresentacaoFormsPickerProps> = (
                                 .filter(Boolean)
                                 .join(' • ') || 'OM de origem não informada'}
                             </div>
+
+                            {(sub.birthDate ||
+                              sub.birthCityState ||
+                              sub.hasSpouse ||
+                              sub.hasChildren ||
+                              sub.coursesAndInternships) && (
+                              <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[9.5px] text-[#A8C4B4]">
+                                {(sub.birthDate || sub.birthCityState) && (
+                                  <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 truncate max-w-full">
+                                    Nasc.: {[sub.birthDate, sub.birthCityState].filter(Boolean).join(' • ')}
+                                  </span>
+                                )}
+                                {sub.hasSpouse && sub.spouseName && (
+                                  <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10">
+                                    Cônjuge
+                                  </span>
+                                )}
+                                {sub.hasChildren && sub.children.length > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10">
+                                    {sub.children.length}{' '}
+                                    {sub.children.length === 1 ? 'filho(a)' : 'filhos'}
+                                  </span>
+                                )}
+                                {sub.coursesAndInternships && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#2A5740]/50 border border-[#7CB698]/30 text-[#C8EDD7]">
+                                    Cursos
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </button>

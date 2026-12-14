@@ -141,6 +141,7 @@ function isStructuralBoxId(boxId: string): boolean {
   return (
     boxId === 'opening' ||
     boxId === 'purpose' ||
+    boxId === 'ceremony_apresentacao_destaque' ||
     boxId === 'speech' ||
     boxId === 'closing' ||
     boxId.startsWith('custom_')
@@ -157,7 +158,10 @@ function canonicalizeBoxOrder(state: RoteiroDocumentState): string[] {
   const seenSlots = new Set<string>();
 
   for (const box of liveBoxes) {
-    if (box.id.startsWith('ceremony_apresentacao_')) {
+    if (
+      box.id.startsWith('ceremony_apresentacao_') &&
+      box.id !== 'ceremony_apresentacao_destaque'
+    ) {
       if (!seenSlots.has(SLOT_APRESENTACAO)) {
         seenSlots.add(SLOT_APRESENTACAO);
         tokens.push(SLOT_APRESENTACAO);
@@ -191,8 +195,15 @@ function expandCanonicalBoxOrder(
     boxOrder: [],
   });
 
+  const hasDestaqueBox = naturalBoxes.some((b) => b.id === 'ceremony_apresentacao_destaque');
+  const orderHasExplicitDestaque = canonicalOrder.includes('ceremony_apresentacao_destaque');
+
   const apresentacaoIds = naturalBoxes
-    .filter((b) => b.id === 'ceremony_apresentacao' || b.id.startsWith('ceremony_apresentacao_'))
+    .filter(
+      (b) =>
+        b.id === 'ceremony_apresentacao' ||
+        (b.id.startsWith('ceremony_apresentacao_') && b.id !== 'ceremony_apresentacao_destaque')
+    )
     .map((b) => b.id);
   const despedidaIds = naturalBoxes
     .filter((b) => b.id === 'ceremony_despedida_empty' || b.id.startsWith('despedida_'))
@@ -201,6 +212,9 @@ function expandCanonicalBoxOrder(
   const expanded: string[] = [];
   for (const token of canonicalOrder) {
     if (token === SLOT_APRESENTACAO || token === 'ceremony_apresentacao') {
+      if (hasDestaqueBox && !orderHasExplicitDestaque) {
+        expanded.push('ceremony_apresentacao_destaque');
+      }
       expanded.push(...apresentacaoIds);
     } else if (token === SLOT_DESPEDIDA || token === 'ceremony_despedida_empty') {
       expanded.push(...despedidaIds);

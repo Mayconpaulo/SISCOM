@@ -1,7 +1,13 @@
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { googleWorkspaceApiFetch } from '../agenda/googleCalendarService';
 import { organizeCoursesAndInternshipsByYear } from './coursesOrganizer';
-import { ApresentacaoMilitary, MilitaryGender, createRoteiroId } from './roteirosTypes';
+import {
+  ApresentacaoChild,
+  ApresentacaoMilitary,
+  MilitaryGender,
+  createRoteiroId,
+  inferPersonGenderFromName,
+} from './roteirosTypes';
 
 export const DEFAULT_APRESENTACAO_FORM_SHORT_URL = 'https://forms.gle/MJDDZkaVWKMkKupn8';
 export const DEFAULT_APRESENTACAO_RESPONDER_ID =
@@ -44,6 +50,11 @@ export interface FormApresentacaoSubmission {
   birthCityState: string;
   birthDate: string;
   phone: string;
+  hasSpouse: boolean;
+  spouseName: string;
+  spouseGender: MilitaryGender;
+  hasChildren: boolean;
+  children: ApresentacaoChild[];
   coursesAndInternships: string;
   rawRank: string;
   rawBranch: string;
@@ -193,23 +204,8 @@ export function normalizeMilitaryBranch(raw: string): string {
   return upper;
 }
 
-const COMMON_MALE_A_NAMES = new Set([
-  'luca',
-  'lucca',
-  'joshua',
-  'nicola',
-  'akira',
-  'mustafa',
-  'elias',
-  'isaia',
-]);
-
 export function inferMilitaryGender(fullName: string): MilitaryGender {
-  const firstWord = normalizeForMatch(fullName).split(' ')[0] || '';
-  if (!firstWord || firstWord.length < 3) return 'M';
-  if (COMMON_MALE_A_NAMES.has(firstWord)) return 'M';
-  if (firstWord.endsWith('a')) return 'F';
-  return 'M';
+  return inferPersonGenderFromName(fullName);
 }
 
 export function submissionToApresentacaoMilitary(
@@ -224,6 +220,17 @@ export function submissionToApresentacaoMilitary(
     warName: submission.warName.toUpperCase(),
     originOm: submission.originOm.toUpperCase(),
     reasonOrRole: '',
+    birthDate: submission.birthDate || '',
+    birthCityState: submission.birthCityState.toUpperCase(),
+    hasSpouse: submission.hasSpouse,
+    spouseGender: submission.spouseGender,
+    spouseName: submission.spouseName.toUpperCase(),
+    hasChildren: submission.hasChildren,
+    children: submission.children.map((c) => ({
+      id: createRoteiroId('filho'),
+      name: c.name.toUpperCase(),
+      gender: c.gender,
+    })),
     coursesAndInternships: submission.coursesAndInternships || '',
     formResponseId: submission.responseId,
   };
@@ -599,8 +606,13 @@ type FieldKey =
   | 'branch'
   | 'originOm'
   | 'birthCityState'
+  | 'birthState'
   | 'birthDate'
   | 'phone'
+  | 'maritalStatus'
+  | 'spouseName'
+  | 'hasChildren'
+  | 'childrenNames'
   | 'coursesAndInternships'
   | 'timestamp';
 
@@ -611,17 +623,61 @@ function classifyQuestionTitle(rawTitle: string): FieldKey | null {
   if (norm.includes('carimbo de data') || norm === 'timestamp' || norm === 'data hora') {
     return 'timestamp';
   }
-  // Avoid confusing spouse/children full names with the military person's full name!
+
+  // Spouse / marital status questions (checked BEFORE fullName so spouse name never overwrites military name)
   if (
     norm.includes('conjuge') ||
-    norm.includes('filho') ||
     norm.includes('esposa') ||
+    norm.includes('esposo') ||
     norm.includes('marido') ||
-    norm.includes('casado') ||
-    norm.includes('dependente')
+    norm.includes('companheir')
   ) {
-    return null;
+    if (
+      norm.includes('nome') ||
+      (!norm.includes('possui') && !norm.includes('tem') && !norm.includes('estado civil'))
+    ) {
+      return 'spouseName';
+    }
+    return 'maritalStatus';
   }
+
+  if (
+    norm.includes('estado civil') ||
+    norm.includes('e casado') ||
+    norm.includes('e casada') ||
+    norm.includes('casado') ||
+    norm.includes('casada') ||
+    norm.includes('uniao estavel')
+  ) {
+    if (norm.includes('nome')) {
+      return 'spouseName';
+    }
+    return 'maritalStatus';
+  }
+
+  // Children questions (checked BEFORE fullName so children names never overwrite military name)
+  if (norm.includes('filho') || norm.includes('filha') || norm.includes('dependente')) {
+    if (
+      norm.includes('nome') ||
+      norm.includes('quais') ||
+      norm.includes('informe') ||
+      norm.includes('liste') ||
+      norm === 'filhos' ||
+      norm === 'filhas'
+    ) {
+      return 'childrenNames';
+    }
+    if (
+      norm.includes('possui') ||
+      norm.includes('tem') ||
+      norm.includes('quantos') ||
+      norm.includes('quantidade')
+    ) {
+      return 'hasChildren';
+    }
+    return 'childrenNames';
+  }
+
   if (norm.includes('nome de guerra') || norm === 'guerra') {
     return 'warName';
   }
@@ -640,13 +696,39 @@ function classifyQuestionTitle(rawTitle: string): FieldKey | null {
   ) {
     return 'branch';
   }
-  if (norm.includes('om de origem') || norm.includes('organizacao militar de origem') || norm === 'origem') {
+  if (
+    norm.includes('om de origem') ||
+    norm.includes('organizacao militar de origem') ||
+    norm === 'origem' ||
+    norm.includes('oriundo')
+  ) {
     return 'originOm';
   }
-  if (norm.includes('cidade') && norm.includes('nascimento')) {
+  if (
+    (norm.includes('cidade') &&
+      (norm.includes('nascimento') ||
+        norm.includes('nasceu') ||
+        norm.includes('estado') ||
+        norm.includes('uf') ||
+        norm.includes('natal'))) ||
+    norm.includes('naturalidade') ||
+    norm.includes('local de nascimento') ||
+    norm.includes('municipio de nascimento') ||
+    norm.includes('onde nasceu')
+  ) {
     return 'birthCityState';
   }
-  if (norm.includes('data de nascimento') || norm === 'nascimento') {
+  if (
+    (norm.includes('estado') || norm === 'uf') &&
+    (norm.includes('nascimento') || norm.includes('nasceu') || norm.includes('naturalidade'))
+  ) {
+    return 'birthState';
+  }
+  if (
+    norm.includes('data de nascimento') ||
+    norm.includes('data nascimento') ||
+    norm === 'nascimento'
+  ) {
     return 'birthDate';
   }
   if (norm.includes('telefone') || norm.includes('celular') || norm.includes('whatsapp')) {
@@ -663,6 +745,84 @@ function classifyQuestionTitle(rawTitle: string): FieldKey | null {
   return null;
 }
 
+function isNegativeOrPlaceholderAnswer(raw: string): boolean {
+  const norm = normalizeForMatch(raw);
+  if (!norm) return true;
+  if (/^(nao|n|na|n a|nenhum|nenhuma|nada|zero|0|sem|solteiro|solteira|negativo|nao se aplica|nao aplicavel|nao tenho|nao possuo|sem filhos|sem conjuge|sem esposa|sem marido|nao ha|x)$/.test(norm)) {
+    return true;
+  }
+  if (norm.length <= 2 && !/^[a-z]{2}$/.test(norm)) {
+    return true;
+  }
+  return false;
+}
+
+function cleanSpouseNameAnswer(raw: string): string {
+  const trimmed = raw.trim().replace(/\s+/g, ' ');
+  if (isNegativeOrPlaceholderAnswer(trimmed)) return '';
+  const stripped = trimmed
+    .replace(/^(?:sim\s*[,.\-–:]\s*)/i, '')
+    .replace(/^(?:esposa|marido|esposo|c[ôo]njuge|sra\.?|sr\.?|senhora|senhor)\s*[:\-–]?\s*/i, '')
+    .trim();
+  return isNegativeOrPlaceholderAnswer(stripped) ? '' : stripped;
+}
+
+export function parseChildrenNamesFromText(raw: string): ApresentacaoChild[] {
+  const trimmed = raw.trim();
+  if (!trimmed || isNegativeOrPlaceholderAnswer(trimmed)) return [];
+
+  const cleanedTop = trimmed.replace(/^(?:sim\s*[,.\-–:]\s*)/i, '').trim();
+  if (!cleanedTop || isNegativeOrPlaceholderAnswer(cleanedTop)) return [];
+
+  // Split by newlines, semicolons, commas, or slashes first
+  const primaryParts = cleanedTop
+    .split(/[\r\n;,/]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const finalNames: string[] = [];
+  for (const part of primaryParts) {
+    // Also split "Maria Clara Silva e João Pedro Silva" (where right-hand side looks like a full person name, 2+ words)
+    const eSplit = part.split(/\s+e\s+/i);
+    if (
+      eSplit.length === 2 &&
+      eSplit[0].trim().split(/\s+/).length >= 1 &&
+      eSplit[1].trim().split(/\s+/).length >= 2
+    ) {
+      finalNames.push(eSplit[0].trim(), eSplit[1].trim());
+    } else if (eSplit.length > 2) {
+      finalNames.push(...eSplit.map((s) => s.trim()).filter(Boolean));
+    } else {
+      finalNames.push(part);
+    }
+  }
+
+  const seen = new Set<string>();
+  const children: ApresentacaoChild[] = [];
+  for (const candidate of finalNames) {
+    const clean = candidate
+      .replace(/^[\s•●\-–—*]+/, '')
+      .replace(/^\d+\s*[º°.)\-–:]+\s*/, '')
+      .replace(/^(?:filh[oa]\s*\d*\s*[:\-–]?\s*)/i, '')
+      .replace(/\s*\([^)]*\)\s*/g, ' ') // strip optional age/DOB in parens like "(5 anos)"
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean || isNegativeOrPlaceholderAnswer(clean)) continue;
+    // Ignore pure numbers (e.g. "2")
+    if (/^\d+$/.test(clean)) continue;
+    const key = normalizeForMatch(clean);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    children.push({
+      id: createRoteiroId('filho'),
+      name: clean,
+      gender: inferPersonGenderFromName(clean),
+    });
+  }
+
+  return children;
+}
+
 function buildSubmissionFromFields(
   responseId: string,
   submittedAt: string,
@@ -676,6 +836,30 @@ function buildSubmissionFromFields(
 
   if (!fullName && !warName) return null;
 
+  const birthCityRaw = (fields.birthCityState || '').trim().replace(/\s+/g, ' ');
+  const birthStateRaw = (fields.birthState || '').trim().replace(/\s+/g, ' ');
+  const birthCityState =
+    birthCityRaw &&
+    birthStateRaw &&
+    !normalizeForMatch(birthCityRaw).includes(normalizeForMatch(birthStateRaw))
+      ? `${birthCityRaw}, ${birthStateRaw}`
+      : birthCityRaw || birthStateRaw;
+
+  const spouseName = cleanSpouseNameAnswer(fields.spouseName || '');
+  const hasSpouse = Boolean(spouseName);
+  const spouseGender: MilitaryGender = spouseName
+    ? inferPersonGenderFromName(spouseName)
+    : inferPersonGenderFromName(fullName || warName) === 'F'
+      ? 'M'
+      : 'F';
+
+  // Parse children from childrenNames (and also fallback to hasChildren if user typed names there)
+  const rawChildrenCombined = [fields.childrenNames || '', fields.hasChildren || '']
+    .filter((v) => v && !/^(sim|nao|não|\d+)$/i.test(v.trim()))
+    .join('\n');
+  const children = parseChildrenNamesFromText(rawChildrenCombined);
+  const hasChildren = children.length > 0;
+
   return {
     responseId,
     submittedAt: submittedAt || fields.timestamp || '',
@@ -684,9 +868,14 @@ function buildSubmissionFromFields(
     rank: normalizeMilitaryRank(rawRank),
     branch: normalizeMilitaryBranch(rawBranch),
     originOm,
-    birthCityState: (fields.birthCityState || '').trim(),
+    birthCityState,
     birthDate: (fields.birthDate || '').trim(),
     phone: (fields.phone || '').trim(),
+    hasSpouse,
+    spouseName,
+    spouseGender,
+    hasChildren,
+    children,
     coursesAndInternships: fields.coursesAndInternships
       ? organizeCoursesAndInternshipsByYear(fields.coursesAndInternships)
       : '',
@@ -767,9 +956,13 @@ async function fetchResponsesFromGoogleForm(
       const joined = (ans.textAnswers?.answers || [])
         .map((a) => a.value?.trim() || '')
         .filter(Boolean)
-        .join(fieldKey === 'coursesAndInternships' ? '\n' : ', ');
-      if (joined && !fields[fieldKey]) {
-        fields[fieldKey] = joined;
+        .join(fieldKey === 'coursesAndInternships' || fieldKey === 'childrenNames' ? '\n' : ', ');
+      if (joined) {
+        if (fieldKey === 'childrenNames' || fieldKey === 'coursesAndInternships') {
+          fields[fieldKey] = fields[fieldKey] ? `${fields[fieldKey]}\n${joined}` : joined;
+        } else if (!fields[fieldKey]) {
+          fields[fieldKey] = joined;
+        }
       }
     }
 
@@ -831,7 +1024,10 @@ async function fetchResponsesFromGoogleSheet(
     headers.forEach((fieldKey, colIdx) => {
       if (!fieldKey) return;
       const val = String(row[colIdx] ?? '').trim();
-      if (val && !fields[fieldKey]) {
+      if (!val) return;
+      if (fieldKey === 'childrenNames' || fieldKey === 'coursesAndInternships') {
+        fields[fieldKey] = fields[fieldKey] ? `${fields[fieldKey]}\n${val}` : val;
+      } else if (!fields[fieldKey]) {
         fields[fieldKey] = val;
       }
     });

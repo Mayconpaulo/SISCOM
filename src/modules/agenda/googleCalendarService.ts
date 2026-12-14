@@ -179,15 +179,16 @@ export class CalendarUnauthorizedDomainError extends Error {
 }
 
 export async function connectGoogleCalendar(
-  loginHintEmail = DEFAULT_INSTITUTIONAL_CALENDAR_EMAIL,
+  loginHintEmail = '',
   options?: { forceConsent?: boolean }
 ): Promise<GoogleCalendarSession> {
   const authInstance = getCalendarAuth();
   const provider = new GoogleAuthProvider();
   GOOGLE_WORKSPACE_SCOPES.forEach((scope) => provider.addScope(scope));
+  const cleanHint = loginHintEmail.trim();
   provider.setCustomParameters({
-    prompt: options?.forceConsent ? 'consent select_account' : 'select_account',
-    ...(loginHintEmail ? { login_hint: loginHintEmail } : {}),
+    prompt: options?.forceConsent ? 'select_account consent' : 'select_account',
+    ...(cleanHint ? { login_hint: cleanHint } : {}),
   });
 
   try {
