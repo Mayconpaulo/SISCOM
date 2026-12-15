@@ -1,23 +1,134 @@
-import React from 'react';
+import React, { lazy } from 'react';
 import { Shield } from 'lucide-react';
 import type { ModuleKey } from '../core/auth/authService';
-import { AdminPanel } from './admin/AdminPanel';
-import { AgendaComsoc } from './agenda/AgendaComsoc';
-import { AlteracaoGenerator } from './alteracao/AlteracaoGenerator';
-import {
-  ARQUIVO_DRIVE_FOLDER_URL,
-  ArquivoInstitucional,
-} from './arquivo/ArquivoInstitucional';
-import { CarometroPage } from './carometro/CarometroPage';
-import { CartoesGenerator } from './cartoes/CartoesGenerator';
-import { CrachaGenerator } from './crachas/CrachaGenerator';
-import { DocumentosVault } from './documentos/DocumentosVault';
-import { PrismaGenerator } from './prismas/PrismaGenerator';
-import { ReferenciaElogiosaGenerator } from './referencia/ReferenciaElogiosaGenerator';
-import { RelatorioGenerator } from './relatorio/RelatorioGenerator';
-import { RoteirosGenerator } from './roteiros/RoteirosGenerator';
 
 export type ActiveScreen = 'home' | 'admin' | ModuleKey;
+
+const ARQUIVO_DRIVE_FOLDER_URL =
+  'https://drive.google.com/drive/folders/1eFGncFhMuOQBEU4Gv-NDFw8BVphTub7v?usp=drive_link';
+
+type LazyModuleScreen = Exclude<ActiveScreen, 'home'>;
+
+const LAZY_RELOAD_GUARD_KEY = 'siscom_lazy_chunk_reload_at';
+
+function isDynamicImportError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  return (
+    msg.includes('Failed to fetch dynamically imported module') ||
+    msg.includes('Importing a module script failed') ||
+    msg.includes('Loading chunk') ||
+    msg.includes('error loading dynamically imported module')
+  );
+}
+
+async function importWithRetry(
+  loader: () => Promise<{ default: React.ComponentType }>,
+  attempts = 3
+): Promise<{ default: React.ComponentType }> {
+  let lastError: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await loader();
+    } catch (err) {
+      lastError = err;
+      if (i < attempts - 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, i === 0 ? 250 : 750));
+      }
+    }
+  }
+
+  // If a deploy replaced hashed chunks while the tab was open, reload once safely
+  if (typeof window !== 'undefined' && isDynamicImportError(lastError)) {
+    try {
+      const lastReload = Number(window.sessionStorage.getItem(LAZY_RELOAD_GUARD_KEY) || '0');
+      if (!Number.isFinite(lastReload) || Date.now() - lastReload > 15_000) {
+        window.sessionStorage.setItem(LAZY_RELOAD_GUARD_KEY, String(Date.now()));
+        window.location.reload();
+        return new Promise(() => {
+          // Keep Suspense pending while browser reloads to the latest build
+        });
+      }
+    } catch {
+      // Ignore storage restrictions and let ErrorBoundary show recovery UI
+    }
+  }
+
+  throw lastError;
+}
+
+const MODULE_LOADERS: Record<LazyModuleScreen, () => Promise<{ default: React.ComponentType }>> = {
+  admin: () => import('./admin/AdminPanel').then((m) => ({ default: m.AdminPanel })),
+  agenda: () => import('./agenda/AgendaComsoc').then((m) => ({ default: m.AgendaComsoc })),
+  alteracao: () =>
+    import('./alteracao/AlteracaoGenerator').then((m) => ({ default: m.AlteracaoGenerator })),
+  arquivo: () =>
+    import('./arquivo/ArquivoInstitucional').then((m) => ({ default: m.ArquivoInstitucional })),
+  carometro: () =>
+    import('./carometro/CarometroPage').then((m) => ({ default: m.CarometroPage })),
+  cartoes: () =>
+    import('./cartoes/CartoesGenerator').then((m) => ({ default: m.CartoesGenerator })),
+  crachas: () =>
+    import('./crachas/CrachaGenerator').then((m) => ({ default: m.CrachaGenerator })),
+  documentos: () =>
+    import('./documentos/DocumentosVault').then((m) => ({ default: m.DocumentosVault })),
+  prismas: () =>
+    import('./prismas/PrismaGenerator').then((m) => ({ default: m.PrismaGenerator })),
+  referencia: () =>
+    import('./referencia/ReferenciaElogiosaGenerator').then((m) => ({
+      default: m.ReferenciaElogiosaGenerator,
+    })),
+  relatorio: () =>
+    import('./relatorio/RelatorioGenerator').then((m) => ({ default: m.RelatorioGenerator })),
+  roteiros: () =>
+    import('./roteiros/RoteirosGenerator').then((m) => ({ default: m.RoteirosGenerator })),
+};
+
+function createLazyModule(screen: LazyModuleScreen): React.LazyExoticComponent<React.ComponentType> {
+  return lazy(() => importWithRetry(MODULE_LOADERS[screen]));
+}
+
+const lazyModuleCache: Record<LazyModuleScreen, React.LazyExoticComponent<React.ComponentType>> = {
+  admin: createLazyModule('admin'),
+  agenda: createLazyModule('agenda'),
+  alteracao: createLazyModule('alteracao'),
+  arquivo: createLazyModule('arquivo'),
+  carometro: createLazyModule('carometro'),
+  cartoes: createLazyModule('cartoes'),
+  crachas: createLazyModule('crachas'),
+  documentos: createLazyModule('documentos'),
+  prismas: createLazyModule('prismas'),
+  referencia: createLazyModule('referencia'),
+  relatorio: createLazyModule('relatorio'),
+  roteiros: createLazyModule('roteiros'),
+};
+
+const preloadedScreens = new Set<LazyModuleScreen>();
+
+export function preloadModule(screen: LazyModuleScreen): void {
+  if (preloadedScreens.has(screen)) return;
+  preloadedScreens.add(screen);
+  void MODULE_LOADERS[screen]().catch(() => {
+    preloadedScreens.delete(screen);
+  });
+}
+
+export function resetLazyModule(screen: LazyModuleScreen): void {
+  preloadedScreens.delete(screen);
+  lazyModuleCache[screen] = createLazyModule(screen);
+}
+
+const AdminPanel = lazyModuleCache.admin;
+const AgendaComsoc = lazyModuleCache.agenda;
+const AlteracaoGenerator = lazyModuleCache.alteracao;
+const ArquivoInstitucional = lazyModuleCache.arquivo;
+const CarometroPage = lazyModuleCache.carometro;
+const CartoesGenerator = lazyModuleCache.cartoes;
+const CrachaGenerator = lazyModuleCache.crachas;
+const DocumentosVault = lazyModuleCache.documentos;
+const PrismaGenerator = lazyModuleCache.prismas;
+const ReferenciaElogiosaGenerator = lazyModuleCache.referencia;
+const RelatorioGenerator = lazyModuleCache.relatorio;
+const RoteirosGenerator = lazyModuleCache.roteiros;
 
 function PrismaSymbol({ className = 'w-14 h-14' }: { className?: string }) {
   return (
@@ -587,7 +698,6 @@ export function renderScreenIcon(
 }
 
 export function renderScreenContent(screen: Exclude<ActiveScreen, 'home'>): React.ReactNode {
-  if (screen === 'admin') return <AdminPanel />;
-  const Component = FEATURE_MODULE_MAP[screen].Component;
+  const Component = lazyModuleCache[screen];
   return <Component />;
 }

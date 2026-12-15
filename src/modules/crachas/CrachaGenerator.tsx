@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Ruler,
   Search,
+  Share2,
   SlidersHorizontal,
   Type,
   Upload,
@@ -52,6 +53,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../shared/PinchZoomSheetFrame';
 import { ProportionalDimensionSlider } from '../../shared/ProportionalDimensionSlider';
+import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -872,7 +874,7 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
   const initial = useMemo(() => loadInitialState(), []);
   const [activeMode, setActiveMode] = useState<CrachaMode>(initial.activeMode);
   const [configs, setConfigs] = useState<Record<CrachaMode, CrachaConfig>>(initial.configs);
-  const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null);
+  const [exporting, setExporting] = useState<'pdf' | 'share' | 'png' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [fontsTick, setFontsTick] = useState(0);
 
@@ -1156,30 +1158,42 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
     return computeCrachaLayout(config);
   }, [config, fontsTick]);
 
-  const handleDownloadPdf = async () => {
-    setExporting('pdf');
+  const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
+    setExporting(delivery === 'share' ? 'share' : 'pdf');
     setNotice(null);
     try {
       const blob = await generateCrachasPdfBlob(config);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `crachas-${config.mode}-${config.perPage}x-${config.sidedness}.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setNotice('PDF gerado.');
-      void logActivity({
-        module: 'crachas',
-        action: 'export_pdf',
-        summary: `Exportou PDF de ${config.perPage} crachá(s)`,
-        detail: `Modelo: ${config.mode === 'identificacao' ? 'Identificação' : 'RP'}`,
-      });
+      const filename = `crachas-${config.mode}-${config.perPage}x-${config.sidedness}.pdf`;
+      const result = await deliverPdfBlob(
+        blob,
+        filename,
+        delivery,
+        `Crachás (${config.perPage}x)`
+      );
+      if (result === 'shared') {
+        setNotice('PDF compartilhado.');
+      } else if (result === 'fallback-downloaded') {
+        setNotice('PDF baixado (compartilhamento nativo indisponível neste navegador).');
+      } else if (result === 'downloaded') {
+        setNotice('PDF gerado.');
+      }
+      if (result !== 'cancelled') {
+        void logActivity({
+          module: 'crachas',
+          action: 'export_pdf',
+          summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF de ${config.perPage} crachá(s)`,
+          detail: `Modelo: ${config.mode === 'identificacao' ? 'Identificação' : 'RP'}`,
+        });
+      }
     } catch {
       setNotice('Erro ao gerar PDF.');
     } finally {
       setExporting(null);
     }
   };
+
+  const handleDownloadPdf = () => handleExportPdf('download');
+  const handleSharePdf = () => handleExportPdf('share');
 
   useEffect(() => {
     if (externalDownloadSignal && externalDownloadSignal > 0) {
@@ -2145,6 +2159,21 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
               </TabletRibbonButton>
 
               <TabletRibbonButton
+                variant="gold"
+                disabled={exporting !== null}
+                onClick={handleSharePdf}
+                icon={
+                  exporting === 'share' ? (
+                    <SiscomSpinner tone="gold" className="w-3.5 h-3.5" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5" />
+                  )
+                }
+              >
+                {exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}
+              </TabletRibbonButton>
+
+              <TabletRibbonButton
                 disabled={exporting !== null}
                 onClick={handleDownloadPng}
                 icon={
@@ -2502,43 +2531,61 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
         </div>
 
         {/* Export / Print Actions */}
-        <div className="pt-4 border-t border-white/[0.07] grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <button
-            type="button"
-            disabled={exporting !== null}
-            onClick={handleDownloadPdf}
-            className="siscom-btn siscom-btn-primary min-h-[42px] px-2.5 text-xs whitespace-nowrap"
-          >
-            {exporting === 'pdf' ? (
-              <SiscomSpinner tone="light" className="w-3.5 h-3.5" />
-            ) : (
-              <Download className="w-3.5 h-3.5" />
-            )}
-            <span>{exporting === 'pdf' ? 'Gerando...' : 'PDF'}</span>
-          </button>
+        <div className="pt-4 border-t border-white/[0.07] space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={exporting !== null}
+              onClick={handleDownloadPdf}
+              className="siscom-btn siscom-btn-primary min-h-[42px] px-2.5 text-xs whitespace-nowrap"
+            >
+              {exporting === 'pdf' ? (
+                <SiscomSpinner tone="light" className="w-3.5 h-3.5" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>{exporting === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>
+            </button>
 
-          <button
-            type="button"
-            disabled={exporting !== null}
-            onClick={handleDownloadPng}
-            className="siscom-btn siscom-btn-secondary min-h-[42px] px-2.5 text-xs whitespace-nowrap"
-          >
-            {exporting === 'png' ? (
-              <SiscomSpinner tone="olive" className="w-3.5 h-3.5" />
-            ) : (
-              <ImageIcon className="w-3.5 h-3.5 text-[#83B499]" />
-            )}
-            <span>{exporting === 'png' ? 'Gerando...' : 'PNG'}</span>
-          </button>
+            <button
+              type="button"
+              disabled={exporting !== null}
+              onClick={handleSharePdf}
+              className="siscom-btn siscom-btn-gold min-h-[42px] px-2.5 text-xs whitespace-nowrap"
+            >
+              {exporting === 'share' ? (
+                <SiscomSpinner tone="gold" className="w-3.5 h-3.5" />
+              ) : (
+                <Share2 className="w-3.5 h-3.5" />
+              )}
+              <span>{exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}</span>
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="siscom-btn siscom-btn-secondary min-h-[42px] px-2.5 text-xs whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5 text-[#83B499]" />
-            <span>Imprimir</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={exporting !== null}
+              onClick={handleDownloadPng}
+              className="siscom-btn siscom-btn-secondary min-h-[40px] px-2.5 text-xs whitespace-nowrap"
+            >
+              {exporting === 'png' ? (
+                <SiscomSpinner tone="olive" className="w-3.5 h-3.5" />
+              ) : (
+                <ImageIcon className="w-3.5 h-3.5 text-[#83B499]" />
+              )}
+              <span>{exporting === 'png' ? 'Gerando...' : 'PNG'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="siscom-btn siscom-btn-secondary min-h-[40px] px-2.5 text-xs whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5 text-[#83B499]" />
+              <span>Imprimir</span>
+            </button>
+          </div>
         </div>
 
         <AnimatePresence>

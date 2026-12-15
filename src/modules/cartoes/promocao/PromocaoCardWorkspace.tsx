@@ -18,6 +18,7 @@ import {
   Printer,
   RotateCcw,
   Ruler,
+  Share2,
   SlidersHorizontal,
   Trash2,
   User,
@@ -26,6 +27,7 @@ import { logActivity } from '../../../core/audit/activityLogger';
 import { getSecureVaultItem, setSecureVaultItem } from '../../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../../shared/PinchZoomSheetFrame';
 import { ProportionalDimensionSlider } from '../../../shared/ProportionalDimensionSlider';
+import { deliverPdfBlob, type PdfDeliveryMode } from '../../../shared/nativeShare';
 import {
   TabletRibbonButton,
   TabletRibbonDivider,
@@ -617,6 +619,7 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
 
   // Export states
   const [pdfProgress, setPdfProgress] = useState<{ current: number; total: number } | null>(null);
+  const [pdfDeliveryMode, setPdfDeliveryMode] = useState<PdfDeliveryMode | null>(null);
   const [isExportingPng, setIsExportingPng] = useState(false);
   const [isExportingSinglePng, setIsExportingSinglePng] = useState(false);
   const [zipProgress, setZipProgress] = useState<{ current: number; total: number } | null>(null);
@@ -1087,8 +1090,9 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const handleDownloadPdf = async () => {
+  const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
     setErrorMsg(null);
+    setPdfDeliveryMode(delivery);
     setPdfProgress({ current: 0, total: totalPages });
     try {
       const blob = await generatePromocaoMultiPagePdfBlob(config, (current, total) => {
@@ -1098,19 +1102,31 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
         config.cards.length === 1
           ? sanitizeSlug(selectedRecipientInfo.fullText) || 'militar'
           : `${config.cards.length}-cartoes-${totalPages}-folhas`;
-      triggerDownload(blob, `cartoes-promocao-${baseSlug}-a4.pdf`);
-      void logActivity({
-        module: 'cartoes',
-        action: 'export_promocao_pdf',
-        summary: `Exportou PDF de promoção (${config.cards.length} cartão(ões) em ${totalPages} folha(s) A4)`,
-        detail: config.includeSignature ? 'Com assinatura digital' : 'Sem assinatura',
-      });
+      const filename = `cartoes-promocao-${baseSlug}-a4.pdf`;
+      const result = await deliverPdfBlob(
+        blob,
+        filename,
+        delivery,
+        `Cartões de Promoção (${config.cards.length}x)`
+      );
+      if (result !== 'cancelled') {
+        void logActivity({
+          module: 'cartoes',
+          action: 'export_promocao_pdf',
+          summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF de promoção (${config.cards.length} cartão(ões) em ${totalPages} folha(s) A4)`,
+          detail: config.includeSignature ? 'Com assinatura digital' : 'Sem assinatura',
+        });
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar PDF.');
     } finally {
       setPdfProgress(null);
+      setPdfDeliveryMode(null);
     }
   };
+
+  const handleDownloadPdf = () => handleExportPdf('download');
+  const handleSharePdf = () => handleExportPdf('share');
 
   const handleDownloadCurrentSheetPng = async () => {
     setErrorMsg(null);
@@ -1929,7 +1945,7 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
                 onClick={handleDownloadPdf}
                 disabled={Boolean(pdfProgress)}
                 icon={
-                  pdfProgress ? (
+                  pdfProgress && pdfDeliveryMode !== 'share' ? (
                     <SiscomSpinner className="w-3.5 h-3.5" />
                   ) : (
                     <Download className="w-3.5 h-3.5" />
@@ -1938,6 +1954,21 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
                 badge={totalPages > 1 ? `${totalPages}p` : undefined}
               >
                 PDF
+              </TabletRibbonButton>
+
+              <TabletRibbonButton
+                variant="gold"
+                onClick={handleSharePdf}
+                disabled={Boolean(pdfProgress)}
+                icon={
+                  pdfProgress && pdfDeliveryMode === 'share' ? (
+                    <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5" />
+                  )
+                }
+              >
+                {pdfProgress && pdfDeliveryMode === 'share' ? 'Abrindo...' : 'Compartilhar'}
               </TabletRibbonButton>
 
               <TabletRibbonButton
@@ -2178,28 +2209,49 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
 
               {errorMsg && <SiscomAlert tone="error">{errorMsg}</SiscomAlert>}
 
-              <button
-                type="button"
-                onClick={handleDownloadPdf}
-                disabled={Boolean(pdfProgress)}
-                className="siscom-btn siscom-btn-primary w-full !min-h-[42px] text-xs font-semibold cursor-pointer"
-              >
-                {pdfProgress ? (
-                  <>
-                    <SiscomSpinner className="w-4 h-4" />
-                    <span>
-                      Gerando PDF ({pdfProgress.current}/{pdfProgress.total})...
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="w-4 h-4" />
-                    <span>
-                      Baixar PDF ({totalPages} folha{totalPages > 1 ? 's' : ''} A4)
-                    </span>
-                  </>
-                )}
-              </button>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={Boolean(pdfProgress)}
+                  className="siscom-btn siscom-btn-primary !min-h-[42px] text-xs font-semibold cursor-pointer"
+                >
+                  {pdfProgress && pdfDeliveryMode !== 'share' ? (
+                    <>
+                      <SiscomSpinner className="w-3.5 h-3.5" />
+                      <span>
+                        ({pdfProgress.current}/{pdfProgress.total})
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-3.5 h-3.5" />
+                      <span>PDF ({totalPages} A4)</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSharePdf}
+                  disabled={Boolean(pdfProgress)}
+                  className="siscom-btn siscom-btn-gold !min-h-[42px] text-xs font-semibold cursor-pointer"
+                >
+                  {pdfProgress && pdfDeliveryMode === 'share' ? (
+                    <>
+                      <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                      <span>
+                        ({pdfProgress.current}/{pdfProgress.total})
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Compartilhar</span>
+                    </>
+                  )}
+                </button>
+              </div>
 
               <div className="grid grid-cols-2 gap-1.5">
                 <button

@@ -21,6 +21,7 @@ import {
   RotateCcw,
   Ruler,
   Save,
+  Share2,
   Trash2,
   Type,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ import { useAuth } from '../../../core/auth/AuthContext';
 import { getSecureVaultItem, setSecureVaultItem } from '../../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../../shared/PinchZoomSheetFrame';
 import { ProportionalDimensionSlider } from '../../../shared/ProportionalDimensionSlider';
+import { deliverPdfBlob, type PdfDeliveryMode } from '../../../shared/nativeShare';
 import {
   TabletRibbonButton,
   TabletRibbonDivider,
@@ -197,6 +199,7 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
   );
 
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isSharingPdf, setIsSharingPdf] = useState(false);
   const [isExportingA4Png, setIsExportingA4Png] = useState(false);
   const [isExportingSinglePng, setIsExportingSinglePng] = useState(false);
 
@@ -374,21 +377,46 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
     return sanitizeLivreFilename(raw) || 'cartao-livre';
   }, [activeTemplate?.name, config.titleText]);
 
-  const handleDownloadPdf = useCallback(async () => {
-    setIsExportingPdf(true);
-    setStatusNotice(null);
-    try {
-      const blob = await generateCartaoLivreA4PdfBlob(effectiveCardConfig);
-      triggerBlobDownload(blob, `${getExportBaseName()}-a4.pdf`);
-    } catch (err) {
-      setStatusNotice({
-        tone: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao gerar PDF.',
-      });
-    } finally {
-      setIsExportingPdf(false);
-    }
-  }, [effectiveCardConfig, getExportBaseName]);
+  const handleExportPdf = useCallback(
+    async (delivery: PdfDeliveryMode = 'download') => {
+      if (delivery === 'share') {
+        setIsSharingPdf(true);
+      } else {
+        setIsExportingPdf(true);
+      }
+      setStatusNotice(null);
+      try {
+        const blob = await generateCartaoLivreA4PdfBlob(effectiveCardConfig);
+        const filename = `${getExportBaseName()}-a4.pdf`;
+        const result = await deliverPdfBlob(
+          blob,
+          filename,
+          delivery,
+          activeTemplate?.name || config.titleText || 'Cartão'
+        );
+        if (result === 'shared') {
+          setStatusNotice({ tone: 'success', text: 'PDF compartilhado.' });
+        } else if (result === 'fallback-downloaded') {
+          setStatusNotice({
+            tone: 'success',
+            text: 'PDF baixado (compartilhamento nativo indisponível neste navegador).',
+          });
+        }
+      } catch (err) {
+        setStatusNotice({
+          tone: 'error',
+          text: err instanceof Error ? err.message : 'Erro ao gerar PDF.',
+        });
+      } finally {
+        setIsExportingPdf(false);
+        setIsSharingPdf(false);
+      }
+    },
+    [effectiveCardConfig, getExportBaseName, activeTemplate?.name, config.titleText]
+  );
+
+  const handleDownloadPdf = useCallback(() => handleExportPdf('download'), [handleExportPdf]);
+  const handleSharePdf = useCallback(() => handleExportPdf('share'), [handleExportPdf]);
 
   const handleDownloadA4Png = useCallback(async () => {
     setIsExportingA4Png(true);
@@ -2072,7 +2100,7 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
               <TabletRibbonButton
                 variant="primary"
                 onClick={handleDownloadPdf}
-                disabled={isExportingPdf}
+                disabled={isExportingPdf || isSharingPdf}
                 icon={
                   isExportingPdf ? (
                     <SiscomSpinner className="w-3.5 h-3.5" />
@@ -2082,6 +2110,20 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
                 }
               >
                 PDF
+              </TabletRibbonButton>
+              <TabletRibbonButton
+                variant="gold"
+                onClick={handleSharePdf}
+                disabled={isExportingPdf || isSharingPdf}
+                icon={
+                  isSharingPdf ? (
+                    <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5" />
+                  )
+                }
+              >
+                {isSharingPdf ? 'Abrindo...' : 'Compartilhar'}
               </TabletRibbonButton>
               <TabletRibbonButton
                 onClick={handleDownloadSinglePng}
@@ -2192,19 +2234,34 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             <section className="space-y-2.5 border-t border-white/8 pt-4">
               <span className="siscom-field-label">Exportar</span>
 
-              <button
-                type="button"
-                onClick={handleDownloadPdf}
-                disabled={isExportingPdf}
-                className="siscom-btn-primary w-full min-h-[42px] text-sm cursor-pointer"
-              >
-                {isExportingPdf ? (
-                  <SiscomSpinner className="w-4 h-4" />
-                ) : (
-                  <Download className="w-4 h-4" />
-                )}
-                <span>Baixar PDF A4</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={isExportingPdf || isSharingPdf}
+                  className="siscom-btn siscom-btn-primary min-h-[42px] text-xs cursor-pointer"
+                >
+                  {isExportingPdf ? (
+                    <SiscomSpinner className="w-3.5 h-3.5" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isExportingPdf ? 'Gerando...' : 'Baixar PDF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSharePdf}
+                  disabled={isExportingPdf || isSharingPdf}
+                  className="siscom-btn siscom-btn-gold min-h-[42px] text-xs cursor-pointer"
+                >
+                  {isSharingPdf ? (
+                    <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isSharingPdf ? 'Abrindo...' : 'Compartilhar'}</span>
+                </button>
+              </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <button

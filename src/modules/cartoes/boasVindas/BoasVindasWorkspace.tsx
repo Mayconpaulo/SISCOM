@@ -11,10 +11,12 @@ import {
   Printer,
   RotateCcw,
   Ruler,
+  Share2,
   Type,
 } from 'lucide-react';
 import { PinchZoomSheetFrame } from '../../../shared/PinchZoomSheetFrame';
 import { ProportionalDimensionSlider } from '../../../shared/ProportionalDimensionSlider';
+import { deliverPdfBlob, type PdfDeliveryMode } from '../../../shared/nativeShare';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -400,6 +402,7 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
 }) => {
   const [config, setConfig] = useState<BoasVindasConfig>(() => loadInitialBoasVindasConfig());
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isSharingPdf, setIsSharingPdf] = useState(false);
   const [isExportingPng, setIsExportingPng] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [capNotice, setCapNotice] = useState<string | null>(null);
@@ -521,30 +524,39 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
     setConfig((prev) => ({ ...prev, countPerPage: clamped }));
   };
 
-  const handleDownloadPdf = async () => {
+  const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
     setErrorMsg(null);
-    setIsExportingPdf(true);
+    if (delivery === 'share') {
+      setIsSharingPdf(true);
+    } else {
+      setIsExportingPdf(true);
+    }
     try {
       const blob = await generateCartoesPdfBlob(config);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `cartao-boas-vindas-${layout.effectiveCount}x-a4.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      void logActivity({
-        module: 'cartoes',
-        action: 'export_boas_vindas_pdf',
-        summary: `Exportou PDF de cartão de boas-vindas (${layout.effectiveCount}x)`,
-      });
+      const filename = `cartao-boas-vindas-${layout.effectiveCount}x-a4.pdf`;
+      const result = await deliverPdfBlob(
+        blob,
+        filename,
+        delivery,
+        `Cartão de Boas-Vindas (${layout.effectiveCount}x)`
+      );
+      if (result !== 'cancelled') {
+        void logActivity({
+          module: 'cartoes',
+          action: 'export_boas_vindas_pdf',
+          summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF de cartão de boas-vindas (${layout.effectiveCount}x)`,
+        });
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar PDF.');
     } finally {
       setIsExportingPdf(false);
+      setIsSharingPdf(false);
     }
   };
+
+  const handleDownloadPdf = () => handleExportPdf('download');
+  const handleSharePdf = () => handleExportPdf('share');
 
   const handleDownloadPng = async () => {
     setErrorMsg(null);
@@ -875,7 +887,7 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
             <TabletRibbonButton
               variant="primary"
               onClick={handleDownloadPdf}
-              disabled={isExportingPdf}
+              disabled={isExportingPdf || isSharingPdf}
               icon={
                 isExportingPdf ? (
                   <SiscomSpinner className="w-3.5 h-3.5" />
@@ -885,6 +897,21 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
               }
             >
               PDF
+            </TabletRibbonButton>
+
+            <TabletRibbonButton
+              variant="gold"
+              onClick={handleSharePdf}
+              disabled={isExportingPdf || isSharingPdf}
+              icon={
+                isSharingPdf ? (
+                  <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                ) : (
+                  <Share2 className="w-3.5 h-3.5" />
+                )
+              }
+            >
+              {isSharingPdf ? 'Abrindo...' : 'Compartilhar'}
             </TabletRibbonButton>
 
             <TabletRibbonButton
@@ -1106,19 +1133,34 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
 
         {/* Export Buttons */}
         <section className="space-y-2.5 border-t border-white/8 pt-4">
-          <button
-            type="button"
-            onClick={handleDownloadPdf}
-            disabled={isExportingPdf}
-            className="siscom-btn siscom-btn-primary w-full text-sm"
-          >
-            {isExportingPdf ? (
-              <SiscomSpinner className="w-4 h-4" />
-            ) : (
-              <Download className="w-4 h-4" />
-            )}
-            <span>{isExportingPdf ? 'Gerando...' : 'PDF'}</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isExportingPdf || isSharingPdf}
+              className="siscom-btn siscom-btn-primary text-xs"
+            >
+              {isExportingPdf ? (
+                <SiscomSpinner className="w-3.5 h-3.5" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>{isExportingPdf ? 'Gerando...' : 'Baixar PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSharePdf}
+              disabled={isExportingPdf || isSharingPdf}
+              className="siscom-btn siscom-btn-gold text-xs"
+            >
+              {isSharingPdf ? (
+                <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+              ) : (
+                <Share2 className="w-3.5 h-3.5" />
+              )}
+              <span>{isSharingPdf ? 'Abrindo...' : 'Compartilhar'}</span>
+            </button>
+          </div>
 
           <div className="grid grid-cols-2 gap-2">
             <button

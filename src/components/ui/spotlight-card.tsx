@@ -9,6 +9,7 @@ interface SpotlightCardBaseProps {
   index?: number;
   highlighted?: boolean;
   layout?: boolean | 'position';
+  onPrefetch?: () => void;
 }
 
 interface SpotlightButtonCardProps extends SpotlightCardBaseProps {
@@ -53,6 +54,7 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
       layout = true,
       href,
       onClick,
+      onPrefetch,
       ariaLabel,
     },
     forwardedRef
@@ -76,6 +78,7 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
 
     const handlePointerDown = useCallback(
       (e: React.PointerEvent<HTMLElement>) => {
+        onPrefetch?.();
         if (prefersReducedMotion || e.pointerType === 'mouse') return;
         if (document.documentElement.dataset.siscomGlassTier !== 'high') return;
         const el = nodeRef.current;
@@ -85,7 +88,7 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
         el.style.setProperty('--spot-y', `${e.clientY - rect.top}px`);
         el.style.setProperty('--spot-opacity', '0.9');
       },
-      [prefersReducedMotion]
+      [prefersReducedMotion, onPrefetch]
     );
 
     const handlePointerLeave = useCallback(() => {
@@ -108,6 +111,8 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
       exit: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, transition: { duration: 0.12 } },
       transition: prefersReducedMotion ? { duration: 0.01 } : SPRING_EXPRESSIVE,
       whileTap: prefersReducedMotion ? undefined : { scale: 0.978 },
+      onMouseEnter: onPrefetch,
+      onFocus: onPrefetch,
       onPointerMove: handlePointerMove,
       onPointerDown: handlePointerDown,
       onPointerUp: handlePointerLeave,

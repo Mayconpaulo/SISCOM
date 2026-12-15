@@ -27,6 +27,7 @@ import {
 import {
   ActiveScreen,
   FeatureModuleDefinition,
+  preloadModule,
 } from '../modules/registry';
 import {
   CREST_LAYOUT_TRANSITION,
@@ -268,6 +269,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('admin')}
+                onMouseEnter={() => preloadModule('admin')}
+                onFocus={() => preloadModule('admin')}
                 title="Configurações e Administração"
                 aria-label="Configurações e Administração"
                 className="relative siscom-btn siscom-btn-gold !min-h-[44px] !w-[44px] sm:!min-h-[38px] sm:!w-[38px] !px-0 shrink-0"
@@ -500,6 +503,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         <SpotlightCard
                           key={card.id}
                           onClick={() => onNavigate(card.id)}
+                          onPrefetch={() => preloadModule(card.id)}
                           index={idx}
                           highlighted={isHighlighted}
                           className={cardClasses}
@@ -520,6 +524,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         {hasAgendaAccess && (
           <section
             aria-label="Agenda"
+            onMouseEnter={() => preloadModule('agenda')}
             className="shrink-0 pt-2 border-t border-white/[0.07]"
           >
             <HomeAgendaPreview

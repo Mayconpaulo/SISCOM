@@ -55,25 +55,43 @@
     --ring: rgba(212, 176, 106, 0.68);
     --radius: 0.75rem;
 
+    /* ── SISCOM 60-30-10 Institutional Color Architecture ───────────────────
+       60% Dominant (Principal): Deep neutral obsidian (#070908 -> #111614)
+       30% Secondary (Secundária): Military olive-emerald (#1B4B33 / #2D6A4A)
+       10% Accent (Destaque): Satin institutional gold (#D9B262 / #F2DFB4)
+    ──────────────────────────────────────────────────────────────────────── */
+    --siscom-60-canvas: #070908;
+    --siscom-60-surface-top: #0f1311;
+    --siscom-60-surface-end: #090c0b;
+    --siscom-60-elevated-top: #141917;
+    --siscom-60-elevated-end: #0c100e;
+    --siscom-60-input: #080b0a;
+    --siscom-30-emerald-deep: #153c28;
+    --siscom-30-emerald: #276345;
+    --siscom-30-emerald-soft: #7ab896;
+    --siscom-10-gold: #cfa656;
+    --siscom-10-gold-bright: #ebd091;
+    --siscom-10-gold-ivory: #faf0d7;
+
     /* Core SISCOM structural tokens */
-    --bg-canvas: #070a09;
-    --bg-surface: #0d1411;
-    --bg-elevated: #141d19;
-    --bg-input: #090e0c;
-    --border-hairline: rgba(212, 224, 217, 0.1);
-    --border-strong: rgba(212, 224, 217, 0.22);
-    --border-gold-subtle: rgba(201, 169, 97, 0.24);
-    --border-gold-active: rgba(216, 180, 108, 0.62);
-    --accent-primary: #2f6349;
-    --accent-hover: #3a7859;
-    --accent-active: #26503b;
-    --accent-text: #8ac0a3;
-    --gold-primary: #c9a660;
-    --gold-bright: #e7c580;
-    --gold-ivory: #f6ead0;
-    --text-primary: #edf2ee;
-    --text-secondary: #98a9a0;
-    --text-muted: #6c7c73;
+    --bg-canvas: var(--siscom-60-canvas);
+    --bg-surface: #0d1110;
+    --bg-elevated: #141917;
+    --bg-input: var(--siscom-60-input);
+    --border-hairline: rgba(226, 232, 229, 0.09);
+    --border-strong: rgba(226, 232, 229, 0.20);
+    --border-gold-subtle: rgba(207, 166, 86, 0.28);
+    --border-gold-active: rgba(235, 208, 145, 0.68);
+    --accent-primary: var(--siscom-30-emerald);
+    --accent-hover: #327a56;
+    --accent-active: #1f5037;
+    --accent-text: var(--siscom-30-emerald-soft);
+    --gold-primary: var(--siscom-10-gold);
+    --gold-bright: var(--siscom-10-gold-bright);
+    --gold-ivory: var(--siscom-10-gold-ivory);
+    --text-primary: #eef2f0;
+    --text-secondary: #98a69f;
+    --text-muted: #6c7a73;
 
     /* SISCOM Motion & Duration Tokens (strictly < 400ms budget) */
     --ease-siscom: cubic-bezier(0.22, 1, 0.36, 1);
@@ -84,89 +102,44 @@
     --dur-pulse: 250ms;
     --dur-reveal: 340ms;
 
-    /* Adaptive Liquid Glass Optical Tokens — Ultra-Clear Smoked Glass (locked 60fps GPU) */
-    --glass-blur-bar: 10px;
-    --glass-blur-card: 7px;
-    --glass-blur-elevated: 14px;
-    --glass-blur-control: 2px;
-    --glass-blur-sub: 5px;
-    --glass-sat: 140%;
-    --glass-sat-elevated: 150%;
-    --glass-bright: 0.99;
-    --glass-bright-elevated: 0.99;
-    --glass-card-bg-top: rgba(10, 24, 16, 0.22);
-    --glass-card-bg-mid: rgba(5, 12, 8, 0.26);
-    --glass-card-bg-end: rgba(2, 6, 4, 0.42);
-    --glass-home-card-top: rgba(8, 18, 12, 0.26);
-    --glass-home-card-mid: rgba(4, 10, 7, 0.30);
-    --glass-home-card-end: rgba(2, 5, 3, 0.46);
-    --glass-sub-bg-top: rgba(8, 20, 14, 0.20);
-    --glass-sub-bg-mid: rgba(4, 10, 7, 0.24);
-    --glass-sub-bg-end: rgba(2, 6, 4, 0.38);
-    --glass-bar-bg-top: rgba(8, 18, 12, 0.36);
-    --glass-bar-bg-mid: rgba(4, 10, 7, 0.42);
-    --glass-bar-bg-end: rgba(2, 5, 3, 0.56);
-    --glass-elevated-bg-top: rgba(10, 22, 15, 0.60);
-    --glass-elevated-bg-mid: rgba(5, 12, 8, 0.66);
-    --glass-elevated-bg-end: rgba(2, 6, 4, 0.78);
+    /* Adaptive Liquid Glass Optical Tokens — 30% Military Emerald Glass Strictly on Bars & Buttons */
+    --glass-blur-bar: 12px;
+    --glass-blur-control: 3px;
+    --glass-sat: 155%;
+    --glass-sat-elevated: 165%;
+    --glass-bright: 1.01;
+    --glass-bright-elevated: 1.02;
+    --glass-bar-bg-top: rgba(14, 42, 26, 0.34);
+    --glass-bar-bg-mid: rgba(6, 18, 11, 0.40);
+    --glass-bar-bg-end: rgba(2, 7, 4, 0.52);
     --glass-rim-opacity: 0.5;
   }
 
-  /* Mid-range mobile/tablet tier: clear smoked glass at steady 60fps */
+  /* Mid-range mobile/tablet tier: crisp glass on bars & buttons at steady 60fps */
   html[data-siscom-glass-tier="medium"] {
-    --glass-blur-bar: 7px;
-    --glass-blur-card: 5px;
-    --glass-blur-elevated: 10px;
-    --glass-blur-control: 1.5px;
-    --glass-blur-sub: 3.5px;
-    --glass-sat: 132%;
-    --glass-sat-elevated: 142%;
-    --glass-bright: 0.99;
-    --glass-bright-elevated: 0.99;
-    --glass-card-bg-top: rgba(10, 24, 16, 0.28);
-    --glass-card-bg-mid: rgba(5, 12, 8, 0.34);
-    --glass-card-bg-end: rgba(2, 6, 4, 0.50);
-    --glass-home-card-top: rgba(8, 18, 12, 0.32);
-    --glass-home-card-mid: rgba(4, 10, 7, 0.38);
-    --glass-home-card-end: rgba(2, 5, 3, 0.54);
-    --glass-sub-bg-top: rgba(8, 20, 14, 0.26);
-    --glass-sub-bg-mid: rgba(4, 10, 7, 0.32);
-    --glass-sub-bg-end: rgba(2, 6, 4, 0.46);
-    --glass-bar-bg-top: rgba(8, 18, 12, 0.44);
-    --glass-bar-bg-mid: rgba(4, 10, 7, 0.50);
-    --glass-bar-bg-end: rgba(2, 5, 3, 0.64);
-    --glass-elevated-bg-top: rgba(10, 22, 15, 0.68);
-    --glass-elevated-bg-mid: rgba(5, 12, 8, 0.74);
-    --glass-elevated-bg-end: rgba(2, 6, 4, 0.84);
+    --glass-blur-bar: 8px;
+    --glass-blur-control: 2px;
+    --glass-sat: 142%;
+    --glass-sat-elevated: 150%;
+    --glass-bright: 1;
+    --glass-bright-elevated: 1.01;
+    --glass-bar-bg-top: rgba(14, 40, 25, 0.42);
+    --glass-bar-bg-mid: rgba(6, 17, 10, 0.48);
+    --glass-bar-bg-end: rgba(2, 7, 4, 0.60);
     --glass-rim-opacity: 0.45;
   }
 
   /* Lightweight tier: entry-level phones, Save-Data, or reduced transparency */
   html[data-siscom-glass-tier="low"] {
     --glass-blur-bar: 4px;
-    --glass-blur-card: 0px;
-    --glass-blur-elevated: 6px;
     --glass-blur-control: 0px;
-    --glass-blur-sub: 0px;
-    --glass-sat: 115%;
-    --glass-sat-elevated: 120%;
+    --glass-sat: 118%;
+    --glass-sat-elevated: 124%;
     --glass-bright: 1;
     --glass-bright-elevated: 1;
-    --glass-card-bg-top: rgba(8, 18, 12, 0.60);
-    --glass-card-bg-mid: rgba(5, 10, 7, 0.68);
-    --glass-card-bg-end: rgba(2, 5, 3, 0.80);
-    --glass-home-card-top: rgba(8, 18, 12, 0.64);
-    --glass-home-card-mid: rgba(4, 10, 7, 0.72);
-    --glass-home-card-end: rgba(2, 5, 3, 0.84);
-    --glass-sub-bg-top: rgba(8, 18, 12, 0.60);
-    --glass-sub-bg-mid: rgba(4, 10, 7, 0.68);
-    --glass-sub-bg-end: rgba(2, 5, 3, 0.80);
-    --glass-bar-bg-top: rgba(6, 14, 10, 0.72);
-    --glass-bar-bg-mid: rgba(4, 9, 6, 0.80);
-    --glass-bar-bg-end: rgba(2, 5, 3, 0.88);
-    --glass-elevated-bg-top: rgba(8, 18, 12, 0.82);
-    --glass-elevated-bg-mid: rgba(4, 10, 7, 0.88);
-    --glass-elevated-bg-end: rgba(2, 5, 3, 0.94);
+    --glass-bar-bg-top: rgba(14, 34, 22, 0.78);
+    --glass-bar-bg-mid: rgba(7, 17, 11, 0.84);
+    --glass-bar-bg-end: rgba(3, 8, 5, 0.90);
     --glass-rim-opacity: 0.35;
   }
 
@@ -225,30 +198,22 @@
   }
 }
 
-/* ── Adaptive Liquid Glass Surfaces (Discreet Smoked Glass — Zero Luminous Borders) ── */
+/* ── 60% Neutral Obsidian Translucent Structural Surfaces (Preserved Translucency, No Card Blur) ── */
 
 .metal-surface,
 .siscom-card {
   position: relative;
   border-radius: 18px;
-  background: linear-gradient(
-    180deg,
-    var(--glass-card-bg-top) 0%,
-    var(--glass-card-bg-mid) 44%,
-    var(--glass-card-bg-end) 100%
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  border: 1px solid rgba(160, 200, 176, 0.10);
+  background: linear-gradient(180deg, rgba(13, 17, 15, 0.72) 0%, rgba(7, 10, 9, 0.78) 100%);
+  border: 1px solid rgba(226, 232, 229, 0.08);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 14px 32px -18px rgba(0, 0, 0, 0.72);
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 14px 32px -18px rgba(0, 0, 0, 0.74);
 }
 
 @media (min-width: 1024px) {
   .metal-surface.lg\:bg-transparent {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    background: transparent;
     border-color: transparent;
     box-shadow: none;
   }
@@ -256,35 +221,21 @@
 
 .metal-elevated {
   position: relative;
-  background: linear-gradient(
-    180deg,
-    var(--glass-elevated-bg-top) 0%,
-    var(--glass-elevated-bg-mid) 40%,
-    var(--glass-elevated-bg-end) 100%
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur-elevated)) saturate(var(--glass-sat-elevated)) brightness(var(--glass-bright-elevated));
-  backdrop-filter: blur(var(--glass-blur-elevated)) saturate(var(--glass-sat-elevated)) brightness(var(--glass-bright-elevated));
-  border: 1px solid rgba(160, 200, 176, 0.13);
+  background: linear-gradient(180deg, rgba(18, 23, 20, 0.90) 0%, rgba(10, 14, 12, 0.94) 100%);
+  border: 1px solid rgba(207, 166, 86, 0.18);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 24px 56px -18px rgba(0, 0, 0, 0.86);
+    inset 0 1px 0 rgba(255, 248, 228, 0.05),
+    0 24px 56px -18px rgba(0, 0, 0, 0.88);
 }
 
 .tactical-plate {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(
-    180deg,
-    var(--glass-card-bg-top) 0%,
-    var(--glass-card-bg-mid) 44%,
-    var(--glass-card-bg-end) 100%
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  border: 1px solid rgba(160, 200, 176, 0.11);
+  background: linear-gradient(180deg, rgba(13, 17, 15, 0.64) 0%, rgba(7, 10, 9, 0.72) 100%);
+  border: 1px solid rgba(226, 232, 229, 0.09);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 12px 26px -16px rgba(0, 0, 0, 0.70);
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 12px 26px -16px rgba(0, 0, 0, 0.72);
   transition:
     transform var(--dur-micro) var(--ease-siscom),
     border-color var(--dur-micro) var(--ease-siscom),
@@ -294,23 +245,20 @@
 
 @media (hover: hover) {
   .tactical-plate:hover {
-    background: linear-gradient(
-      180deg,
-      rgba(16, 40, 26, 0.30) 0%,
-      rgba(7, 18, 12, 0.34) 48%,
-      rgba(3, 8, 5, 0.48) 100%
-    );
-    border-color: rgba(212, 180, 114, 0.28);
+    background: linear-gradient(180deg, rgba(18, 28, 23, 0.74) 0%, rgba(10, 17, 13, 0.80) 100%);
+    border-color: rgba(207, 166, 86, 0.34);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.09),
+      inset 0 1px 0 rgba(255, 248, 228, 0.07),
       0 18px 34px -16px rgba(0, 0, 0, 0.78);
   }
 }
 
 .tactical-plate:active {
   transform: scale(0.98);
-  border-color: rgba(212, 180, 114, 0.42);
+  border-color: rgba(235, 208, 145, 0.48);
 }
+
+/* ── 30% Military Emerald Liquid Glass Navigation & Tool Bars ────────────── */
 
 .siscom-liquid-bar {
   background: linear-gradient(
@@ -322,37 +270,23 @@
   -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
   backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
   box-shadow:
-    inset 0 -1px 0 rgba(160, 200, 176, 0.09),
-    0 12px 28px -18px rgba(0, 0, 0, 0.76);
+    inset 0 -1px 0 rgba(122, 184, 150, 0.16),
+    0 12px 28px -18px rgba(0, 0, 0, 0.78);
 }
 
 @media (min-width: 1024px) {
   .siscom-liquid-sidebar {
-    background: linear-gradient(
-      180deg,
-      rgba(8, 20, 14, 0.26) 0%,
-      rgba(4, 10, 7, 0.30) 44%,
-      rgba(2, 5, 3, 0.44) 100%
-    );
-    -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-    backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-    box-shadow: inset -1px 0 0 rgba(160, 200, 176, 0.09);
+    background: linear-gradient(180deg, rgba(11, 15, 13, 0.66) 0%, rgba(7, 10, 9, 0.74) 100%);
+    box-shadow: inset -1px 0 0 rgba(226, 232, 229, 0.08);
   }
 
   .siscom-liquid-sidebar-right {
-    background: linear-gradient(
-      180deg,
-      rgba(8, 20, 14, 0.26) 0%,
-      rgba(4, 10, 7, 0.30) 44%,
-      rgba(2, 5, 3, 0.44) 100%
-    );
-    -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-    backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-    box-shadow: inset 1px 0 0 rgba(160, 200, 176, 0.09);
+    background: linear-gradient(180deg, rgba(11, 15, 13, 0.66) 0%, rgba(7, 10, 9, 0.74) 100%);
+    box-shadow: inset 1px 0 0 rgba(226, 232, 229, 0.08);
   }
 }
 
-/* ── Tablet Portrait Static Horizontal Top & Bottom Workspace Bars ───────── */
+/* ── Tablet Portrait Static Horizontal Top & Bottom Emerald Glass Bars ──── */
 
 .siscom-tablet-bar {
   position: relative;
@@ -364,9 +298,9 @@
   align-items: center;
   background: linear-gradient(
     180deg,
-    rgba(8, 18, 12, 0.40) 0%,
-    rgba(4, 10, 7, 0.46) 44%,
-    rgba(2, 6, 4, 0.60) 100%
+    var(--glass-bar-bg-top) 0%,
+    var(--glass-bar-bg-mid) 44%,
+    var(--glass-bar-bg-end) 100%
   );
   -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
   backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
@@ -381,14 +315,14 @@
 
 .siscom-tablet-bar-top {
   box-shadow:
-    inset 0 -1px 0 rgba(160, 200, 176, 0.10),
-    0 12px 24px -16px rgba(0, 0, 0, 0.76);
+    inset 0 -1px 0 rgba(122, 184, 150, 0.16),
+    0 12px 24px -16px rgba(0, 0, 0, 0.78);
 }
 
 .siscom-tablet-bar-bottom {
   box-shadow:
-    inset 0 1px 0 rgba(160, 200, 176, 0.10),
-    0 -12px 24px -16px rgba(0, 0, 0, 0.76);
+    inset 0 1px 0 rgba(122, 184, 150, 0.16),
+    0 -12px 24px -16px rgba(0, 0, 0, 0.78);
 }
 
 @media (min-width: 600px) and (max-width: 1366px) and (orientation: portrait) {
@@ -400,29 +334,22 @@
 .siscom-liquid-subcard {
   position: relative;
   border-radius: 0.875rem;
-  background: linear-gradient(
-    180deg,
-    var(--glass-sub-bg-top) 0%,
-    var(--glass-sub-bg-mid) 44%,
-    var(--glass-sub-bg-end) 100%
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur-sub)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  backdrop-filter: blur(var(--glass-blur-sub)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  border: 1px solid rgba(160, 200, 176, 0.09);
+  background: linear-gradient(180deg, rgba(13, 18, 16, 0.56) 0%, rgba(8, 12, 10, 0.64) 100%);
+  border: 1px solid rgba(226, 232, 229, 0.08);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 8px 20px -14px rgba(0, 0, 0, 0.62);
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 8px 20px -14px rgba(0, 0, 0, 0.64);
 }
 
 .metallic-wordmark {
-  background: linear-gradient(180deg, #faf0d7 0%, #d8b268 54%, #957031 100%);
+  background: linear-gradient(180deg, #fcf4de 0%, #e0ba6c 54%, #a67c34 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.72));
 }
 
-/* ── Liquid Glass Interactive Module Cards (Clean Smoked Glass, Zero Bright Rim) ── */
+/* ── Home Module Cards (60% Translucent Obsidian Base + 30% Emerald Vessel + 10% Gold Hover) ── */
 
 .siscom-home-card,
 .siscom-spotlight-card {
@@ -431,18 +358,11 @@
   --spot-opacity: 0;
   position: relative;
   overflow: hidden;
-  background: linear-gradient(
-    180deg,
-    var(--glass-home-card-top) 0%,
-    var(--glass-home-card-mid) 44%,
-    var(--glass-home-card-end) 100%
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  border: 1px solid rgba(160, 200, 176, 0.10);
+  background: linear-gradient(180deg, rgba(13, 17, 15, 0.56) 0%, rgba(7, 10, 9, 0.64) 100%);
+  border: 1px solid rgba(226, 232, 229, 0.09);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 12px 26px -14px rgba(0, 0, 0, 0.68);
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 12px 26px -14px rgba(0, 0, 0, 0.70);
   transition:
     transform var(--dur-micro) var(--ease-siscom),
     border-color var(--dur-micro) var(--ease-siscom),
@@ -460,8 +380,8 @@
   opacity: var(--spot-opacity);
   background: radial-gradient(
     200px circle at var(--spot-x) var(--spot-y),
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(210, 240, 222, 0.03) 40%,
+    rgba(235, 208, 145, 0.07) 0%,
+    rgba(122, 184, 150, 0.03) 40%,
     transparent 74%
   );
   transition: opacity 200ms var(--ease-siscom);
@@ -471,16 +391,11 @@
 @media (hover: hover) {
   .siscom-home-card:hover,
   .siscom-spotlight-card:hover {
-    background: linear-gradient(
-      180deg,
-      rgba(14, 34, 22, 0.34) 0%,
-      rgba(6, 16, 10, 0.38) 44%,
-      rgba(2, 7, 4, 0.52) 100%
-    );
-    border-color: rgba(212, 180, 114, 0.28);
+    background: linear-gradient(180deg, rgba(19, 28, 23, 0.68) 0%, rgba(11, 17, 14, 0.74) 100%);
+    border-color: rgba(207, 166, 86, 0.36);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.09),
-      0 18px 34px -14px rgba(0, 0, 0, 0.76);
+      inset 0 1px 0 rgba(255, 248, 228, 0.08),
+      0 18px 34px -14px rgba(0, 0, 0, 0.78);
     transform: translateY(-2.5px);
     z-index: 5;
   }
@@ -488,8 +403,8 @@
 
 .siscom-home-card:active,
 .siscom-spotlight-card:active {
-  border-color: rgba(212, 180, 114, 0.42);
-  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.72);
+  border-color: rgba(235, 208, 145, 0.48);
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.74);
   transform: scale(0.982);
 }
 
@@ -498,18 +413,14 @@ html[data-siscom-glass-tier="low"] .siscom-spotlight-card::before {
   display: none;
 }
 
-/* Precision smoked glass icon medallion inside module cards & headers */
+/* 30% Secondary Military Emerald Icon Medallion inside module cards & headers */
 .siscom-icon-vessel {
   position: relative;
-  background: linear-gradient(
-    180deg,
-    rgba(16, 42, 26, 0.28) 0%,
-    rgba(3, 9, 6, 0.44) 100%
-  );
-  border: 1px solid rgba(140, 190, 160, 0.13);
+  background: linear-gradient(180deg, rgba(23, 53, 37, 0.62) 0%, rgba(11, 28, 19, 0.68) 100%);
+  border: 1px solid rgba(122, 184, 150, 0.22);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 6px 14px -8px rgba(0, 0, 0, 0.56);
+    0 6px 14px -8px rgba(0, 0, 0, 0.58);
   transition:
     transform var(--dur-micro) var(--ease-siscom),
     border-color var(--dur-micro) var(--ease-siscom),
@@ -520,32 +431,21 @@ html[data-siscom-glass-tier="low"] .siscom-spotlight-card::before {
 @media (hover: hover) {
   .group:hover .siscom-icon-vessel {
     transform: translateY(-1px) scale(1.045);
-    border-color: rgba(218, 184, 114, 0.36);
-    background: linear-gradient(
-      180deg,
-      rgba(24, 54, 36, 0.34) 0%,
-      rgba(5, 12, 8, 0.48) 100%
-    );
+    border-color: rgba(235, 208, 145, 0.44);
+    background: linear-gradient(180deg, rgba(30, 71, 49, 0.74) 0%, rgba(14, 38, 25, 0.78) 100%);
     box-shadow:
       inset 0 1px 0 rgba(255, 248, 224, 0.12),
-      0 8px 18px -8px rgba(0, 0, 0, 0.66);
+      0 8px 18px -8px rgba(0, 0, 0, 0.68);
   }
 }
 
 .siscom-home-panel {
   position: relative;
-  background: linear-gradient(
-    180deg,
-    var(--glass-home-card-top) 0%,
-    var(--glass-home-card-mid) 44%,
-    var(--glass-home-card-end) 100%
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  backdrop-filter: blur(var(--glass-blur-card)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  border: 1px solid rgba(160, 200, 176, 0.10);
+  background: linear-gradient(180deg, rgba(13, 17, 15, 0.58) 0%, rgba(7, 10, 9, 0.66) 100%);
+  border: 1px solid rgba(226, 232, 229, 0.09);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 14px 30px -16px rgba(0, 0, 0, 0.68);
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 14px 30px -16px rgba(0, 0, 0, 0.70);
   transition:
     border-color var(--dur-micro) var(--ease-siscom),
     box-shadow var(--dur-ui) var(--ease-siscom);
@@ -553,40 +453,34 @@ html[data-siscom-glass-tier="low"] .siscom-spotlight-card::before {
 
 @media (hover: hover) {
   .siscom-home-panel:hover {
-    border-color: rgba(212, 180, 114, 0.24);
+    border-color: rgba(207, 166, 86, 0.28);
   }
 }
 
 .siscom-liquid-panel {
   position: relative;
-  background: linear-gradient(
-    180deg,
-    var(--glass-bar-bg-top) 0%,
-    var(--glass-card-bg-mid) 44%,
-    var(--glass-bar-bg-end) 100%
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  border: 1px solid rgba(160, 200, 176, 0.11);
+  background: linear-gradient(180deg, rgba(13, 17, 15, 0.66) 0%, rgba(7, 10, 9, 0.74) 100%);
+  border: 1px solid rgba(226, 232, 229, 0.09);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 18px 40px -18px rgba(0, 0, 0, 0.76);
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 18px 40px -18px rgba(0, 0, 0, 0.78);
 }
 
+/* 30% Emerald Liquid Glass Search / Command Bar Pill (10% Gold Focus Ring) */
 .siscom-liquid-pill {
   position: relative;
   background: linear-gradient(
     180deg,
-    rgba(10, 26, 17, 0.24) 0%,
-    rgba(4, 12, 8, 0.30) 52%,
-    rgba(2, 6, 4, 0.42) 100%
+    rgba(16, 44, 28, 0.24) 0%,
+    rgba(7, 19, 12, 0.28) 52%,
+    rgba(3, 8, 5, 0.38) 100%
   );
   -webkit-backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat-elevated)) brightness(var(--glass-bright-elevated));
   backdrop-filter: blur(var(--glass-blur-bar)) saturate(var(--glass-sat-elevated)) brightness(var(--glass-bright-elevated));
-  border: 1px solid rgba(160, 200, 176, 0.12);
+  border: 1px solid rgba(122, 184, 150, 0.18);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 10px 24px -14px rgba(0, 0, 0, 0.62);
+    0 10px 24px -14px rgba(0, 0, 0, 0.64);
   transition:
     border-color var(--dur-micro) var(--ease-siscom),
     box-shadow var(--dur-micro) var(--ease-siscom),
@@ -594,79 +488,73 @@ html[data-siscom-glass-tier="low"] .siscom-spotlight-card::before {
 }
 
 .siscom-liquid-pill:focus-within {
-  border-color: rgba(218, 184, 114, 0.40);
+  border-color: rgba(235, 208, 145, 0.50);
   background: linear-gradient(
     180deg,
-    rgba(14, 34, 22, 0.32) 0%,
-    rgba(5, 14, 9, 0.38) 52%,
-    rgba(2, 7, 4, 0.50) 100%
+    rgba(20, 52, 34, 0.30) 0%,
+    rgba(8, 22, 14, 0.34) 52%,
+    rgba(3, 9, 6, 0.46) 100%
   );
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 0 0 3px rgba(201, 169, 97, 0.14),
-    0 14px 28px -14px rgba(0, 0, 0, 0.68);
+    inset 0 1px 0 rgba(255, 248, 224, 0.08),
+    0 0 0 3px rgba(207, 166, 86, 0.18),
+    0 14px 28px -14px rgba(0, 0, 0, 0.70);
 }
 
-/* Liquid Glass Floating Circular Orb (Transparent Smoked Glass, No Glowing White Border) */
+/* 30% Emerald Liquid Glass Floating Circular Action Button (10% Gold Active State) */
 .siscom-liquid-orb {
   position: relative;
   background: linear-gradient(
     180deg,
-    rgba(26, 86, 52, 0.20) 0%,
-    rgba(8, 28, 17, 0.22) 55%,
-    rgba(2, 8, 5, 0.30) 100%
+    rgba(28, 92, 56, 0.22) 0%,
+    rgba(10, 34, 20, 0.22) 55%,
+    rgba(3, 10, 6, 0.28) 100%
   );
-  -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
-  backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
-  border: 1px solid rgba(190, 220, 198, 0.18);
+  -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-sat));
+  border: 1px solid rgba(128, 198, 158, 0.24);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.10),
-    0 10px 24px -8px rgba(0, 0, 0, 0.56);
+    0 10px 24px -8px rgba(0, 0, 0, 0.58);
 }
 
 .siscom-liquid-orb[data-open="true"] {
   background: linear-gradient(
     180deg,
-    rgba(34, 108, 66, 0.28) 0%,
-    rgba(10, 36, 22, 0.30) 55%,
-    rgba(3, 12, 7, 0.38) 100%
+    rgba(36, 114, 70, 0.28) 0%,
+    rgba(12, 42, 25, 0.28) 55%,
+    rgba(4, 14, 8, 0.34) 100%
   );
-  border-color: rgba(218, 184, 114, 0.40);
+  border-color: rgba(235, 208, 145, 0.50);
 }
 
-/* Liquid Glass Chip (header user lockup, Ctrl+K quick trigger — Transparent Glass) */
+/* 30% Emerald Liquid Glass Clickable Chip Buttons */
 .siscom-liquid-chip {
   position: relative;
   overflow: hidden;
   background: linear-gradient(
     180deg,
-    rgba(20, 62, 38, 0.14) 0%,
-    rgba(6, 18, 11, 0.16) 100%
+    rgba(22, 68, 42, 0.16) 0%,
+    rgba(7, 22, 14, 0.16) 100%
   );
-  -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(140%);
-  backdrop-filter: blur(var(--glass-blur-control)) saturate(140%);
-  border: 1px solid rgba(160, 200, 176, 0.14);
+  -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-control)) saturate(var(--glass-sat));
+  border: 1px solid rgba(122, 184, 150, 0.18);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 6px 16px -8px rgba(0, 0, 0, 0.46);
+    0 6px 16px -8px rgba(0, 0, 0, 0.48);
 }
 
-/* ── Standardized Internal Interactive Controls (Uniform UI/UX System) ──── */
+/* ── 60% Neutral Obsidian Translucent Form Controls ──────────────────────── */
 
 .siscom-input,
 .siscom-select {
   width: 100%;
   min-height: 40px;
   border-radius: 0.6875rem;
-  background: linear-gradient(
-    180deg,
-    rgba(4, 10, 7, 0.44) 0%,
-    rgba(2, 6, 4, 0.56) 100%
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur-sub)) saturate(var(--glass-sat));
-  backdrop-filter: blur(var(--glass-blur-sub)) saturate(var(--glass-sat));
-  border: 1px solid rgba(160, 200, 176, 0.12);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.42);
+  background: rgba(7, 10, 9, 0.62);
+  border: 1px solid rgba(226, 232, 229, 0.11);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.46);
   padding: 0.45rem 0.8rem;
   font-size: 0.8125rem;
   line-height: 1.4;
@@ -1164,17 +1052,17 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   display: none;
 }
 
-/* Primary Military-Green Transparent Liquid Glass CTA */
+/* 30% Secondary — Military Olive-Emerald Transparent Liquid Glass CTA (Exact Original Alpha) */
 .siscom-btn-primary {
   background: linear-gradient(
     180deg,
-    rgba(46, 152, 92, 0.22) 0%,
-    rgba(16, 74, 42, 0.16) 100%
+    rgba(39, 118, 74, 0.22) 0%,
+    rgba(15, 58, 35, 0.16) 100%
   );
-  color: #ffffff;
-  border: 1px solid rgba(110, 200, 148, 0.22);
+  color: #f3f7f4;
+  border: 1px solid rgba(114, 184, 144, 0.22);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 6px 18px -8px rgba(0, 0, 0, 0.44);
 }
 
@@ -1182,25 +1070,25 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   .siscom-btn-primary:hover:not(:disabled) {
     background: linear-gradient(
       180deg,
-      rgba(54, 170, 104, 0.30) 0%,
-      rgba(22, 92, 54, 0.22) 100%
+      rgba(48, 138, 88, 0.30) 0%,
+      rgba(20, 74, 44, 0.22) 100%
     );
-    border-color: rgba(130, 218, 166, 0.34);
+    border-color: rgba(207, 166, 86, 0.36);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.11),
       0 8px 20px -8px rgba(0, 0, 0, 0.50);
   }
 }
 
-/* Satin Gold Transparent Liquid Glass CTA */
+/* 10% Accent — Satin Institutional Gold Transparent Liquid Glass CTA (Exact Original Alpha) */
 .siscom-btn-gold {
   background: linear-gradient(
     180deg,
-    rgba(212, 166, 74, 0.18) 0%,
-    rgba(92, 66, 20, 0.12) 100%
+    rgba(218, 172, 78, 0.18) 0%,
+    rgba(110, 78, 22, 0.12) 100%
   );
   color: var(--gold-bright);
-  border: 1px solid rgba(218, 180, 104, 0.24);
+  border: 1px solid rgba(235, 208, 145, 0.26);
   box-shadow:
     inset 0 1px 0 rgba(255, 245, 214, 0.10),
     0 6px 18px -8px rgba(0, 0, 0, 0.42);
@@ -1210,10 +1098,10 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   .siscom-btn-gold:hover:not(:disabled) {
     background: linear-gradient(
       180deg,
-      rgba(226, 178, 84, 0.26) 0%,
-      rgba(116, 84, 26, 0.18) 100%
+      rgba(232, 184, 88, 0.26) 0%,
+      rgba(130, 92, 26, 0.18) 100%
     );
-    border-color: rgba(235, 198, 124, 0.38);
+    border-color: rgba(242, 218, 160, 0.40);
     color: var(--gold-ivory);
     box-shadow:
       inset 0 1px 0 rgba(255, 248, 224, 0.14),
@@ -1221,17 +1109,17 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   }
 }
 
-/* Secondary Action Button (Voltar, Word, Inverter — Ultra-Transparent Smoked Green Glass) */
+/* 30% Secondary — Smoked Obsidian-to-Emerald Transparent Glass Button (Exact Original Alpha) */
 .siscom-btn-secondary {
   background: linear-gradient(
     180deg,
-    rgba(24, 74, 46, 0.14) 0%,
-    rgba(4, 14, 8, 0.12) 100%
+    rgba(24, 68, 44, 0.14) 0%,
+    rgba(7, 11, 9, 0.12) 100%
   );
   color: var(--text-primary);
-  border: 1px solid rgba(140, 198, 164, 0.16);
+  border: 1px solid rgba(126, 184, 150, 0.16);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
     0 6px 16px -8px rgba(0, 0, 0, 0.40);
 }
 
@@ -1239,12 +1127,12 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   .siscom-btn-secondary:hover:not(:disabled) {
     background: linear-gradient(
       180deg,
-      rgba(32, 94, 58, 0.22) 0%,
-      rgba(8, 24, 15, 0.18) 100%
+      rgba(34, 92, 58, 0.22) 0%,
+      rgba(10, 24, 16, 0.18) 100%
     );
-    border-color: rgba(162, 218, 184, 0.26);
+    border-color: rgba(207, 166, 86, 0.30);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      inset 0 1px 0 rgba(255, 255, 255, 0.10),
       0 8px 20px -8px rgba(0, 0, 0, 0.48);
   }
 }
@@ -1260,8 +1148,8 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
 
 @media (hover: hover) {
   .siscom-btn-ghost:hover:not(:disabled) {
-    background: rgba(20, 62, 38, 0.14);
-    border-color: rgba(140, 198, 164, 0.15);
+    background: rgba(22, 62, 40, 0.14);
+    border-color: rgba(126, 184, 150, 0.15);
     color: #edf2ee;
   }
 }
@@ -1291,7 +1179,7 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   }
 }
 
-/* Segmented Bar Track (Subtle Smoked Transparent Capsule) */
+/* 60% Dominant — Quiet Neutral Obsidian Segmented Track (Exact Original Alpha) */
 .siscom-tab-track {
   padding: 0.25rem;
   border-radius: 0.8125rem;
@@ -1302,20 +1190,20 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.30);
 }
 
-/* Active Selected Tab Lens (Ultra-Clear Transparent Emerald Glass) */
+/* 30% Secondary — Active Selected Tab Lens (Exact Original Alpha) */
 .siscom-tab-lens,
 .siscom-apple-glass-selected {
   overflow: hidden;
   background: linear-gradient(
     180deg,
-    rgba(46, 152, 92, 0.22) 0%,
-    rgba(12, 56, 32, 0.16) 100%
+    rgba(39, 118, 74, 0.22) 0%,
+    rgba(14, 54, 32, 0.16) 100%
   );
   -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
   backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
-  border: 1px solid rgba(128, 210, 162, 0.24);
+  border: 1px solid rgba(126, 198, 156, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 4px 14px -6px rgba(0, 0, 0, 0.42);
 }
 

@@ -172,6 +172,18 @@ export default defineConfig(({ mode }) => {
       chunkSizeWarningLimit: 1000,
     },
     esbuild: mode === 'production' ? { drop: ['debugger'], legalComments: 'none' } : undefined,
+    optimizeDeps: {
+      // Pre-bundle heavy dependencies used inside React.lazy modules so Vite dev server
+      // never triggers mid-session re-optimization ("Failed to fetch dynamically imported module").
+      include: [
+        'html-to-image',
+        'jspdf',
+        'jszip',
+        'pdfjs-dist',
+        'recharts',
+        'tesseract.js',
+      ],
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

@@ -10,6 +10,7 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Share2,
   Trash2,
   UserRound,
   X,
@@ -17,6 +18,7 @@ import {
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { useAuth } from '../../core/auth/AuthContext';
+import { deliverJsPdf, type PdfDeliveryMode } from '../../shared/nativeShare';
 import {
   BlurSwapIcon,
   MaskReveal,
@@ -179,6 +181,7 @@ export function CarometroPage() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [sharingPdf, setSharingPdf] = useState(false);
 
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
   const [sheetScale, setSheetScale] = useState<number>(1);
@@ -570,11 +573,15 @@ export function CarometroPage() {
     }
   };
 
-  const handleExportPdf = async () => {
+  const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
     const node = sheetRef.current;
     if (!node) return;
     const prevClean = cleanPreview;
-    setExportingPdf(true);
+    if (delivery === 'share') {
+      setSharingPdf(true);
+    } else {
+      setExportingPdf(true);
+    }
     setCleanPreview(true);
     setEditingTitle(false);
 
@@ -633,13 +640,21 @@ export function CarometroPage() {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_+|_+$/g, '');
-      pdf.save(`carometro_${slug || 'subordinacao'}.pdf`);
-      showOk('PDF do Carômetro gerado em folha A4.');
+      const filename = `carometro_${slug || 'subordinacao'}.pdf`;
+      const result = await deliverJsPdf(pdf, filename, delivery, effectiveConfig.title);
+      if (result === 'shared') {
+        showOk('PDF do Carômetro compartilhado.');
+      } else if (result === 'fallback-downloaded') {
+        showOk('PDF baixado (compartilhamento nativo indisponível neste navegador).');
+      } else if (result === 'downloaded') {
+        showOk('PDF do Carômetro gerado em folha A4.');
+      }
     } catch (err) {
       showError(err, 'Não foi possível gerar o PDF. Use a opção Imprimir.');
     } finally {
       setCleanPreview(prevClean);
       setExportingPdf(false);
+      setSharingPdf(false);
     }
   };
 
@@ -725,16 +740,30 @@ export function CarometroPage() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleExportPdf}
-              disabled={exportingPdf}
-              className="siscom-btn siscom-btn-gold siscom-btn-sm"
+              onClick={() => void handleExportPdf('download')}
+              disabled={exportingPdf || sharingPdf}
+              className="siscom-btn siscom-btn-primary siscom-btn-sm"
             >
               {exportingPdf ? (
-                <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                <SiscomSpinner className="w-3.5 h-3.5" />
               ) : (
                 <FileDown className="w-4 h-4 shrink-0" />
               )}
               <span>Exportar PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleExportPdf('share')}
+              disabled={exportingPdf || sharingPdf}
+              className="siscom-btn siscom-btn-gold siscom-btn-sm"
+            >
+              {sharingPdf ? (
+                <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+              ) : (
+                <Share2 className="w-4 h-4 shrink-0" />
+              )}
+              <span>{sharingPdf ? 'Abrindo...' : 'Compartilhar'}</span>
             </button>
 
             <button

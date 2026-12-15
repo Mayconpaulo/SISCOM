@@ -9,6 +9,7 @@ import {
   Printer,
   RotateCcw,
   Scissors,
+  Share2,
   SlidersHorizontal,
 } from 'lucide-react';
 import {
@@ -39,6 +40,7 @@ import { RanchoPrismaWorkspace } from './RanchoPrismaWorkspace';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../shared/PinchZoomSheetFrame';
 import { ProportionalDimensionSlider } from '../../shared/ProportionalDimensionSlider';
+import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -442,7 +444,7 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
   const [uppercase, setUppercase] = useState(initial.uppercase);
   const [fontSettings, setFontSettings] = useState<PrismaFontSettings>(initial.fontSettings);
   const [scale, setScale] = useState<number>(initial.scale);
-  const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null);
+  const [exporting, setExporting] = useState<'pdf' | 'share' | 'png' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [fontsTick, setFontsTick] = useState(0);
   const [tabletDrawer, setTabletDrawer] = useState<'dimensoes' | 'itens' | null>(null);
@@ -547,8 +549,8 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
     }));
   };
 
-  const handleDownloadPdf = async () => {
-    setExporting('pdf');
+  const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
+    setExporting(delivery === 'share' ? 'share' : 'pdf');
     setNotice(null);
     try {
       const blob = await generateA4PdfBlob(
@@ -558,24 +560,36 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
         fontSettings,
         scale
       );
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `prismas-a4-${layout.effectiveCount}x.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setNotice('PDF gerado.');
-      void logActivity({
-        module: 'prismas',
-        action: 'export_pdf',
-        summary: `Exportou PDF de ${layout.effectiveCount} prisma(s)`,
-      });
+      const filename = `prismas-a4-${layout.effectiveCount}x.pdf`;
+      const result = await deliverPdfBlob(
+        blob,
+        filename,
+        delivery,
+        `Prismas (${layout.effectiveCount}x)`
+      );
+      if (result === 'shared') {
+        setNotice('PDF compartilhado.');
+      } else if (result === 'fallback-downloaded') {
+        setNotice('PDF baixado (compartilhamento nativo indisponível neste navegador).');
+      } else if (result === 'downloaded') {
+        setNotice('PDF gerado.');
+      }
+      if (result !== 'cancelled') {
+        void logActivity({
+          module: 'prismas',
+          action: 'export_pdf',
+          summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF de ${layout.effectiveCount} prisma(s)`,
+        });
+      }
     } catch {
       setNotice('Erro ao gerar PDF.');
     } finally {
       setExporting(null);
     }
   };
+
+  const handleDownloadPdf = () => handleExportPdf('download');
+  const handleSharePdf = () => handleExportPdf('share');
 
   useEffect(() => {
     if (mode === 'mesa' && externalDownloadSignal && externalDownloadSignal > 0) {
@@ -800,6 +814,19 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
               }
             >
               {exporting === 'pdf' ? 'Gerando...' : 'PDF'}
+            </TabletRibbonButton>
+            <TabletRibbonButton
+              disabled={exporting !== null}
+              onClick={handleSharePdf}
+              icon={
+                exporting === 'share' ? (
+                  <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                ) : (
+                  <Share2 className="w-3.5 h-3.5 text-[#E5C17B]" />
+                )
+              }
+            >
+              {exporting === 'share' ? 'Preparando...' : 'Compartilhar'}
             </TabletRibbonButton>
             <TabletRibbonButton
               disabled={exporting !== null}
@@ -1080,19 +1107,35 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
           {/* Export / Print Actions */}
           <div className="pt-4 border-t border-white/8 space-y-2.5">
             <span className="siscom-field-label">Exportar</span>
-            <button
-              type="button"
-              disabled={exporting !== null}
-              onClick={handleDownloadPdf}
-              className="siscom-btn siscom-btn-primary w-full text-xs"
-            >
-              {exporting === 'pdf' ? (
-                <SiscomSpinner className="w-3.5 h-3.5" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              <span>{exporting === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={handleDownloadPdf}
+                className="siscom-btn siscom-btn-primary text-xs"
+              >
+                {exporting === 'pdf' ? (
+                  <SiscomSpinner className="w-3.5 h-3.5" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>{exporting === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={handleSharePdf}
+                className="siscom-btn siscom-btn-gold text-xs"
+              >
+                {exporting === 'share' ? (
+                  <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                ) : (
+                  <Share2 className="w-3.5 h-3.5" />
+                )}
+                <span>{exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}</span>
+              </button>
+            </div>
 
             <div className="grid grid-cols-2 gap-2">
               <button

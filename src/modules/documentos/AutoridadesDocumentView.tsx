@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Save,
   Search,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import {
   useSavePulse,
 } from '../../shared/ui';
 import { fadeSlideVariants, UI_TRANSITION } from '../../shared/motion';
+import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
 import {
   AUTORIDADES_LIMITS,
   AutoridadeConfig,
@@ -115,6 +117,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [sharingPdf, setSharingPdf] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -269,12 +272,16 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
     return parts.join(' · ');
   }, [selectedCategory, searchTerm, searchScope]);
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
     if (groupedEntries.length === 0) {
       setNotice({ tone: 'error', text: 'Nenhuma autoridade encontrada para exportar.' });
       return;
     }
-    setExportingPdf(true);
+    if (delivery === 'share') {
+      setSharingPdf(true);
+    } else {
+      setExportingPdf(true);
+    }
     setNotice(null);
     try {
       const blob = generateAutoridadesPdfBlob({
@@ -284,9 +291,6 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
         groups: groupedEntries,
         totalCount: filteredEntries.length,
       });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
       const slug =
         activeConfig.title
           .toLowerCase()
@@ -295,28 +299,39 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-|-$/g, '')
           .slice(0, 40) || 'autoridades';
-      a.download = `${slug}.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setNotice({
-        tone: 'success',
-        text: `PDF gerado com ${filteredEntries.length} autoridade(s).`,
-      });
-      void logActivity({
-        module: 'documentos',
-        action: 'export_autoridades_pdf',
-        summary: `Exportou PDF de Autoridades (${filteredEntries.length} registros)`,
-      });
+      const filename = `${slug}.pdf`;
+      const result = await deliverPdfBlob(blob, filename, delivery, activeConfig.title);
+      if (result === 'shared') {
+        setNotice({ tone: 'success', text: 'PDF de Autoridades compartilhado.' });
+      } else if (result === 'fallback-downloaded') {
+        setNotice({
+          tone: 'success',
+          text: 'PDF baixado (compartilhamento nativo indisponível neste navegador).',
+        });
+      } else if (result === 'downloaded') {
+        setNotice({
+          tone: 'success',
+          text: `PDF gerado com ${filteredEntries.length} autoridade(s).`,
+        });
+      }
+      if (result !== 'cancelled') {
+        void logActivity({
+          module: 'documentos',
+          action: 'export_autoridades_pdf',
+          summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF de Autoridades (${filteredEntries.length} registros)`,
+        });
+      }
     } catch {
       setNotice({ tone: 'error', text: 'Erro ao gerar o PDF de Autoridades.' });
     } finally {
       setExportingPdf(false);
+      setSharingPdf(false);
     }
   };
 
   useEffect(() => {
     if (externalDownloadSignal && externalDownloadSignal > 0) {
-      handleExportPdf();
+      void handleExportPdf('download');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalDownloadSignal]);
@@ -621,16 +636,30 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                   <>
                     <button
                       type="button"
-                      disabled={exportingPdf}
-                      onClick={handleExportPdf}
-                      className="siscom-btn siscom-btn-gold text-xs justify-center whitespace-nowrap"
+                      disabled={exportingPdf || sharingPdf}
+                      onClick={() => void handleExportPdf('download')}
+                      className="siscom-btn siscom-btn-secondary text-xs justify-center whitespace-nowrap"
                     >
                       {exportingPdf ? (
-                        <SiscomSpinner tone="gold" className="w-3.5 h-3.5 shrink-0" />
+                        <SiscomSpinner tone="olive" className="w-3.5 h-3.5 shrink-0" />
                       ) : (
-                        <Download className="w-3.5 h-3.5 text-[#E5C17B] shrink-0" />
+                        <Download className="w-3.5 h-3.5 text-[#83B499] shrink-0" />
                       )}
                       <span>{exportingPdf ? 'Gerando...' : 'PDF'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={exportingPdf || sharingPdf}
+                      onClick={() => void handleExportPdf('share')}
+                      className="siscom-btn siscom-btn-gold text-xs justify-center whitespace-nowrap"
+                    >
+                      {sharingPdf ? (
+                        <SiscomSpinner tone="gold" className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{sharingPdf ? 'Abrindo...' : 'Compartilhar'}</span>
                     </button>
 
                     <SiscomActionMenu
@@ -1002,16 +1031,30 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
         </button>
         <button
           type="button"
-          disabled={exportingPdf}
-          onClick={handleExportPdf}
-          className="siscom-btn siscom-btn-gold shrink-0 text-xs"
+          disabled={exportingPdf || sharingPdf}
+          onClick={() => void handleExportPdf('download')}
+          className="siscom-btn siscom-btn-secondary shrink-0 text-xs"
         >
           {exportingPdf ? (
-            <SiscomSpinner tone="gold" className="w-4 h-4 shrink-0" />
+            <SiscomSpinner tone="olive" className="w-4 h-4 shrink-0" />
           ) : (
-            <Download className="w-4 h-4 text-[#E5C17B] shrink-0" />
+            <Download className="w-4 h-4 text-[#83B499] shrink-0" />
           )}
           <span>PDF</span>
+        </button>
+        <button
+          type="button"
+          disabled={exportingPdf || sharingPdf}
+          onClick={() => void handleExportPdf('share')}
+          aria-label="Compartilhar PDF"
+          className="siscom-btn siscom-btn-gold shrink-0 text-xs"
+        >
+          {sharingPdf ? (
+            <SiscomSpinner tone="gold" className="w-4 h-4 shrink-0" />
+          ) : (
+            <Share2 className="w-4 h-4 shrink-0" />
+          )}
+          <span>Compartilhar</span>
         </button>
       </div>
 

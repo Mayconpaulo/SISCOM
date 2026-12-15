@@ -14,6 +14,7 @@ import {
   Printer,
   RotateCcw,
   Scissors,
+  Share2,
   SlidersHorizontal,
   Trash2,
   UtensilsCrossed,
@@ -50,6 +51,7 @@ import {
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../shared/PinchZoomSheetFrame';
 import { ProportionalDimensionSlider } from '../../shared/ProportionalDimensionSlider';
+import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -318,7 +320,7 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
   const [config, setConfig] = useState<RanchoConfig>(() => loadInitialRanchoConfig());
   const [activePage, setActivePage] = useState(0);
   const [bulkText, setBulkText] = useState('');
-  const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null);
+  const [exporting, setExporting] = useState<'pdf' | 'share' | 'png' | null>(null);
   const [importingFile, setImportingFile] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [fontsTick, setFontsTick] = useState(0);
@@ -490,29 +492,41 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
     },
   });
 
-  const handleDownloadPdf = async () => {
-    setExporting('pdf');
+  const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
+    setExporting(delivery === 'share' ? 'share' : 'pdf');
     setNotice(null);
     try {
       const blob = await generateRanchoPdfBlob(config);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `prismas-rancho-${config.items.length}x.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setNotice(`PDF gerado (${layout.pages.length} folha${layout.pages.length > 1 ? 's' : ''}).`);
-      void logActivity({
-        module: 'prismas',
-        action: 'export_pdf',
-        summary: `Exportou PDF de ${config.items.length} prisma(s) de rancho`,
-      });
+      const filename = `prismas-rancho-${config.items.length}x.pdf`;
+      const result = await deliverPdfBlob(
+        blob,
+        filename,
+        delivery,
+        `Prismas de Rancho (${config.items.length}x)`
+      );
+      if (result === 'shared') {
+        setNotice('PDF compartilhado.');
+      } else if (result === 'fallback-downloaded') {
+        setNotice('PDF baixado (compartilhamento nativo indisponível neste navegador).');
+      } else if (result === 'downloaded') {
+        setNotice(`PDF gerado (${layout.pages.length} folha${layout.pages.length > 1 ? 's' : ''}).`);
+      }
+      if (result !== 'cancelled') {
+        void logActivity({
+          module: 'prismas',
+          action: 'export_pdf',
+          summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF de ${config.items.length} prisma(s) de rancho`,
+        });
+      }
     } catch {
       setNotice('Erro ao gerar PDF.');
     } finally {
       setExporting(null);
     }
   };
+
+  const handleDownloadPdf = () => handleExportPdf('download');
+  const handleSharePdf = () => handleExportPdf('share');
 
   useEffect(() => {
     if (externalDownloadSignal && externalDownloadSignal > 0) {
@@ -802,6 +816,19 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
               </TabletRibbonButton>
               <TabletRibbonButton
                 disabled={exporting !== null}
+                onClick={handleSharePdf}
+                icon={
+                  exporting === 'share' ? (
+                    <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5 text-[#E5C17B]" />
+                  )
+                }
+              >
+                {exporting === 'share' ? 'Preparando...' : 'Compartilhar'}
+              </TabletRibbonButton>
+              <TabletRibbonButton
+                disabled={exporting !== null}
                 onClick={handleDownloadPng}
                 icon={
                   exporting === 'png' ? (
@@ -1067,23 +1094,39 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
             {/* Export / Print Actions */}
             <div className="pt-4 border-t border-white/8 space-y-2.5">
               <span className="siscom-field-label">Exportar</span>
-              <button
-                type="button"
-                disabled={exporting !== null}
-                onClick={handleDownloadPdf}
-                className="siscom-btn siscom-btn-primary w-full text-xs"
-              >
-                {exporting === 'pdf' ? (
-                  <SiscomSpinner className="w-3.5 h-3.5" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {exporting === 'pdf'
-                    ? 'Gerando...'
-                    : `Baixar PDF (${layout.pages.length} A4)`}
-                </span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={exporting !== null}
+                  onClick={handleDownloadPdf}
+                  className="siscom-btn siscom-btn-primary text-xs"
+                >
+                  {exporting === 'pdf' ? (
+                    <SiscomSpinner className="w-3.5 h-3.5" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {exporting === 'pdf'
+                      ? 'Gerando...'
+                      : `PDF (${layout.pages.length} A4)`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={exporting !== null}
+                  onClick={handleSharePdf}
+                  className="siscom-btn siscom-btn-gold text-xs"
+                >
+                  {exporting === 'share' ? (
+                    <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}</span>
+                </button>
+              </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <button

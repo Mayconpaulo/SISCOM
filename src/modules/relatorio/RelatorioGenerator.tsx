@@ -19,11 +19,13 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Share2,
   SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
 import { PinchZoomSheetFrame } from '../../shared/PinchZoomSheetFrame';
+import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -298,7 +300,7 @@ export const RelatorioGenerator: React.FC = () => {
   const [qObservacao, setQObservacao] = useState<string>('');
 
   const [showAdvancedModel, setShowAdvancedModel] = useState<boolean>(false);
-  const [exporting, setExporting] = useState<'pdf' | 'word' | null>(null);
+  const [exporting, setExporting] = useState<'pdf' | 'share' | 'word' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -830,36 +832,48 @@ export const RelatorioGenerator: React.FC = () => {
     setNotice('Relatório removido.');
   };
 
-  const handleDownloadPdf = async () => {
+  const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
     if (!activeDoc) return;
-    setExporting('pdf');
+    setExporting(delivery === 'share' ? 'share' : 'pdf');
     setNotice(null);
     try {
       const blob = await generateRelatorioPdfBlob(activeDoc);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
       const slug =
         activeDoc.periodoCabecalho
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-|-$/g, '') || 'semanal';
-      a.download = `relatorio-1bimec-${slug}-vertical.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setNotice('PDF A4 vertical gerado.');
-      void logActivity({
-        module: 'relatorio',
-        action: 'export_pdf',
-        summary: `Exportou PDF do relatório: ${activeDoc.title}`,
-        detail: `${activeDoc.diversosEventos.length} atividade(s)`,
-      });
+      const filename = `relatorio-1bimec-${slug}-vertical.pdf`;
+      const result = await deliverPdfBlob(
+        blob,
+        filename,
+        delivery,
+        `Relatório — ${activeDoc.title}`
+      );
+      if (result === 'shared') {
+        setNotice('PDF compartilhado.');
+      } else if (result === 'fallback-downloaded') {
+        setNotice('PDF baixado (compartilhamento nativo indisponível neste navegador).');
+      } else if (result === 'downloaded') {
+        setNotice('PDF A4 vertical gerado.');
+      }
+      if (result !== 'cancelled') {
+        void logActivity({
+          module: 'relatorio',
+          action: 'export_pdf',
+          summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF do relatório: ${activeDoc.title}`,
+          detail: `${activeDoc.diversosEventos.length} atividade(s)`,
+        });
+      }
     } catch {
       setNotice('Erro ao gerar PDF.');
     } finally {
       setExporting(null);
     }
   };
+
+  const handleDownloadPdf = () => handleExportPdf('download');
+  const handleSharePdf = () => handleExportPdf('share');
 
   const handleDownloadWord = async () => {
     if (!activeDoc) return;
@@ -1724,6 +1738,21 @@ export const RelatorioGenerator: React.FC = () => {
             <TabletRibbonButton
               variant="gold"
               disabled={exporting !== null}
+              onClick={handleSharePdf}
+              icon={
+                exporting === 'share' ? (
+                  <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                ) : (
+                  <Share2 className="w-3.5 h-3.5" />
+                )
+              }
+            >
+              {exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}
+            </TabletRibbonButton>
+
+            <TabletRibbonButton
+              variant="gold"
+              disabled={exporting !== null}
               onClick={handleDownloadWord}
               icon={
                 exporting === 'word' ? (
@@ -1937,41 +1966,58 @@ export const RelatorioGenerator: React.FC = () => {
           </div>
 
           {/* Export Buttons */}
-          <div className="grid grid-cols-3 gap-2 pt-0.5">
-            <button
-              type="button"
-              disabled={exporting !== null}
-              onClick={handleDownloadPdf}
-              className="siscom-btn siscom-btn-primary !min-h-[40px] !px-2.5 text-xs"
-            >
-              {exporting === 'pdf' ? (
-                <SiscomSpinner className="w-3.5 h-3.5" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              <span>{exporting === 'pdf' ? 'Gerando...' : 'PDF'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={exporting !== null}
-              onClick={handleDownloadWord}
-              className="siscom-btn siscom-btn-gold !min-h-[40px] !px-2.5 text-xs"
-            >
-              {exporting === 'word' ? (
-                <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-              ) : (
-                <FileText className="w-3.5 h-3.5" />
-              )}
-              <span>{exporting === 'word' ? 'Gerando...' : 'Word (.doc)'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="siscom-btn siscom-btn-secondary !min-h-[40px] !px-2.5 text-xs"
-            >
-              <Printer className="w-3.5 h-3.5 text-[#83B499]" />
-              <span>Imprimir</span>
-            </button>
+          <div className="space-y-2 pt-0.5">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={handleDownloadPdf}
+                className="siscom-btn siscom-btn-primary !min-h-[40px] !px-2.5 text-xs"
+              >
+                {exporting === 'pdf' ? (
+                  <SiscomSpinner className="w-3.5 h-3.5" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>{exporting === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={handleSharePdf}
+                className="siscom-btn siscom-btn-gold !min-h-[40px] !px-2.5 text-xs"
+              >
+                {exporting === 'share' ? (
+                  <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                ) : (
+                  <Share2 className="w-3.5 h-3.5" />
+                )}
+                <span>{exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={exporting !== null}
+                onClick={handleDownloadWord}
+                className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-2.5 text-xs"
+              >
+                {exporting === 'word' ? (
+                  <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+                ) : (
+                  <FileText className="w-3.5 h-3.5 text-[#E5C17B]" />
+                )}
+                <span>{exporting === 'word' ? 'Gerando...' : 'Word (.doc)'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-2.5 text-xs"
+              >
+                <Printer className="w-3.5 h-3.5 text-[#83B499]" />
+                <span>Imprimir</span>
+              </button>
+            </div>
           </div>
 
           <AnimatePresence>

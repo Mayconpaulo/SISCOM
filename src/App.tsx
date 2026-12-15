@@ -27,6 +27,7 @@ import {
   getScreenTitle,
   renderScreenContent,
   renderScreenIcon,
+  resetLazyModule,
 } from './modules/registry';
 import { EfetivoProvider } from './modules/efetivo/EfetivoContext';
 import { EfetivoFloatingWidget } from './modules/efetivo/EfetivoFloatingWidget';
@@ -534,9 +535,23 @@ function WorkspaceShell() {
             key={`${activeScreen}-${moduleResetTick}`}
             inline
             scopeLabel={getScreenTitle(activeScreen)}
-            onReset={() => setModuleResetTick((tick) => tick + 1)}
+            onReset={() => {
+              resetLazyModule(activeScreen);
+              setModuleResetTick((tick) => tick + 1);
+            }}
           >
-            {renderScreenContent(activeScreen)}
+            <React.Suspense
+              fallback={
+                <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 px-4 py-12">
+                  <SiscomSpinner className="w-6 h-6" tone="gold" />
+                  <span className="text-xs font-medium tracking-wide text-[#A6B5AC]">
+                    Abrindo {getScreenTitle(activeScreen)}...
+                  </span>
+                </div>
+              }
+            >
+              {renderScreenContent(activeScreen)}
+            </React.Suspense>
           </ErrorBoundary>
         </motion.div>
       ) : null}

@@ -12,6 +12,7 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Share2,
   Shield,
   Trash2,
   Type,
@@ -44,6 +45,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { extractCrachaDocumentData } from './documentoFileParser';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { fadeSlideVariants, UI_TRANSITION } from '../../shared/motion';
+import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
 import {
   useTabletCanvasBounds,
   WorkspaceSplitLayout,
@@ -246,7 +248,7 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
   const [documents, setDocuments] = useState<VaultDocument[]>(() => loadVaultDocuments());
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(() => (isTabletPortrait ? 100 : 85));
-  const [exporting, setExporting] = useState<'pdf' | 'word' | 'csv' | null>(null);
+  const [exporting, setExporting] = useState<'pdf' | 'share' | 'word' | 'csv' | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -356,31 +358,42 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
     );
   };
 
-  const handleDownloadPdf = async () => {
+  const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
     if (!activeTableDoc) return;
-    setExporting('pdf');
+    setExporting(delivery === 'share' ? 'share' : 'pdf');
     setNotice(null);
     try {
       const blob = await generateLandscapePdfBlob(activeTableDoc);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      const slug = activeTableDoc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'documento';
-      a.download = `${slug}-a4-horizontal.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setNotice('PDF gerado.');
-      void logActivity({
-        module: 'documentos',
-        action: 'export_pdf',
-        summary: `Exportou PDF do documento: ${activeTableDoc.title}`,
-      });
+      const slug =
+        activeTableDoc.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .slice(0, 40) || 'documento';
+      const filename = `${slug}-a4-horizontal.pdf`;
+      const result = await deliverPdfBlob(blob, filename, delivery, activeTableDoc.title);
+      if (result === 'shared') {
+        setNotice('PDF compartilhado.');
+      } else if (result === 'fallback-downloaded') {
+        setNotice('PDF baixado (compartilhamento nativo indisponível neste navegador).');
+      } else if (result === 'downloaded') {
+        setNotice('PDF gerado.');
+      }
+      if (result !== 'cancelled') {
+        void logActivity({
+          module: 'documentos',
+          action: 'export_pdf',
+          summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF do documento: ${activeTableDoc.title}`,
+        });
+      }
     } catch {
       setNotice('Erro ao gerar PDF.');
     } finally {
       setExporting(null);
     }
   };
+
+  const handleDownloadPdf = () => handleExportPdf('download');
+  const handleSharePdf = () => handleExportPdf('share');
 
   useEffect(() => {
     if (externalDownloadSignal && externalDownloadSignal > 0 && activeTableDoc) {
@@ -1145,6 +1158,21 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
               </TabletRibbonButton>
 
               <TabletRibbonButton
+                variant="gold"
+                disabled={exporting !== null}
+                onClick={handleSharePdf}
+                icon={
+                  exporting === 'share' ? (
+                    <SiscomSpinner tone="gold" className="w-3.5 h-3.5" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5" />
+                  )
+                }
+              >
+                {exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}
+              </TabletRibbonButton>
+
+              <TabletRibbonButton
                 disabled={exporting !== null}
                 onClick={handleDownloadWord}
                 icon={
@@ -1430,7 +1458,21 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
             ) : (
               <Download className="w-3.5 h-3.5" />
             )}
-            <span>{exporting === 'pdf' ? 'Gerando...' : 'PDF'}</span>
+            <span>{exporting === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={exporting !== null}
+            onClick={handleSharePdf}
+            className="siscom-btn siscom-btn-gold min-h-[42px] px-3 text-xs"
+          >
+            {exporting === 'share' ? (
+              <SiscomSpinner tone="gold" className="w-3.5 h-3.5" />
+            ) : (
+              <Share2 className="w-3.5 h-3.5" />
+            )}
+            <span>{exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}</span>
           </button>
 
           <button
