@@ -179,12 +179,8 @@ export const ProntoArmamentoEditor: React.FC<ProntoArmamentoEditorProps> = ({
         doc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48) || 'pronto-armamento';
       const filename = `${slug}-a4.pdf`;
       const result = await deliverPdfBlob(blob, filename, delivery, doc.title);
-      if (result === 'shared') {
-        setNotice('PDF compartilhado.');
-      } else if (result === 'fallback-downloaded') {
+      if (result === 'fallback-downloaded') {
         setNotice('PDF baixado (compartilhamento nativo indisponível neste navegador).');
-      } else if (result === 'downloaded') {
-        setNotice('PDF gerado.');
       }
       if (result !== 'cancelled') {
         void logActivity({
@@ -223,7 +219,6 @@ export const ProntoArmamentoEditor: React.FC<ProntoArmamentoEditorProps> = ({
       a.download = `${slug}.doc`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice('Word (.doc) exportado.');
       void logActivity({
         module: 'documentos',
         action: 'export_word',
@@ -248,7 +243,6 @@ export const ProntoArmamentoEditor: React.FC<ProntoArmamentoEditorProps> = ({
       a.download = `${slug}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice('CSV exportado.');
       void logActivity({
         module: 'documentos',
         action: 'export_csv',

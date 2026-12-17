@@ -304,7 +304,7 @@ export const CommanderImportReviewModal: React.FC<CommanderImportReviewModalProp
       onClick={(e) => {
         if (e.target === e.currentTarget && !isBusy) onClose();
       }}
-      className={`fixed inset-0 z-[115] flex items-center justify-center p-2 sm:p-4 ${SISCOM_MODAL_SCRIM_CLASS}`}
+      className={`fixed inset-0 z-[115] flex items-center justify-center p-2 sm:p-4 overscroll-contain ${SISCOM_MODAL_SCRIM_CLASS}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="commander-import-title"
@@ -326,7 +326,7 @@ export const CommanderImportReviewModal: React.FC<CommanderImportReviewModalProp
         animate="animate"
         exit="exit"
         onClick={(e) => e.stopPropagation()}
-        className="metal-elevated w-full max-w-6xl max-h-[92vh] rounded-2xl border border-white/15 shadow-2xl flex flex-col overflow-hidden"
+        className="metal-elevated w-full max-w-6xl max-h-[92dvh] rounded-2xl border border-white/15 shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-white/10 flex items-center justify-between gap-3 bg-white/[0.02] shrink-0">
@@ -361,7 +361,7 @@ export const CommanderImportReviewModal: React.FC<CommanderImportReviewModalProp
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
           {errorMsg && <SiscomAlert tone="error">{errorMsg}</SiscomAlert>}
 
           {/* Extraction Progress */}

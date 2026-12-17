@@ -5,6 +5,7 @@ import {
   SiscomAlert,
   SiscomModal,
   SiscomPulseButton,
+  nudgeRequiredField,
   useSavePulse,
 } from '../../../shared/ui';
 import {
@@ -89,27 +90,33 @@ export const CommanderFormModal: React.FC<CommanderFormModalProps> = ({
 
     if (!cleanName) {
       setErrorMsg('Informe o nome completo do comandante.');
+      nudgeRequiredField('#cmd-full-name');
       return null;
     }
     if (!cleanOm) {
       setErrorMsg('Informe a Organização Militar (OM) comandada.');
+      nudgeRequiredField('#cmd-om-name');
       return null;
     }
     if (!Number.isFinite(dayNum) || dayNum < 1 || dayNum > 31) {
       setErrorMsg('Informe um dia de aniversário válido (1 a 31).');
+      nudgeRequiredField('#cmd-birth-day');
       return null;
     }
     if (!Number.isFinite(monthNum) || monthNum < 1 || monthNum > 12) {
       setErrorMsg('Selecione um mês de aniversário válido.');
+      nudgeRequiredField('#cmd-birth-month');
       return null;
     }
     const maxDayForMonth = new Date(2024, monthNum, 0).getDate(); // leap year allows 29/02
     if (dayNum > maxDayForMonth) {
       setErrorMsg(`O mês selecionado possui no máximo ${maxDayForMonth} dias.`);
+      nudgeRequiredField('#cmd-birth-day');
       return null;
     }
     if (yearNum !== 0 && (!Number.isFinite(yearNum) || yearNum < 1900 || yearNum > 2100)) {
       setErrorMsg('Informe um ano de nascimento válido (4 dígitos) ou deixe em branco.');
+      nudgeRequiredField('#cmd-birth-year');
       return null;
     }
 
@@ -230,6 +237,7 @@ export const CommanderFormModal: React.FC<CommanderFormModalProps> = ({
               Nome completo <span className="text-red-400">*</span>
             </span>
             <input
+              id="cmd-full-name"
               type="text"
               required
               value={fullName}
@@ -245,6 +253,7 @@ export const CommanderFormModal: React.FC<CommanderFormModalProps> = ({
               Organização Militar (OM) que comanda <span className="text-red-400">*</span>
             </span>
             <input
+              id="cmd-om-name"
               type="text"
               required
               value={omName}
@@ -263,6 +272,7 @@ export const CommanderFormModal: React.FC<CommanderFormModalProps> = ({
               <label className="space-y-1">
                 <span className="block text-[10px] text-[#98A89F]">Dia</span>
                 <input
+                  id="cmd-birth-day"
                   type="number"
                   min={1}
                   max={31}
@@ -277,6 +287,7 @@ export const CommanderFormModal: React.FC<CommanderFormModalProps> = ({
               <label className="space-y-1">
                 <span className="block text-[10px] text-[#98A89F]">Mês</span>
                 <select
+                  id="cmd-birth-month"
                   value={birthMonth}
                   onChange={(e) => setBirthMonth(e.target.value)}
                   className="siscom-input !min-h-[40px] !px-2.5 text-sm"
@@ -292,6 +303,7 @@ export const CommanderFormModal: React.FC<CommanderFormModalProps> = ({
               <label className="space-y-1">
                 <span className="block text-[10px] text-[#98A89F]">Ano (opcional)</span>
                 <input
+                  id="cmd-birth-year"
                   type="number"
                   min={1900}
                   max={2100}

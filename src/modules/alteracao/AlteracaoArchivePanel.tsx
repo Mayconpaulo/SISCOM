@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../../core/auth/AuthContext';
 import {
   SiscomAlert,
+  SiscomDisclosure,
   SiscomHoldConfirmButton,
   SiscomLoadReveal,
   SiscomModal,
@@ -1378,11 +1379,16 @@ export const AlteracaoArchivePanel: React.FC<AlteracaoArchivePanelProps> = ({
             </div>
 
             {batchTargetDocs.length > 0 ? (
-              <details className="rounded-lg border border-white/[0.08] bg-[#0A110E]/45 p-2.5">
-                <summary className="cursor-pointer text-[11px] text-[#B8C6BE] hover:text-white select-none">
-                  Escolher quais alterações incluir ({batchSelectedDocs.length} de{' '}
-                  {batchTargetDocs.length})
-                </summary>
+              <SiscomDisclosure
+                className="rounded-lg border border-white/[0.08] bg-[#0A110E]/45 p-2.5"
+                summaryClassName="text-[11px] text-[#B8C6BE] hover:text-white transition-colors"
+                summary={
+                  <span>
+                    Escolher quais alterações incluir ({batchSelectedDocs.length} de{' '}
+                    {batchTargetDocs.length})
+                  </span>
+                }
+              >
                 <div className="mt-2 max-h-32 overflow-y-auto space-y-1 pr-1">
                   {batchTargetDocs.map((d) => {
                     const checked = !batchExcludedDocIds.has(d.id);
@@ -1409,7 +1415,7 @@ export const AlteracaoArchivePanel: React.FC<AlteracaoArchivePanelProps> = ({
                     );
                   })}
                 </div>
-              </details>
+              </SiscomDisclosure>
             ) : (
               <p className="text-xs text-[#98A89F] rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2">
                 Nenhuma alteração arquivada encontrada nesta pasta.

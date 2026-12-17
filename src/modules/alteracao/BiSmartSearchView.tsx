@@ -33,7 +33,14 @@ import {
   TabletRibbonRow,
 } from '../../shared/TabletRibbonPrimitives';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
-import { SiscomAlert, SiscomModal, SiscomSpinner } from '../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomDisclosure,
+  SiscomHoldConfirmButton,
+  SiscomModal,
+  SiscomSpinner,
+} from '../../shared/ui';
+import { useUndoToast } from '../../shared/UndoToastContext';
 import {
   FileDropOverlay,
   extractDroppedFiles,
@@ -141,6 +148,7 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
   onSendToEditor,
 }) => {
   const { account } = useAuth();
+  const { showUndo } = useUndoToast();
   const [military, setMilitary] = useState<BiSearchMilitaryProfile>({
     nomeCompleto: '',
     postoGraduacao: '',
@@ -363,10 +371,23 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
 
   const handleClearAll = () => {
     if (isSearching) return;
+    const prevFiles = queuedFiles;
+    const prevOccurrences = occurrences;
+    const prevDiscarded = discardedHomonyms;
+    const prevNotice = notice;
     setQueuedFiles([]);
     setOccurrences([]);
     setDiscardedHomonyms([]);
     setNotice(null);
+    showUndo({
+      message: 'Boletins e resultados da busca limpos.',
+      onUndo: () => {
+        setQueuedFiles(prevFiles);
+        setOccurrences(prevOccurrences);
+        setDiscardedHomonyms(prevDiscarded);
+        setNotice(prevNotice);
+      },
+    });
   };
 
   const handleCancelSearch = () => {
@@ -980,17 +1001,18 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
                   Incluir lista de militares ({listLineCount})
                 </span>
               </label>
-            <details className="text-xs">
-              <summary className="cursor-pointer text-[11px] text-[#98A89F] hover:text-[#E5C17B] select-none">
-                Visualizar / editar lista extraída
-              </summary>
+            <SiscomDisclosure
+              className="text-xs"
+              summaryClassName="text-[11px] text-[#98A89F] hover:text-[#E5C17B] transition-colors py-0.5"
+              summary={<span>Visualizar / editar lista extraída</span>}
+            >
               <textarea
                 value={occ.personnelListText}
                 onChange={(e) => updateOccurrence(occ.id, { personnelListText: e.target.value })}
                 rows={6}
                 className="siscom-input mt-2 w-full !py-2 !px-2.5 font-mono text-[11px] leading-relaxed resize-y"
               />
-            </details>
+            </SiscomDisclosure>
           </div>
         )}
 
@@ -1278,13 +1300,14 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
             onClose: () => setTabletDrawer(null),
             headerAction:
               queuedFiles.length > 0 && !isSearching ? (
-                <button
-                  type="button"
-                  onClick={handleClearAll}
-                  className="text-xs text-[#98A89F] hover:text-white hover:underline cursor-pointer"
-                >
-                  Limpar
-                </button>
+                <SiscomHoldConfirmButton
+                  onConfirm={handleClearAll}
+                  fillTone="danger"
+                  holdDurationMs={800}
+                  label="Segure: Limpar"
+                  holdingLabel="Limpando..."
+                  className="min-h-[28px] px-2.5 rounded-lg text-xs text-[#98A89F] hover:text-white border border-white/10 bg-white/[0.04]"
+                />
               ) : undefined,
             content: bulletinsQueueContent,
           }
@@ -1473,13 +1496,14 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
                   <span>Boletins ({queuedFiles.length})</span>
                 </span>
                 {queuedFiles.length > 0 && !isSearching && (
-                  <button
-                    type="button"
-                    onClick={handleClearAll}
-                    className="text-[11px] text-[#98A89F] hover:text-white hover:underline cursor-pointer"
-                  >
-                    Limpar
-                  </button>
+                  <SiscomHoldConfirmButton
+                    onConfirm={handleClearAll}
+                    fillTone="danger"
+                    holdDurationMs={800}
+                    label="Segure: Limpar"
+                    holdingLabel="Limpando..."
+                    className="min-h-[26px] px-2 rounded-md text-[11px] text-[#98A89F] hover:text-white border border-white/10 bg-white/[0.03]"
+                  />
                 )}
               </div>
 
@@ -1715,13 +1739,11 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
 
           {/* Discarded Homonyms Audit Trail */}
           {discardedHomonyms.length > 0 && (
-            <details className="metal-surface rounded-xl p-3.5 group">
-              <summary className="cursor-pointer list-none flex items-center justify-between gap-2 text-xs text-[#98A89F] hover:text-[#E8EEEA] select-none">
-                <span>
-                  Descartados ({discardedHomonyms.length})
-                </span>
-                <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" />
-              </summary>
+            <SiscomDisclosure
+              className="metal-surface rounded-xl p-3.5"
+              summaryClassName="text-xs text-[#98A89F] hover:text-[#E8EEEA] transition-colors"
+              summary={<span>Descartados ({discardedHomonyms.length})</span>}
+            >
               <div className="mt-3 pt-2.5 border-t border-white/[0.08] space-y-1.5">
                 {discardedHomonyms.map((h) => (
                   <div
@@ -1740,7 +1762,7 @@ export const BiSmartSearchView: React.FC<BiSmartSearchViewProps> = ({
                   </div>
                 ))}
               </div>
-            </details>
+            </SiscomDisclosure>
           )}
         </div>
       </WorkspaceSplitLayout>

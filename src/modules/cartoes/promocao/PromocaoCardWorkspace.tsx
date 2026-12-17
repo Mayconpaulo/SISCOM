@@ -45,11 +45,14 @@ import {
 } from '../../../shared/WorkspaceSplitLayout';
 import {
   SiscomAlert,
+  SiscomHoldConfirmButton,
+  SiscomPreviewSheetTransition,
   SiscomProgressButton,
   SiscomRangeSlider,
   SiscomSegmentedTabs,
   SiscomSpinner,
 } from '../../../shared/ui';
+import { useSiscomToast } from '../../../shared/UndoToastContext';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 import { CARTOES_ASSETS } from '../shared/cartoesAssets';
 import { CommanderSignatureControls } from '../shared/CommanderSignatureControls';
@@ -765,8 +768,11 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
       commanderTitle: config.commanderTitle,
     });
 
+  const { showToast, showUndo } = useSiscomToast();
+
   const showBatchToast = (msg: string) => {
     setBatchFeedback(msg);
+    showToast({ message: msg, tone: 'success' });
     window.setTimeout(() => {
       setBatchFeedback((prev) => (prev === msg ? null : prev));
     }, 4500);
@@ -992,6 +998,8 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
       });
     });
 
+    const previousCards = config.cards;
+    const previousSelectedId = selectedCardId;
     setConfig((prev) => {
       const nextCards = mode === 'replace' ? newCards : [...prev.cards, ...newCards];
       return { ...prev, cards: nextCards };
@@ -1001,13 +1009,25 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
       if (mode === 'replace') setActivePageIndex(0);
     }
     setQuickPasteText('');
-    showBatchToast(
-      `${newCards.length} cartão(ões) ${mode === 'replace' ? 'gerados' : 'adicionados'} a partir da lista colada.`
-    );
+    if (mode === 'replace' && previousCards.length > 0) {
+      showUndo({
+        message: `Lista substituída (${newCards.length} cartão(ões)).`,
+        onUndo: () => {
+          setConfig((prev) => ({ ...prev, cards: previousCards }));
+          setSelectedCardId(previousSelectedId);
+        },
+      });
+    } else {
+      showBatchToast(
+        `${newCards.length} cartão(ões) ${mode === 'replace' ? 'gerados' : 'adicionados'} a partir da lista colada.`
+      );
+    }
   };
 
   // File import handler (PDF, Word, LibreOffice, Excel, CSV, TXT, Images)
   const applyImportedResult = (result: PromocaoFileImportResult, mode: 'replace' | 'append') => {
+    const previousCards = config.cards;
+    const previousSelectedId = selectedCardId;
     setConfig((prev) => {
       const nextCards = mode === 'replace' ? result.cards : [...prev.cards, ...result.cards];
       return { ...prev, cards: nextCards };
@@ -1027,6 +1047,15 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
       `${result.cards.length} cartão(ões) importado(s) de "${result.fileName}" (${sheetCount} folha(s) A4).`
     );
     setPendingImport(null);
+    if (mode === 'replace' && previousCards.length > 0) {
+      showUndo({
+        message: `Lista substituída por "${result.fileName}".`,
+        onUndo: () => {
+          setConfig((prev) => ({ ...prev, cards: previousCards }));
+          setSelectedCardId(previousSelectedId);
+        },
+      });
+    }
   };
 
   const handleUploadFile = async (file: File) => {
@@ -1504,14 +1533,16 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
           >
             Adicionar à lista
           </button>
-          <button
-            type="button"
+          <SiscomHoldConfirmButton
             disabled={!quickPasteText.trim()}
-            onClick={() => handleImportQuickPaste('replace')}
-            className="siscom-btn siscom-btn-primary !min-h-[34px] text-xs disabled:opacity-40 cursor-pointer"
-          >
-            Substituir lista
-          </button>
+            onConfirm={() => handleImportQuickPaste('replace')}
+            fillTone="gold"
+            holdDurationMs={800}
+            label="Segure: Substituir"
+            holdingLabel="Substituindo..."
+            className="siscom-btn siscom-btn-gold !min-h-[34px] text-xs"
+            title="Segure para substituir toda a lista atual"
+          />
         </div>
       </div>
 
@@ -1625,13 +1656,15 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
             {pendingImport.cards.length} militar(es) encontrados em "{pendingImport.fileName}". Como deseja importar?
           </p>
           <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => applyImportedResult(pendingImport, 'replace')}
-              className="siscom-btn siscom-btn-primary !min-h-[34px] text-xs cursor-pointer"
-            >
-              Substituir lista
-            </button>
+            <SiscomHoldConfirmButton
+              onConfirm={() => applyImportedResult(pendingImport, 'replace')}
+              fillTone="gold"
+              holdDurationMs={800}
+              label="Segure: Substituir"
+              holdingLabel="Substituindo..."
+              className="siscom-btn siscom-btn-gold !min-h-[34px] text-xs"
+              title="Segure para substituir toda a lista atual"
+            />
             <button
               type="button"
               onClick={() => applyImportedResult(pendingImport, 'append')}
@@ -2406,17 +2439,19 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
             maxWidthClass="max-w-[680px]"
             className="rounded-xl shadow-2xl border border-white/10 bg-white"
           >
-            <PromocaoA4SheetSvg
-              config={config}
-              pageCards={activePageCards}
-              pageIndex={safePageIndex}
-              selectedCardId={selectedCard.id}
-              onSelectCard={(id) => {
-                setSelectedCardId(id);
-                setRightTab('individual');
-              }}
-              idPrefix="promo-screen"
-            />
+            <SiscomPreviewSheetTransition transitionKey={safePageIndex} className="w-full">
+              <PromocaoA4SheetSvg
+                config={config}
+                pageCards={activePageCards}
+                pageIndex={safePageIndex}
+                selectedCardId={selectedCard.id}
+                onSelectCard={(id) => {
+                  setSelectedCardId(id);
+                  setRightTab('individual');
+                }}
+                idPrefix="promo-screen"
+              />
+            </SiscomPreviewSheetTransition>
           </PinchZoomSheetFrame>
         </div>
 

@@ -31,6 +31,7 @@ import {
   SiscomModal,
   SiscomPulseButton,
   SiscomSpinner,
+  nudgeRequiredField,
 } from '../../shared/ui';
 import {
   FileDropOverlay,
@@ -454,12 +455,16 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
     if (!form.title.trim()) {
       setStep(0);
       setValidationError('Informe o título da atividade.');
+      window.requestAnimationFrame(() => nudgeRequiredField('#agenda-title'));
       return;
     }
 
     if (!form.startDate || !form.endDate) {
       setStep(0);
       setValidationError('Informe as datas de início e término.');
+      window.requestAnimationFrame(() =>
+        nudgeRequiredField(!form.startDate ? '#agenda-start-date' : '#agenda-end-date')
+      );
       return;
     }
 
@@ -467,6 +472,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
       if (form.endDate < form.startDate) {
         setStep(0);
         setValidationError('A data de término não pode ser anterior à data de início.');
+        window.requestAnimationFrame(() => nudgeRequiredField('#agenda-end-date'));
         return;
       }
     } else {
@@ -475,11 +481,13 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
       if (Number.isNaN(startIso.getTime()) || Number.isNaN(endIso.getTime())) {
         setStep(0);
         setValidationError('Horário informado é inválido.');
+        window.requestAnimationFrame(() => nudgeRequiredField('#agenda-start-time'));
         return;
       }
       if (endIso <= startIso) {
         setStep(0);
         setValidationError('O horário de término deve ser posterior ao início.');
+        window.requestAnimationFrame(() => nudgeRequiredField('#agenda-end-time'));
         return;
       }
     }
@@ -924,7 +932,7 @@ export const AgendaEventModal: React.FC<AgendaEventModalProps> = ({
                       </div>
 
                       {showGuestDropdown && filteredContacts.length > 0 && (
-                        <div className="absolute left-0 right-0 z-30 rounded-xl border border-white/14 bg-[#0D1310]/96 backdrop-blur-xl shadow-2xl overflow-hidden divide-y divide-white/[0.06] max-h-48 overflow-y-auto">
+                        <div className="absolute left-0 right-0 z-30 rounded-xl border border-white/14 bg-[#0D1310]/96 backdrop-blur-xl shadow-2xl overflow-x-hidden divide-y divide-white/[0.06] max-h-48 overflow-y-auto">
                           {filteredContacts.map((contact) => (
                             <button
                               key={contact.email}

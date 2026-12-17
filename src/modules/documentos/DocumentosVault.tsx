@@ -62,9 +62,11 @@ import {
   ElasticScrollContainer,
   SiscomActionMenu,
   SiscomAlert,
+  SiscomHoldConfirmButton,
   SiscomProgressButton,
   SiscomSpinner,
 } from '../../shared/ui';
+import { useUndoToast } from '../../shared/UndoToastContext';
 import { logActivity } from '../../core/audit/activityLogger';
 import {
   FileDropOverlay,
@@ -245,6 +247,7 @@ export interface DocumentosVaultProps {
 }
 
 export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownloadSignal }) => {
+  const { showUndo } = useUndoToast();
   const isTabletPortrait = useTabletPortrait();
   const [documents, setDocuments] = useState<VaultDocument[]>(() => loadVaultDocuments());
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
@@ -372,12 +375,8 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
           .slice(0, 40) || 'documento';
       const filename = `${slug}-a4-horizontal.pdf`;
       const result = await deliverPdfBlob(blob, filename, delivery, activeTableDoc.title);
-      if (result === 'shared') {
-        setNotice('PDF compartilhado.');
-      } else if (result === 'fallback-downloaded') {
+      if (result === 'fallback-downloaded') {
         setNotice('PDF baixado (compartilhamento nativo indisponível neste navegador).');
-      } else if (result === 'downloaded') {
-        setNotice('PDF gerado.');
       }
       if (result !== 'cancelled') {
         void logActivity({
@@ -416,7 +415,6 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
       a.download = `${slug}.doc`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice('Word (.doc) exportado.');
       void logActivity({
         module: 'documentos',
         action: 'export_word',
@@ -441,7 +439,6 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
       a.download = `${slug}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice('CSV exportado.');
       void logActivity({
         module: 'documentos',
         action: 'export_csv',
@@ -591,7 +588,7 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
   // ==================== FOLDER VIEW ====================
   if (!activeDoc) {
     return (
-      <ElasticScrollContainer className="flex-1 min-h-0 w-full lg:overflow-y-auto">
+      <ElasticScrollContainer className="workspace-scroll-pane flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden">
       <FileDropOverlay
         visible={isDraggingFiles}
         title="Solte os arquivos para importar"
@@ -851,9 +848,28 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
 
   const handleRestoreBuiltIn = () => {
     if (!activeDoc.isBuiltIn) return;
+    const previousDoc = activeDoc;
     const restored = createDefaultRelacaoDocument();
     updateActiveDoc(() => restored);
     setNotice('Padrão restaurado.');
+    showUndo({
+      message: 'Documento restaurado ao padrão.',
+      onUndo: () => {
+        updateActiveDoc(() => previousDoc);
+        setNotice('Alterações anteriores restauradas.');
+      },
+    });
+  };
+
+  const handleClearFilledCells = () => {
+    const previousCells = { ...activeDoc.cellValues };
+    updateActiveDoc((d) => ({ ...d, cellValues: {} }));
+    showUndo({
+      message: 'Células preenchidas limpas.',
+      onUndo: () => {
+        updateActiveDoc((d) => ({ ...d, cellValues: previousCells }));
+      },
+    });
   };
 
   const activeTabletDrawer: TabletWorkspaceDrawer | null = (() => {
@@ -1254,12 +1270,16 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
               </TabletRibbonButton>
 
               {Object.keys(activeDoc.cellValues).length > 0 && (
-                <TabletRibbonButton
-                  onClick={() => updateActiveDoc((d) => ({ ...d, cellValues: {} }))}
-                  icon={<Eraser className="w-3.5 h-3.5 text-[#83B499]" />}
-                >
-                  Limpar células
-                </TabletRibbonButton>
+                <SiscomHoldConfirmButton
+                  onConfirm={handleClearFilledCells}
+                  fillTone="danger"
+                  holdDurationMs={850}
+                  icon={<Eraser className="w-3.5 h-3.5" />}
+                  label="Limpar células"
+                  holdingLabel="Limpando..."
+                  className="siscom-btn siscom-btn-danger !min-h-[34px] !px-2.5 text-xs"
+                  title="Segure para limpar todas as células preenchidas"
+                />
               )}
             </TabletRibbonGroup>
           </TabletRibbonRow>
@@ -1277,14 +1297,16 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
           </button>
 
           {activeDoc.isBuiltIn && (
-            <button
-              type="button"
-              onClick={handleRestoreBuiltIn}
+            <SiscomHoldConfirmButton
+              onConfirm={handleRestoreBuiltIn}
+              fillTone="danger"
+              holdDurationMs={900}
+              icon={<RotateCcw className="w-3.5 h-3.5 text-[#83B499]" />}
+              label="Segure: Padrão"
+              holdingLabel="Restaurando..."
               className="siscom-btn siscom-btn-secondary min-h-[38px] px-3 text-[11px]"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-[#83B499]" />
-              <span>Padrão</span>
-            </button>
+              title="Segure para restaurar o modelo padrão"
+            />
           )}
         </div>
 
@@ -1578,13 +1600,16 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
               </div>
 
               {Object.keys(activeDoc.cellValues).length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => updateActiveDoc((d) => ({ ...d, cellValues: {} }))}
-                  className="siscom-btn siscom-btn-secondary w-full !min-h-[36px] text-xs text-[#B8B3A6]"
-                >
-                  Limpar células preenchidas
-                </button>
+                <SiscomHoldConfirmButton
+                  onConfirm={handleClearFilledCells}
+                  fillTone="danger"
+                  holdDurationMs={850}
+                  icon={<Eraser className="w-3.5 h-3.5" />}
+                  label="Segure: Limpar células"
+                  holdingLabel="Limpando..."
+                  className="siscom-btn siscom-btn-danger w-full !min-h-[36px] text-xs"
+                  title="Segure para limpar todas as células preenchidas"
+                />
               )}
             </div>
 

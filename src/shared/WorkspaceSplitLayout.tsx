@@ -263,7 +263,7 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
                     </button>
                   </div>
                 </div>
-                <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain">
+                <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto overscroll-contain">
                   {tabletDrawer.content}
                 </div>
               </motion.div>

@@ -1578,6 +1578,52 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   user-select: none;
 }
 
+/* Gentle Required Field Validation Nudge (2.5px micro-oscillation + border highlight) */
+@keyframes siscom-field-nudge-kf {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  18% {
+    transform: translate3d(-2.5px, 0, 0);
+  }
+  38% {
+    transform: translate3d(2.5px, 0, 0);
+  }
+  58% {
+    transform: translate3d(-1.5px, 0, 0);
+  }
+  78% {
+    transform: translate3d(1px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.siscom-field-nudge {
+  border-color: rgba(236, 139, 128, 0.82) !important;
+  box-shadow: 0 0 0 2.5px rgba(236, 139, 128, 0.22) !important;
+  animation: siscom-field-nudge-kf 260ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+/* Stackable Toast Countdown Bar (GPU-composited & pause-resumable via animation-play-state) */
+@keyframes siscom-toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.siscom-toast-countdown-bar {
+  transform-origin: left center;
+  animation-name: siscom-toast-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1589,8 +1635,19 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
 
   .siscom-shimmer::after,
   .siscom-btn-progress-sweep::before,
-  .siscom-btn-progress-bar-fill {
+  .siscom-btn-progress-bar-fill,
+  .siscom-toast-countdown-bar {
     animation: none !important;
+  }
+
+  .siscom-shimmer::after,
+  .siscom-btn-progress-sweep::before,
+  .siscom-btn-progress-bar-fill {
     display: none !important;
   }
+
+  .siscom-field-nudge {
+    animation: none !important;
+  }
 }
+

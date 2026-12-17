@@ -41,11 +41,15 @@ import {
 import { fadeSlideVariants, stepSlideVariants } from '../../shared/motion';
 import {
   SiscomAlert,
+  SiscomCollapsible,
   SiscomHoldConfirmButton,
+  SiscomPreviewSheetTransition,
   SiscomProgressButton,
   SiscomSegmentedTabs,
   SiscomSpinner,
+  nudgeRequiredField,
 } from '../../shared/ui';
+import { useSiscomToast } from '../../shared/UndoToastContext';
 import { logActivity } from '../../core/audit/activityLogger';
 import {
   type ComSocProvidenciaItem,
@@ -332,6 +336,7 @@ export const RelatorioGenerator: React.FC = () => {
   const [exporting, setExporting] = useState<'pdf' | 'share' | 'word' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const { showToast, showUndo } = useSiscomToast();
 
   const visibleWeekPeriods = useMemo(
     () => getRelatorioWeekPeriods(weekWindowStartOffset, WEEK_WINDOW_SIZE),
@@ -658,6 +663,7 @@ export const RelatorioGenerator: React.FC = () => {
     const reportText = newProvReportText.trim().slice(0, 200);
     if (!label) {
       setProvError('Informe o nome da providência.');
+      nudgeRequiredField('#rel-new-prov-label');
       return;
     }
     if (providenciaCatalog.length >= 40) {
@@ -666,6 +672,7 @@ export const RelatorioGenerator: React.FC = () => {
     }
     if (providenciaCatalog.some((item) => item.label.toLowerCase() === label.toLowerCase())) {
       setProvError('Já existe uma providência com esse nome.');
+      nudgeRequiredField('#rel-new-prov-label');
       return;
     }
 
@@ -682,6 +689,7 @@ export const RelatorioGenerator: React.FC = () => {
     setProvError(null);
     setFormError(null);
     setNotice('Providência adicionada e salva para futuras atividades.');
+    showToast({ message: `Providência "${label}" salva na lista.`, tone: 'success' });
   };
 
   const handleStartEditProvidencia = (item: ComSocProvidenciaItem) => {
@@ -736,6 +744,8 @@ export const RelatorioGenerator: React.FC = () => {
   };
 
   const handleRemoveProvidencia = (item: ComSocProvidenciaItem) => {
+    const previousCatalog = [...providenciaCatalog];
+    const wasSelected = qProvidencias.includes(item.label);
     const updatedCatalog = providenciaCatalog.filter((entry) => entry.id !== item.id);
     persistProvidenciaCatalog(updatedCatalog);
     setQProvidencias((prev) => prev.filter((p) => p !== item.label));
@@ -744,15 +754,33 @@ export const RelatorioGenerator: React.FC = () => {
     }
     setProvError(null);
     setNotice('Providência removida da lista salva.');
+    showUndo({
+      message: `Providência "${item.label}" removida.`,
+      onUndo: () => {
+        persistProvidenciaCatalog(previousCatalog);
+        if (wasSelected) {
+          setQProvidencias((prev) => (prev.includes(item.label) ? prev : [...prev, item.label]));
+        }
+        setNotice(`Providência "${item.label}" restaurada.`);
+      },
+    });
   };
 
   const handleRestoreDefaultProvidencias = () => {
+    const previousCatalog = [...providenciaCatalog];
     persistProvidenciaCatalog(getDefaultProvidenciasCatalog());
     handleCancelEditProvidencia();
     setAddingProvidenciaInline(false);
     setNewProvLabel('');
     setNewProvReportText('');
     setNotice('Lista padrão de providências restaurada.');
+    showUndo({
+      message: 'Lista padrão de providências restaurada.',
+      onUndo: () => {
+        persistProvidenciaCatalog(previousCatalog);
+        setNotice('Lista anterior de providências restaurada.');
+      },
+    });
   };
 
   const handlePickPeriodInWizard = (headerLabel: string) => {
@@ -835,6 +863,8 @@ export const RelatorioGenerator: React.FC = () => {
     const err = validateStep(wizardStep);
     if (err) {
       setFormError(err);
+      if (wizardStep === 'date') nudgeRequiredField('#rel-q-data');
+      else if (wizardStep === 'event') nudgeRequiredField('#rel-q-evento');
       return;
     }
     setFormError(null);
@@ -877,6 +907,10 @@ export const RelatorioGenerator: React.FC = () => {
       if (err) {
         setFormError(err);
         setWizardStep(step.id);
+        window.requestAnimationFrame(() => {
+          if (step.id === 'date') nudgeRequiredField('#rel-q-data');
+          else if (step.id === 'event') nudgeRequiredField('#rel-q-evento');
+        });
         return;
       }
     }
@@ -984,6 +1018,8 @@ export const RelatorioGenerator: React.FC = () => {
   };
 
   const handleDeleteCurrentReport = () => {
+    const previousState = state;
+    const deletedDoc = activeDoc;
     if (state.reports.length <= 1) {
       const fresh = createDefaultRelatorioDocument({ id: sanitizeRelatorioId(activeDoc.id) });
       setState({ reports: [fresh], activeId: fresh.id });
@@ -994,6 +1030,15 @@ export const RelatorioGenerator: React.FC = () => {
       setWizardOpen(true);
       resetWizardFields();
       setNotice('Relatório limpo.');
+      showUndo({
+        message: 'Relatório limpo.',
+        onUndo: () => {
+          setState(previousState);
+          persistDocImmediate(deletedDoc);
+          setWizardOpen(false);
+          setNotice('Relatório anterior restaurado.');
+        },
+      });
       return;
     }
     const idToDelete = activeDoc.id;
@@ -1014,6 +1059,15 @@ export const RelatorioGenerator: React.FC = () => {
     setNewReportPeriodo(remaining[0].periodoCabecalho);
     setWizardOpen(isEmpty);
     setNotice('Relatório removido.');
+    showUndo({
+      message: 'Relatório removido.',
+      onUndo: () => {
+        setState(previousState);
+        persistDocImmediate(deletedDoc);
+        setWizardOpen(false);
+        setNotice('Relatório restaurado.');
+      },
+    });
   };
 
   const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
@@ -1034,12 +1088,8 @@ export const RelatorioGenerator: React.FC = () => {
         delivery,
         `Relatório — ${activeDoc.title}`
       );
-      if (result === 'shared') {
-        setNotice('PDF compartilhado.');
-      } else if (result === 'fallback-downloaded') {
+      if (result === 'fallback-downloaded') {
         setNotice('PDF baixado (compartilhamento nativo indisponível neste navegador).');
-      } else if (result === 'downloaded') {
-        setNotice('PDF A4 vertical gerado.');
       }
       if (result !== 'cancelled') {
         void logActivity({
@@ -1076,7 +1126,6 @@ export const RelatorioGenerator: React.FC = () => {
       a.download = `relatorio-1bimec-${slug}-vertical.doc`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice('Word (.doc) A4 vertical exportado.');
       void logActivity({
         module: 'relatorio',
         action: 'export_word',
@@ -1517,6 +1566,7 @@ export const RelatorioGenerator: React.FC = () => {
                           </button>
                         </div>
                         <input
+                          id="rel-new-prov-label"
                           type="text"
                           autoFocus
                           maxLength={80}
@@ -2215,14 +2265,15 @@ export const RelatorioGenerator: React.FC = () => {
             </TabletRibbonButton>
 
             {state.reports.length > 0 && (
-              <TabletRibbonIconButton
-                onClick={handleDeleteCurrentReport}
-                aria-label="Limpar ou remover este relatório"
-                title="Limpar ou remover este relatório"
-                className="!text-red-300 hover:!bg-red-950/60"
-              >
-                <Trash2 className="w-4 h-4" />
-              </TabletRibbonIconButton>
+              <SiscomHoldConfirmButton
+                onConfirm={handleDeleteCurrentReport}
+                iconOnly
+                holdDurationMs={900}
+                icon={<Trash2 className="w-4 h-4" />}
+                aria-label="Segure para limpar ou remover este relatório"
+                title="Segure para limpar ou remover este relatório"
+                className="siscom-btn siscom-btn-danger !min-h-[34px] !min-w-[34px] !px-2 shrink-0"
+              />
             )}
           </TabletRibbonGroup>
 
@@ -2387,15 +2438,15 @@ export const RelatorioGenerator: React.FC = () => {
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={handleDeleteCurrentReport}
-                title="Limpar ou remover este relatório"
-                aria-label="Limpar ou remover este relatório"
+              <SiscomHoldConfirmButton
+                onConfirm={handleDeleteCurrentReport}
+                iconOnly
+                holdDurationMs={900}
+                icon={<Trash2 className="w-3.5 h-3.5" />}
+                title="Segure para limpar ou remover este relatório"
+                aria-label="Segure para limpar ou remover este relatório"
                 className="siscom-btn siscom-btn-danger !min-h-[40px] !w-10 !px-0 shrink-0"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              />
             </div>
           )}
 
@@ -2681,27 +2732,20 @@ export const RelatorioGenerator: React.FC = () => {
         <section className="metal-surface rounded-xl overflow-hidden">
           <button
             type="button"
+            aria-expanded={showAdvancedModel}
             onClick={() => setShowAdvancedModel((v) => !v)}
-            className="w-full min-h-[44px] px-4 py-3 flex items-center justify-between gap-2 text-xs font-medium text-[#C6D4CC] hover:text-white transition-colors text-left"
+            className="w-full min-h-[44px] px-4 py-3 flex items-center justify-between gap-2 text-xs font-medium text-[#C6D4CC] hover:text-white transition-colors text-left cursor-pointer"
           >
             <span>Textos fixos do modelo</span>
-            {showAdvancedModel ? (
-              <ChevronUp className="w-4 h-4 text-[#98A89F] shrink-0" />
-            ) : (
-              <ChevronDown className="w-4 h-4 text-[#98A89F] shrink-0" />
-            )}
+            <ChevronDown
+              className={`w-4 h-4 text-[#98A89F] shrink-0 transition-transform duration-200 ${
+                showAdvancedModel ? 'rotate-180' : ''
+              }`}
+            />
           </button>
 
-          <AnimatePresence initial={false}>
-            {showAdvancedModel && (
-              <motion.div
-                key="advanced-model"
-                variants={fadeSlideVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                className="px-4 pb-4 pt-3 border-t border-white/8 space-y-3"
-              >
+          <SiscomCollapsible open={showAdvancedModel}>
+            <div className="px-4 pb-4 pt-3 border-t border-white/8 space-y-3">
                 <div className="space-y-1.5">
                   <label htmlFor="adv-periodo" className="siscom-field-label !text-[11px]">
                     Período no cabeçalho
@@ -2804,26 +2848,37 @@ export const RelatorioGenerator: React.FC = () => {
 
                 <SiscomHoldConfirmButton
                   onConfirm={() => {
+                    const previousDoc = activeDoc;
                     const fresh = createDefaultRelatorioDocument({
                       id: activeDoc.id,
                       diversosEventos: activeDoc.diversosEventos,
                     });
                     updateActiveReport(() => fresh, 'immediate');
                     setNotice('Campos do modelo restaurados.');
+                    showUndo({
+                      message: 'Campos do modelo restaurados.',
+                      onUndo: () => {
+                        updateActiveReport(() => previousDoc, 'immediate');
+                        setNotice('Campos anteriores restaurados.');
+                      },
+                    });
                   }}
                   icon={<RotateCcw className="w-3.5 h-3.5" />}
                   label="Segure para restaurar padrão"
                   holdingLabel="Solte para cancelar"
                   className="siscom-btn siscom-btn-danger w-full !min-h-[38px] text-xs"
                 />
-              </motion.div>
-            )}
-          </AnimatePresence>
+              </div>
+          </SiscomCollapsible>
         </section>
         </div>
       }
     >
       <div className="w-full min-h-full flex flex-col items-center print-wrapper">
+        <SiscomPreviewSheetTransition
+          transitionKey={activeDoc.id}
+          className="w-full flex flex-col items-center print-wrapper"
+        >
         <PinchZoomSheetFrame
           maxWidthClass="max-w-[740px]"
           className="rounded-xl shadow-2xl border border-white/10 bg-white"
@@ -3242,6 +3297,7 @@ export const RelatorioGenerator: React.FC = () => {
               </div>
             </div>
         </PinchZoomSheetFrame>
+        </SiscomPreviewSheetTransition>
       </div>
     </WorkspaceSplitLayout>
   );

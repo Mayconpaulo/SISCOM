@@ -89,7 +89,7 @@ export const EfetivoOriginPopup: React.FC<EfetivoOriginPopupProps> = ({
               onClose();
             }
           }}
-          className={`no-print fixed inset-0 ${zIndexClass} flex items-center justify-center p-3 sm:p-4 ${SISCOM_MODAL_SCRIM_CLASS}`}
+          className={`no-print fixed inset-0 ${zIndexClass} flex items-start justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain ${SISCOM_MODAL_SCRIM_CLASS}`}
         >
           <motion.div
             key="efetivo-origin-popup-panel"
@@ -122,7 +122,7 @@ export const EfetivoOriginPopup: React.FC<EfetivoOriginPopupProps> = ({
               },
             }}
             onClick={(e) => e.stopPropagation()}
-            className="metal-elevated w-full max-w-lg max-h-[86dvh] overflow-y-auto rounded-2xl border border-[#D8B46E]/40 p-4 space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.82)] will-change-transform"
+            className="metal-elevated w-full max-w-lg max-h-[86dvh] overflow-y-auto rounded-2xl border border-[#D8B46E]/40 p-4 space-y-3 shadow-[0_24px_64px_rgba(0,0,0,0.82)] my-auto"
           >
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
               <div className="min-w-0">

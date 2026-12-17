@@ -5,7 +5,7 @@ import {
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
-  persistentSingleTabManager,
+  persistentMultipleTabManager,
 } from 'firebase/firestore';
 import firebaseConfig from '../../../firebase-applet-config.json';
 
@@ -17,21 +17,32 @@ function createFirestoreInstance(): Firestore {
       return initializeFirestore(
         app,
         {
-          experimentalAutoDetectLongPolling: true,
+          // Força long-polling HTTP em vez de streaming WebChannel chunked,
+          // evitando falhas [code=unavailable] atrás de proxies, firewalls,
+          // VPNs ou iframes de preview.
+          experimentalForceLongPolling: true,
           // Modo offline: o Firestore guarda uma cópia dos dados no aparelho
-          // (IndexedDB). As leituras e as escritas passam a funcionar sem
-          // internet e sincronizam sozinhas quando a internet volta. Só uma
-          // aba por vez usa o cache persistente; as outras abas caem para o
-          // cache em memória. Se o cache persistente não puder ser ligado
-          // (ex.: armazenamento bloqueado), cai para getFirestore abaixo.
+          // (IndexedDB) com suporte a múltiplas abas simultâneas. Se o cache
+          // persistente não puder ser ligado (ex.: armazenamento bloqueado),
+          // cai para cache em memória mantendo long-polling ativo.
           localCache: persistentLocalCache({
-            tabManager: persistentSingleTabManager(undefined),
+            tabManager: persistentMultipleTabManager(),
           }),
         },
         firebaseConfig.firestoreDatabaseId
       );
     } catch {
-      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      try {
+        return initializeFirestore(
+          app,
+          {
+            experimentalForceLongPolling: true,
+          },
+          firebaseConfig.firestoreDatabaseId
+        );
+      } catch {
+        return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      }
     }
   }
   return getFirestore(app, firebaseConfig.firestoreDatabaseId);

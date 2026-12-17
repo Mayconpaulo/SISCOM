@@ -27,8 +27,10 @@ import {
   SiscomProgressButton,
   SiscomPulseButton,
   SiscomSegmentedTabs,
+  nudgeRequiredField,
   useSavePulse,
 } from '../../shared/ui';
+import { useSiscomToast } from '../../shared/UndoToastContext';
 import { fadeSlideVariants, UI_TRANSITION } from '../../shared/motion';
 import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
 import {
@@ -99,6 +101,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
   externalDownloadSignal,
 }) => {
   const { firebaseUser, account } = useAuth();
+  const { showToast, showUndo } = useSiscomToast();
   const [cloudConfig, setCloudConfig] = useState<AutoridadeConfig | null>(null);
   const [cloudEntries, setCloudEntries] = useState<AutoridadeEntry[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -306,17 +309,10 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
           .slice(0, 40) || 'autoridades';
       const filename = `${slug}.pdf`;
       const result = await deliverPdfBlob(blob, filename, delivery, activeConfig.title);
-      if (result === 'shared') {
-        setNotice({ tone: 'success', text: 'PDF de Autoridades compartilhado.' });
-      } else if (result === 'fallback-downloaded') {
+      if (result === 'fallback-downloaded') {
         setNotice({
           tone: 'success',
           text: 'PDF baixado (compartilhamento nativo indisponível neste navegador).',
-        });
-      } else if (result === 'downloaded') {
-        setNotice({
-          tone: 'success',
-          text: `PDF gerado com ${filteredEntries.length} autoridade(s).`,
         });
       }
       if (result !== 'cancelled') {
@@ -385,10 +381,12 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
 
     if (!resolvedCategory) {
       setNotice({ tone: 'error', text: 'Informe o grupo/categoria da autoridade.' });
+      nudgeRequiredField('#aut-custom-category');
       return;
     }
     if (!editingDraft.name.trim()) {
       setNotice({ tone: 'error', text: 'Informe o nome da autoridade.' });
+      nudgeRequiredField('#aut-name');
       return;
     }
 
@@ -411,15 +409,9 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
       });
       setSavingEntry(false);
       triggerEntrySavedPulse();
-      setNotice({
-        tone: 'success',
-        text: editingDraft.id
-          ? `Registro de ${editingDraft.name.trim()} atualizado.`
-          : `${editingDraft.name.trim()} adicionado à lista de Autoridades.`,
-      });
       window.setTimeout(() => {
         setEditingDraft(null);
-      }, 360);
+      }, 520);
     } catch (err) {
       setSavingEntry(false);
       setNotice({
@@ -445,6 +437,26 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
         isCloudInitialized,
       });
       setNotice({ tone: 'success', text: `${target.name} removido da lista.` });
+      showUndo({
+        message: `${target.name} removido da lista.`,
+        onUndo: async () => {
+          await saveAutoridadeEntry({
+            actor,
+            entry: {
+              id: target.id,
+              category: target.category,
+              rank: target.rank,
+              name: target.name,
+              role: target.role,
+              order: target.order,
+            },
+            currentConfig: activeConfig,
+            currentVisibleEntries: allEntries.filter((e) => e.id !== target.id),
+            isCloudInitialized: true,
+          });
+          setNotice({ tone: 'success', text: `${target.name} restaurado na lista.` });
+        },
+      });
       setEditingDraft(null);
       setConfirmDeleteInModal(false);
     } catch (err) {
@@ -469,6 +481,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
     if (!actor.uid) return;
     if (!headerTitleDraft.trim()) {
       setNotice({ tone: 'error', text: 'Informe o título do documento.' });
+      nudgeRequiredField('#aut-header-title');
       return;
     }
 
@@ -483,10 +496,9 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
       });
       setSavingHeader(false);
       triggerHeaderSavedPulse();
-      setNotice({ tone: 'success', text: 'Cabeçalho do documento atualizado.' });
       window.setTimeout(() => {
         setHeaderModalOpen(false);
-      }, 360);
+      }, 520);
     } catch (err) {
       setSavingHeader(false);
       setNotice({
@@ -581,7 +593,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
       `}</style>
 
       {/* ==================== INTERACTIVE SCREEN VIEW ==================== */}
-      <ElasticScrollContainer className="no-print flex-1 min-h-0 w-full overflow-x-hidden lg:overflow-y-auto">
+      <ElasticScrollContainer className="workspace-scroll-pane no-print flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden">
         <motion.main
           key="doc-autoridades"
           variants={fadeSlideVariants}

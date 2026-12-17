@@ -148,7 +148,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   };
 
   return (
-    <div className="relative z-10 flex-1 flex flex-col min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden overflow-x-hidden">
+    <div className="relative z-10 flex-1 flex flex-col min-h-[100dvh] lg:h-[100dvh] lg:overflow-y-auto overflow-x-clip">
       {/* Preserved original operational military backdrop with refined contrast scrim */}
       <div
         aria-hidden="true"

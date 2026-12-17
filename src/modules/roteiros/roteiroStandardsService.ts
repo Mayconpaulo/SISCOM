@@ -389,13 +389,12 @@ export function subscribeRoteiroStandards(
 }
 
 /**
- * Overwrites (updates in place) the active standard for a ceremony type.
+ * Saves an explicit standard snapshot (used for updates and instant Undo restoration).
  */
-export async function updateRoteiroStandardInPlace(
+export async function saveRoteiroStandardSnapshot(
   uid: string | null | undefined,
-  state: RoteiroDocumentState
+  standard: RoteiroCeremonyStandard
 ): Promise<RoteiroCeremonyStandard> {
-  const standard = extractStandardFromRoteiroState(state);
   const effectiveUid = (uid || '').trim() || 'local';
 
   const current = readLocalStandards(effectiveUid);
@@ -420,6 +419,17 @@ export async function updateRoteiroStandardInPlace(
   }
 
   return standard;
+}
+
+/**
+ * Overwrites (updates in place) the active standard for a ceremony type.
+ */
+export async function updateRoteiroStandardInPlace(
+  uid: string | null | undefined,
+  state: RoteiroDocumentState
+): Promise<RoteiroCeremonyStandard> {
+  const standard = extractStandardFromRoteiroState(state);
+  return saveRoteiroStandardSnapshot(uid, standard);
 }
 
 /**

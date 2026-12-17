@@ -49,6 +49,7 @@ import {
   SiscomCopyButton,
   SiscomHoldConfirmButton,
   SiscomLoadReveal,
+  SiscomPreviewSheetTransition,
   SiscomProgressButton,
   SiscomPulseButton,
   SiscomRangeSlider,
@@ -302,9 +303,12 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
     );
   }, [selectedCommander, draftConfig]);
 
+  const { showToast, showUndo } = useUndoToast();
+
   const showSuccessToast = (msg: string) => {
     setErrorMsg(null);
     setSuccessMsg(msg);
+    showToast({ message: msg, tone: 'success' });
     window.setTimeout(() => {
       setSuccessMsg((prev) => (prev === msg ? null : prev));
     }, 5000);
@@ -374,8 +378,6 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
     }));
   };
 
-  const { showUndo } = useUndoToast();
-
   useUnsavedLeaveGuard(hasUnsavedCardChanges);
 
   const handleResetSingleBlockStyle = (blockKey: CommanderCardBlockKey) => {
@@ -405,12 +407,18 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
     setDraftConfig(freshDefault);
 
     if (selectedCommander.customCardConfigJson && account) {
+      const targetCommander = selectedCommander;
       setIsSavingCard(true);
       try {
-        await resetCommanderCardCustomization(selectedCommander, account);
-        showSuccessToast(
-          'Modelo padrão restaurado e cartão atualizado na Agenda sem alterar os demais comandantes.'
-        );
+        await resetCommanderCardCustomization(targetCommander, account);
+        showUndo({
+          message: 'Modelo padrão restaurado na Agenda.',
+          onUndo: async () => {
+            setDraftConfig(previousConfig);
+            await saveCommanderCardCustomization(targetCommander, previousConfig, account);
+            showSuccessToast('Personalização anterior do cartão restaurada.');
+          },
+        });
       } catch (err) {
         setErrorMsg(
           err instanceof Error ? err.message : 'Erro ao restaurar o modelo padrão.'
@@ -1155,15 +1163,16 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
         anchor: 'bottom',
         onClose: () => setTabletDrawer(null),
         headerAction: hasCustomCardOverride ? (
-          <button
-            type="button"
+          <SiscomHoldConfirmButton
             disabled={isSavingCard}
-            onClick={() => void handleResetFullDefaultTemplate()}
-            className="min-h-[30px] px-2.5 rounded-lg inline-flex items-center gap-1 text-xs text-[#83B499] bg-white/[0.05] border border-white/10 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Padrão</span>
-          </button>
+            onConfirm={() => void handleResetFullDefaultTemplate()}
+            fillTone="danger"
+            holdDurationMs={900}
+            icon={<RotateCcw className="w-3.5 h-3.5" />}
+            label="Segure: Padrão"
+            holdingLabel="Restaurando..."
+            className="min-h-[30px] px-2.5 rounded-lg inline-flex items-center gap-1 text-xs text-[#83B499] bg-white/[0.05] border border-white/10"
+          />
         ) : undefined,
         content: <div className="max-h-[42vh] overflow-y-auto pr-1">{renderTextEditorControls()}</div>,
       };
@@ -1442,15 +1451,16 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="siscom-field-label">Editor Completo do Cartão</span>
                 {hasCustomCardOverride && (
-                  <button
-                    type="button"
+                  <SiscomHoldConfirmButton
                     disabled={isSavingCard}
-                    onClick={() => void handleResetFullDefaultTemplate()}
-                    className="text-[11px] text-[#83B499] hover:text-[#F4E6C4] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Padrão</span>
-                  </button>
+                    onConfirm={() => void handleResetFullDefaultTemplate()}
+                    fillTone="danger"
+                    holdDurationMs={900}
+                    icon={<RotateCcw className="w-3 h-3" />}
+                    label="Segure: Padrão"
+                    holdingLabel="Restaurando..."
+                    className="min-h-[26px] px-2 rounded-md text-[11px] text-[#83B499] hover:text-[#F4E6C4] border border-white/10 bg-white/[0.03]"
+                  />
                 )}
               </div>
 
@@ -1646,15 +1656,20 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
             sheetAspectRatio={1600 / 1135}
             className="rounded-xl shadow-2xl border border-white/10 bg-white mb-16 sm:mb-0"
           >
-            <CommanderCardPreview
-              config={draftConfig}
-              revealKey={selectedCommander?.id ?? 'sample'}
-              highlightBlock={
-                editorTab === 'estilo' || tabletDrawer === 'estilo'
-                  ? selectedStyleBlock
-                  : null
-              }
-            />
+            <SiscomPreviewSheetTransition
+              transitionKey={selectedCommander?.id ?? 'sample'}
+              className="w-full"
+            >
+              <CommanderCardPreview
+                config={draftConfig}
+                revealKey={selectedCommander?.id ?? 'sample'}
+                highlightBlock={
+                  editorTab === 'estilo' || tabletDrawer === 'estilo'
+                    ? selectedStyleBlock
+                    : null
+                }
+              />
+            </SiscomPreviewSheetTransition>
           </PinchZoomSheetFrame>
         </div>
       </WorkspaceSplitLayout>

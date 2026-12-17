@@ -91,11 +91,13 @@ import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/priva
 import { fadeSlideVariants, UI_TRANSITION } from '../../shared/motion';
 import {
   SiscomAlert,
+  SiscomDisclosure,
   SiscomHoldConfirmButton,
   SiscomProgressButton,
   SiscomSpinner,
   useSlidingTabIndicator,
 } from '../../shared/ui';
+import { useUndoToast } from '../../shared/UndoToastContext';
 
 export interface AlteracaoHeaderData {
   ministerio: string;
@@ -481,6 +483,7 @@ export interface AlteracaoGeneratorProps {
 }
 
 export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ externalPrintSignal }) => {
+  const { showUndo } = useUndoToast();
   const initial = useMemo(() => loadInitialAlteracaoState(), []);
   const [header, setHeader] = useState<AlteracaoHeaderData>(initial.header);
   const [pagesHtml, setPagesHtml] = useState<string[]>(initial.pagesHtml);
@@ -1533,6 +1536,13 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
   };
 
   const handleResetModel = () => {
+    const prevHeader = header;
+    const prevFontSizePt = fontSizePt;
+    const prevStructuredDoc = structuredDoc;
+    const prevEnabledItemIds = enabledItemIds;
+    const prevPagesHtml = pagesHtml;
+    const prevActivePageIndex = activePageIndex;
+    const prevArchivedDoc = activeArchivedDoc;
     setHeader({ ...DEFAULT_HEADER });
     setFontSizePt('12pt');
     setStructuredDoc(null);
@@ -1542,15 +1552,44 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
     setActiveArchivedDoc({ id: null, title: '', folderId: '' });
     setSyncVersion((v) => v + 1);
     setNotice('Folha em branco restaurada.');
+    showUndo({
+      message: 'Nova folha padrão iniciada.',
+      onUndo: () => {
+        setHeader(prevHeader);
+        setFontSizePt(prevFontSizePt);
+        setStructuredDoc(prevStructuredDoc);
+        setEnabledItemIds(prevEnabledItemIds);
+        setPagesHtml(prevPagesHtml);
+        setActivePageIndex(prevActivePageIndex);
+        setActiveArchivedDoc(prevArchivedDoc);
+        setSyncVersion((v) => v + 1);
+        setNotice('Folha anterior restaurada.');
+      },
+    });
   };
 
   const handleClearBody = () => {
+    const prevStructuredDoc = structuredDoc;
+    const prevEnabledItemIds = enabledItemIds;
+    const prevPagesHtml = pagesHtml;
+    const prevActivePageIndex = activePageIndex;
     setStructuredDoc(null);
     setEnabledItemIds([]);
     setPagesHtml(['<p><br></p>']);
     setActivePageIndex(0);
     setSyncVersion((v) => v + 1);
     setNotice('Texto limpo.');
+    showUndo({
+      message: 'Texto da alteração limpo.',
+      onUndo: () => {
+        setStructuredDoc(prevStructuredDoc);
+        setEnabledItemIds(prevEnabledItemIds);
+        setPagesHtml(prevPagesHtml);
+        setActivePageIndex(prevActivePageIndex);
+        setSyncVersion((v) => v + 1);
+        setNotice('Texto anterior restaurado.');
+      },
+    });
   };
 
   const handleDownloadWordDoc = () => {
@@ -1793,7 +1832,7 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
       <div
         className={
           alteracaoMode === 'gerar'
-            ? 'no-print flex-1 flex flex-col min-h-0 lg:overflow-hidden'
+            ? 'workspace-split-container no-print flex-1 flex flex-col min-h-0 lg:overflow-hidden'
             : 'hidden no-print'
         }
       >
@@ -1838,12 +1877,16 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
               {isImporting ? 'Lendo...' : 'Importar'}
             </TabletRibbonButton>
 
-            <TabletRibbonButton
+            <SiscomHoldConfirmButton
+              onConfirm={handleResetModel}
+              fillTone="danger"
+              holdDurationMs={900}
               icon={<RotateCcw className="w-3.5 h-3.5 text-[#83B499]" />}
-              onClick={handleResetModel}
-            >
-              Nova Folha
-            </TabletRibbonButton>
+              label="Nova Folha"
+              holdingLabel="Resetando..."
+              className="siscom-btn siscom-btn-secondary !min-h-[34px] !px-2.5 text-xs"
+              title="Segure para iniciar uma nova folha em branco no padrão"
+            />
           </TabletRibbonGroup>
 
           <TabletRibbonDivider />
@@ -1899,12 +1942,16 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
               + Fl. {String(header.folhaInicial + pagesHtml.length).padStart(2, '0')}
             </TabletRibbonButton>
 
-            <TabletRibbonButton
-              icon={<Trash2 className="w-3.5 h-3.5 text-[#98A89F]" />}
-              onClick={handleClearBody}
-            >
-              Limpar
-            </TabletRibbonButton>
+            <SiscomHoldConfirmButton
+              onConfirm={handleClearBody}
+              fillTone="danger"
+              holdDurationMs={850}
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+              label="Limpar"
+              holdingLabel="Limpando..."
+              className="siscom-btn siscom-btn-danger !min-h-[34px] !px-2.5 text-xs"
+              title="Segure para limpar todo o texto da folha"
+            />
           </TabletRibbonGroup>
 
           <TabletRibbonDivider />
@@ -2630,15 +2677,16 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleResetModel}
-            title="Nova folha em branco no padrão"
+          <SiscomHoldConfirmButton
+            onConfirm={handleResetModel}
+            fillTone="danger"
+            holdDurationMs={900}
+            icon={<RotateCcw className="w-3.5 h-3.5 text-[#83B499]" />}
+            label="Segure: Nova Folha Padrão"
+            holdingLabel="Resetando..."
+            title="Segure para iniciar uma nova folha em branco no padrão"
             className="siscom-btn siscom-btn-secondary w-full min-h-[40px] px-3 text-xs"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-[#83B499]" />
-            <span>Nova Folha Padrão</span>
-          </button>
+          />
 
           <AnimatePresence>
             {notice && (
@@ -2705,29 +2753,31 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
             </div>
           </div>
 
-          <details className="rounded-lg border border-white/[0.08] bg-[#0B130F]/55 group/militar">
-            <summary className="cursor-pointer px-3 py-2 flex items-center justify-between gap-2 select-none list-none hover:bg-white/[0.03] rounded-lg transition-colors">
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="text-[11px] font-medium text-[#DCE5DF] truncate">
-                  {[header.postoGraduacao, header.nomeCompleto].filter(Boolean).join(' · ') ||
-                    'Mais dados'}
+          <SiscomDisclosure
+            className="rounded-lg border border-white/[0.08] bg-[#0B130F]/55 overflow-hidden"
+            summaryClassName="px-3 py-2 hover:bg-white/[0.03] rounded-lg transition-colors"
+            chevronClassName="text-[#98A89F]"
+            summary={
+              <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="text-[11px] font-medium text-[#DCE5DF] truncate">
+                    {[header.postoGraduacao, header.nomeCompleto].filter(Boolean).join(' · ') ||
+                      'Mais dados'}
+                  </div>
+                  <div className="text-[10px] text-[#8EA196] truncate">
+                    {[
+                      header.identidade ? `Idt ${header.identidade}` : '',
+                      header.semestre || header.periodo,
+                      `Fl. ${String(header.folhaInicial).padStart(2, '0')}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
+                  </div>
                 </div>
-                <div className="text-[10px] text-[#8EA196] truncate">
-                  {[
-                    header.identidade ? `Idt ${header.identidade}` : '',
-                    header.semestre || header.periodo,
-                    `Fl. ${String(header.folhaInicial).padStart(2, '0')}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' • ')}
-                </div>
+                <span className="text-[10px] text-[#98A89F] shrink-0">Editar</span>
               </div>
-              <span className="inline-flex items-center gap-1 text-[10px] text-[#98A89F] shrink-0 group-open/militar:text-[#E5C17B]">
-                <span>Editar</span>
-                <ChevronDown className="w-3.5 h-3.5 transition-transform group-open/militar:rotate-180" />
-              </span>
-            </summary>
-
+            }
+          >
             <div className="px-3 pb-3 pt-2 border-t border-white/[0.07] grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="sm:col-span-2 space-y-1">
                 <label htmlFor="alt-nome" className="block text-[11px] text-[#98A89F]">
@@ -2829,14 +2879,16 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
                 </select>
               </div>
             </div>
-          </details>
+          </SiscomDisclosure>
         </div>
 
         {/* Cabeçalho da OM */}
-        <details className="pt-4 border-t border-white/[0.07] group">
-          <summary className="cursor-pointer py-1 text-xs font-medium text-[#C6D4CC] hover:text-white select-none transition-colors">
-            Cabeçalho da OM
-          </summary>
+        <SiscomDisclosure
+          className="pt-4 border-t border-white/[0.07]"
+          summaryClassName="py-1 text-xs font-medium text-[#C6D4CC] hover:text-white transition-colors"
+          chevronClassName="text-[#98A89F]"
+          summary={<span>Cabeçalho da OM</span>}
+        >
           <div className="mt-3 grid grid-cols-1 gap-2">
             <input
               type="text"
@@ -2903,7 +2955,7 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
               className="siscom-input w-full min-h-[38px] px-3 text-xs"
             />
           </div>
-        </details>
+        </SiscomDisclosure>
 
         {/* Títulos, Subtítulos e Tabelas (Filtro interativo) */}
         {groupedChecklist.length > 0 && (

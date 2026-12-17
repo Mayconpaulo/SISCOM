@@ -218,10 +218,10 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
             exit={{ opacity: 0, scale: 0.86 }}
             transition={{ duration: 0.21, ease: SISCOM_EASE }}
             style={{ transformOrigin: 'bottom right' }}
-            className="mb-3 w-[calc(100vw-2rem)] sm:w-[416px] metal-elevated rounded-2xl overflow-hidden will-change-transform"
+            className="mb-3 w-[calc(100vw-2rem)] sm:w-[416px] max-h-[82dvh] flex flex-col metal-elevated rounded-2xl overflow-hidden will-change-transform"
           >
             {/* Header */}
-            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.1] bg-white/[0.04]">
+            <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.1] bg-white/[0.04]">
               <div className="flex items-center gap-2 min-w-0">
                 <Users className="w-4 h-4 text-[#DFBC75] shrink-0" />
                 <div className="min-w-0">
@@ -282,7 +282,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
             </div>
 
             {/* Body: Selected Day's Roster List (stays open underneath the centered editor pop-up) */}
-            <div className="p-3 space-y-2.5">
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
                 {/* Date Switcher Bar (Today / Tomorrow / Next Days) */}
                 <div className="flex items-center justify-between gap-1.5 rounded-xl border border-white/[0.1] bg-black/25 backdrop-blur-md px-2 py-1.5">
                   <button
@@ -379,7 +379,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                       Nenhum militar cadastrado na tabela de efetivo.
                     </div>
                   ) : (
-                    <ul className="divide-y divide-white/[0.07] rounded-xl border border-white/[0.1] bg-black/25 overflow-hidden max-h-[300px] overflow-y-auto">
+                    <ul className="divide-y divide-white/[0.07] rounded-xl border border-white/[0.1] bg-black/25 overflow-x-hidden max-h-[300px] overflow-y-auto">
                       {members.map((member) => {
                         const rec = selectedStatusByMember[member.id];
                         const recStatuses = getRecordStatuses(rec);

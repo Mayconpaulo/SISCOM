@@ -55,6 +55,7 @@ import {
 } from '../../shared/TabletRibbonPrimitives';
 import {
   SiscomAlert,
+  SiscomPreviewSheetTransition,
   SiscomProgressButton,
   SiscomRangeSlider,
   SiscomSegmentedTabs,
@@ -573,12 +574,8 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
         delivery,
         `Prismas (${layout.effectiveCount}x)`
       );
-      if (result === 'shared') {
-        setNotice('PDF compartilhado.');
-      } else if (result === 'fallback-downloaded') {
+      if (result === 'fallback-downloaded') {
         setNotice('PDF baixado (compartilhamento nativo indisponível neste navegador).');
-      } else if (result === 'downloaded') {
-        setNotice('PDF gerado.');
       }
       if (result !== 'cancelled') {
         void logActivity({
@@ -621,7 +618,6 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
       a.download = `prismas-a4-${layout.effectiveCount}x.png`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice('PNG gerado.');
       void logActivity({
         module: 'prismas',
         action: 'export_png',
@@ -1292,15 +1288,17 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
           maxWidthClass="max-w-[620px]"
           className="rounded-lg border border-white/15 shadow-2xl bg-white"
         >
-          <div className="print-page-item w-full bg-white">
-            <PrismaSheetPreview
-              count={layout.effectiveCount}
-              prismas={prismas}
-              uppercase={uppercase}
-              fontSettings={fontSettings}
-              scale={scale}
-            />
-          </div>
+          <SiscomPreviewSheetTransition transitionKey={layout.effectiveCount} className="w-full">
+            <div className="print-page-item w-full bg-white">
+              <PrismaSheetPreview
+                count={layout.effectiveCount}
+                prismas={prismas}
+                uppercase={uppercase}
+                fontSettings={fontSettings}
+                scale={scale}
+              />
+            </div>
+          </SiscomPreviewSheetTransition>
         </PinchZoomSheetFrame>
       </div>
     </WorkspaceSplitLayout>

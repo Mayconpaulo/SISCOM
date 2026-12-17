@@ -44,11 +44,13 @@ import {
   SiscomAlert,
   SiscomHoldConfirmButton,
   SiscomModal,
+  SiscomPreviewSheetTransition,
   SiscomProgressButton,
   SiscomRangeSlider,
   SiscomSegmentedTabs,
   SiscomSpinner,
 } from '../../../shared/ui';
+import { useUndoToast } from '../../../shared/UndoToastContext';
 import {
   A4_H_MM,
   A4_W_MM,
@@ -176,6 +178,7 @@ export interface CartaoLivreWorkspaceProps {
 export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
   externalDownloadSignal = 0,
 }) => {
+  const { showUndo } = useUndoToast();
   const { account } = useAuth();
   const {
     activeTemplateId,
@@ -570,6 +573,7 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
   };
 
   const handleResetToBlank = () => {
+    const previousConfig = config;
     const fresh = sanitizeCartaoLivreConfig({
       ...DEFAULT_CARTAO_LIVRE_CONFIG,
       dateText: formatTodayLivreDate(),
@@ -579,9 +583,26 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
     saveDraftToVault(fresh);
     setCapNotice(null);
     setStatusNotice(null);
+    showUndo({
+      message: 'Novo cartão livre iniciado.',
+      onUndo: () => {
+        setConfig(previousConfig);
+        saveDraftToVault(previousConfig);
+      },
+    });
   };
 
   const handleResetPositions = () => {
+    const prevOffsets = {
+      titleOffsetX: config.titleOffsetX,
+      titleOffsetY: config.titleOffsetY,
+      bodyOffsetX: config.bodyOffsetX,
+      bodyOffsetY: config.bodyOffsetY,
+      dateOffsetX: config.dateOffsetX,
+      dateOffsetY: config.dateOffsetY,
+      signatureOffsetX: config.signatureOffsetX,
+      signatureOffsetY: config.signatureOffsetY,
+    };
     updateConfig({
       titleOffsetX: 0,
       titleOffsetY: 0,
@@ -591,6 +612,10 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
       dateOffsetY: 0,
       signatureOffsetX: 0,
       signatureOffsetY: 0,
+    });
+    showUndo({
+      message: 'Posições dos elementos zeradas.',
+      onUndo: () => updateConfig(prevOffsets),
     });
   };
 
@@ -2207,15 +2232,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             <section className="space-y-2.5 border-t border-white/8 pt-4">
               <div className="flex items-center justify-between">
                 <span className="siscom-field-label">Modelo Personalizado</span>
-                <button
-                  type="button"
-                  onClick={handleResetToBlank}
-                  title="Começar um cartão livre novo"
-                  className="inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#B9E2CB] cursor-pointer"
-                >
-                  <FilePlus2 className="w-3 h-3" />
-                  Novo
-                </button>
+                <SiscomHoldConfirmButton
+                  onConfirm={handleResetToBlank}
+                  fillTone="danger"
+                  holdDurationMs={850}
+                  icon={<FilePlus2 className="w-3 h-3" />}
+                  label="Segure: Novo"
+                  holdingLabel="Limpando..."
+                  title="Segure para começar um cartão livre novo em branco"
+                  className="siscom-btn siscom-btn-secondary !min-h-[28px] !px-2 text-[11px]"
+                />
               </div>
               {modeloActionsPanel}
             </section>
@@ -2352,9 +2378,14 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
           </div>
 
           <PinchZoomSheetFrame maxWidthClass="max-w-[620px]" sheetAspectRatio={A4_W_MM / A4_H_MM}>
-            <div className="rounded-lg overflow-hidden shadow-[0_24px_60px_-20px_rgba(0,0,0,0.85)] ring-1 ring-white/15 bg-white">
-              {renderA4SheetSvg(true)}
-            </div>
+            <SiscomPreviewSheetTransition
+              transitionKey={activeTemplate?.id ?? 'free'}
+              className="w-full"
+            >
+              <div className="rounded-lg overflow-hidden shadow-[0_24px_60px_-20px_rgba(0,0,0,0.85)] ring-1 ring-white/15 bg-white">
+                {renderA4SheetSvg(true)}
+              </div>
+            </SiscomPreviewSheetTransition>
           </PinchZoomSheetFrame>
         </div>
       </WorkspaceSplitLayout>

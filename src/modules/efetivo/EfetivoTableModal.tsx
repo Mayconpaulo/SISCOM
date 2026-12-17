@@ -30,6 +30,7 @@ import {
   SiscomProgressButton,
   SiscomSegmentedTabs,
   SiscomSpinner,
+  nudgeRequiredField,
 } from '../../shared/ui';
 import { useEfetivo } from './EfetivoContext';
 import {
@@ -260,6 +261,7 @@ export const EfetivoTableModal: React.FC = () => {
     const cleanName = newName.trim();
     if (!cleanName) {
       setManageError('Informe o nome de guerra do militar.');
+      nudgeRequiredField('#efetivo-new-member-name');
       return;
     }
 
@@ -851,6 +853,7 @@ export const EfetivoTableModal: React.FC = () => {
                         Nome de guerra *
                       </label>
                       <input
+                        id="efetivo-new-member-name"
                         type="text"
                         required
                         maxLength={80}
@@ -1410,7 +1413,7 @@ export const EfetivoTableModal: React.FC = () => {
                       Nenhuma conta cadastrada encontrada.
                     </div>
                   ) : (
-                    <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#0D1511]/80 overflow-hidden max-h-[260px] overflow-y-auto">
+                    <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#0D1511]/80 overflow-x-hidden max-h-[260px] overflow-y-auto">
                       {activeUsersForLink.map((u) => {
                         const isSysAdmin = u.role === 'admin';
                         const isDelegated = efetivoConfig.editorUids.includes(u.uid);
@@ -1561,9 +1564,9 @@ export const EfetivoTableModal: React.FC = () => {
 
         {/* Multi-Day Matrix Table ("Carregar e revelar") */}
         <SiscomLoadReveal loading={loading} rows={6} variant="table">
-          <div className="rounded-xl border border-white/[0.12] bg-black/35 backdrop-blur-md overflow-x-auto">
+          <div className="rounded-xl border border-white/[0.12] bg-black/35 backdrop-blur-md overflow-auto max-h-[62dvh]">
           <table className="w-full border-collapse text-xs">
-            <thead>
+            <thead className="sticky top-0 z-30 bg-[#0A110E]">
               <tr className="border-b border-white/[0.1] bg-white/[0.03]">
                 <th className="sticky left-0 z-20 bg-[#0A0A0C]/92 backdrop-blur-md px-3 py-2.5 text-left font-semibold text-[#F4E6C4] border-r border-white/[0.1] w-[170px] min-w-[170px] max-w-[170px]">
                   <span className="inline-flex items-center gap-1.5">

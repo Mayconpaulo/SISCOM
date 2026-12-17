@@ -5,6 +5,7 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Info,
   MoreVertical,
@@ -171,7 +172,7 @@ export const SiscomPulseButton: React.FC<SiscomPulseButtonProps> = ({
       doneTimerRef.current = window.setTimeout(() => {
         setAutoConfirmed(false);
         doneTimerRef.current = null;
-      }, 1350);
+      }, 1650);
     } else if (!loading) {
       wasLoadingRef.current = false;
     }
@@ -190,7 +191,7 @@ export const SiscomPulseButton: React.FC<SiscomPulseButtonProps> = ({
   const renderedIcon = loading ? (
     <SiscomSpinner className="w-3.5 h-3.5" tone={spinnerTone} />
   ) : isConfirmed ? (
-    confirmedIcon ?? <Check className="w-4 h-4 text-[#A7E0BE]" />
+    confirmedIcon ?? <CheckCircle2 className="w-4 h-4 text-[#9CE3B9] shrink-0" />
   ) : (
     icon ?? null
   );
@@ -208,7 +209,8 @@ export const SiscomPulseButton: React.FC<SiscomPulseButtonProps> = ({
       className={cn(
         'relative overflow-hidden',
         className,
-        isConfirmed && '!border-[#8AC0A3]/65 !shadow-[0_0_0_2px_rgba(138,192,163,0.18)]'
+        isConfirmed &&
+          '!bg-[#1A3E2D] !text-[#E4F7EC] !border-[#8AC0A3]/75 !shadow-[0_0_0_2px_rgba(138,192,163,0.22)]'
       )}
       {...(rest as Record<string, unknown>)}
     >
@@ -271,7 +273,7 @@ export const SiscomProgressButton: React.FC<SiscomProgressButtonProps> = ({
   loadingLabel,
   confirmedLabel,
   doneLabel,
-  doneDurationMs = 1350,
+  doneDurationMs = 1650,
   spinnerTone = 'light',
   iconOnly = false,
   className = 'siscom-btn siscom-btn-primary',
@@ -409,7 +411,7 @@ export const SiscomProgressButton: React.FC<SiscomProgressButtonProps> = ({
   const renderedIcon = isRunning ? (
     <SiscomSpinner className="w-3.5 h-3.5" tone={spinnerTone} />
   ) : isDone ? (
-    <Check className="w-3.5 h-3.5 text-[#A7E0BE] shrink-0" />
+    <CheckCircle2 className="w-3.5 h-3.5 text-[#9CE3B9] shrink-0" />
   ) : (
     icon ?? null
   );
@@ -424,7 +426,8 @@ export const SiscomProgressButton: React.FC<SiscomProgressButtonProps> = ({
       className={cn(
         'relative overflow-hidden',
         className,
-        isDone && '!border-[#8AC0A3]/65 !shadow-[0_0_0_2px_rgba(138,192,163,0.18)]'
+        isDone &&
+          '!bg-[#1A3E2D] !text-[#E4F7EC] !border-[#8AC0A3]/75 !shadow-[0_0_0_2px_rgba(138,192,163,0.22)]'
       )}
       {...(rest as Record<string, unknown>)}
     >
@@ -514,20 +517,40 @@ export const ElasticScrollContainer: React.FC<ElasticScrollContainerProps> = ({
   const prefersReducedMotion = useReducedMotion();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
-  const touchStartYRef = useRef<number | null>(null);
+  const pullOriginYRef = useRef<number | null>(null);
   const pullingRef = useRef(false);
   const wheelOffsetRef = useRef(0);
   const wheelResetTimerRef = useRef<number | null>(null);
+  const clearWillChangeTimerRef = useRef<number | null>(null);
 
   const applyTransform = useCallback(
     (offsetPx: number, animateBack: boolean) => {
       const inner = innerRef.current;
       if (!inner) return;
+      if (clearWillChangeTimerRef.current !== null) {
+        window.clearTimeout(clearWillChangeTimerRef.current);
+        clearWillChangeTimerRef.current = null;
+      }
+      const isZero = Math.abs(offsetPx) < 0.25;
       inner.style.transition = animateBack
         ? 'transform 250ms cubic-bezier(0.22, 1, 0.36, 1)'
         : 'none';
-      inner.style.transform =
-        Math.abs(offsetPx) < 0.25 ? '' : `translate3d(0, ${offsetPx.toFixed(1)}px, 0)`;
+      if (isZero) {
+        inner.style.transform = '';
+        if (animateBack) {
+          clearWillChangeTimerRef.current = window.setTimeout(() => {
+            if (innerRef.current && !pullingRef.current && wheelOffsetRef.current === 0) {
+              innerRef.current.style.willChange = '';
+            }
+            clearWillChangeTimerRef.current = null;
+          }, 270);
+        } else {
+          inner.style.willChange = '';
+        }
+      } else {
+        inner.style.willChange = 'transform';
+        inner.style.transform = `translate3d(0, ${offsetPx.toFixed(1)}px, 0)`;
+      }
     },
     []
   );
@@ -547,36 +570,58 @@ export const ElasticScrollContainer: React.FC<ElasticScrollContainerProps> = ({
     const el = scrollRef.current;
     if (!el || prefersReducedMotion) return;
 
+    const isVerticallyScrollable = () => {
+      if (el.scrollHeight <= el.clientHeight + 2) return false;
+      const overflowY = window.getComputedStyle(el).overflowY;
+      return overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay';
+    };
+
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
-      touchStartYRef.current = e.touches[0].clientY;
+      pullOriginYRef.current = e.touches[0].clientY;
       pullingRef.current = false;
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (touchStartYRef.current === null || e.touches.length !== 1) return;
-      const dy = e.touches[0].clientY - touchStartYRef.current;
+      if (pullOriginYRef.current === null || e.touches.length !== 1) return;
+      if (!isVerticallyScrollable()) {
+        if (pullingRef.current) {
+          pullingRef.current = false;
+          applyTransform(0, true);
+        }
+        return;
+      }
+
+      const currentY = e.touches[0].clientY;
+      const dy = currentY - pullOriginYRef.current;
       const atTop = el.scrollTop <= 0;
       const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
-      const hasOverflow = el.scrollHeight > el.clientHeight + 2;
 
-      if (!hasOverflow && Math.abs(dy) > 4) {
-        pullingRef.current = true;
-        applyTransform(dampPull(dy * 0.55), false);
-      } else if (atTop && dy > 0) {
-        pullingRef.current = true;
+      if (atTop && dy > 0) {
+        if (!pullingRef.current) {
+          pullOriginYRef.current = currentY;
+          pullingRef.current = true;
+          return;
+        }
         applyTransform(dampPull(dy * 0.6), false);
       } else if (atBottom && dy < 0) {
-        pullingRef.current = true;
+        if (!pullingRef.current) {
+          pullOriginYRef.current = currentY;
+          pullingRef.current = true;
+          return;
+        }
         applyTransform(dampPull(dy * 0.6), false);
-      } else if (pullingRef.current) {
-        pullingRef.current = false;
-        applyTransform(0, true);
+      } else {
+        pullOriginYRef.current = currentY;
+        if (pullingRef.current) {
+          pullingRef.current = false;
+          applyTransform(0, true);
+        }
       }
     };
 
     const handleTouchEnd = () => {
-      touchStartYRef.current = null;
+      pullOriginYRef.current = null;
       if (pullingRef.current) {
         pullingRef.current = false;
         applyTransform(0, true);
@@ -585,6 +630,14 @@ export const ElasticScrollContainer: React.FC<ElasticScrollContainerProps> = ({
 
     const handleWheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaY) < 2) return;
+      if (!isVerticallyScrollable()) {
+        if (wheelOffsetRef.current !== 0) {
+          wheelOffsetRef.current = 0;
+          applyTransform(0, true);
+        }
+        return;
+      }
+
       const atTop = el.scrollTop <= 0;
       const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
       const overscrollingTop = atTop && e.deltaY < 0;
@@ -629,16 +682,15 @@ export const ElasticScrollContainer: React.FC<ElasticScrollContainerProps> = ({
       if (wheelResetTimerRef.current !== null) {
         window.clearTimeout(wheelResetTimerRef.current);
       }
+      if (clearWillChangeTimerRef.current !== null) {
+        window.clearTimeout(clearWillChangeTimerRef.current);
+      }
     };
   }, [prefersReducedMotion, applyTransform, dampPull, maxPullPx]);
 
   return (
-    <div
-      ref={scrollRef}
-      className={cn('overscroll-contain', className)}
-      {...rest}
-    >
-      <div ref={innerRef} className={cn('will-change-transform', innerClassName)}>
+    <div ref={scrollRef} className={cn(className)} {...rest}>
+      <div ref={innerRef} className={cn(innerClassName)}>
         {children}
       </div>
     </div>
@@ -941,7 +993,7 @@ export const SiscomModal: React.FC<SiscomModalProps> = ({
               : undefined
           }
           className={cn(
-            'no-print fixed inset-0 flex items-center justify-center p-3 sm:p-4 overflow-y-auto',
+            'no-print fixed inset-0 flex items-start justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain',
             SISCOM_MODAL_SCRIM_CLASS,
             zIndexClass
           )}
@@ -2602,6 +2654,233 @@ export const SiscomHoldConfirmButton: React.FC<SiscomHoldConfirmButtonProps> = (
   );
 };
 
+/* ── Fluid Collapsible & Disclosure Sections (#3) ────────────────────────── */
+
+export interface SiscomCollapsibleProps {
+  open: boolean;
+  children: React.ReactNode;
+  className?: string;
+}
+
+export const SiscomCollapsible: React.FC<SiscomCollapsibleProps> = ({
+  open,
+  children,
+  className,
+}) => {
+  const prefersReducedMotion = useReducedMotion();
+
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div
+          initial={prefersReducedMotion ? { opacity: 1 } : { height: 0, opacity: 0 }}
+          animate={prefersReducedMotion ? { opacity: 1 } : { height: 'auto', opacity: 1 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.21, ease: SISCOM_EASE }}
+          style={{ overflow: 'hidden' }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+export interface SiscomDisclosureProps {
+  summary: React.ReactNode;
+  children: React.ReactNode;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  className?: string;
+  summaryClassName?: string;
+  contentClassName?: string;
+  chevronClassName?: string;
+  hideChevron?: boolean;
+}
+
+export const SiscomDisclosure: React.FC<SiscomDisclosureProps> = ({
+  summary,
+  children,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  className,
+  summaryClassName,
+  contentClassName,
+  chevronClassName,
+  hideChevron = false,
+}) => {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const isOpen = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
+  const prefersReducedMotion = useReducedMotion();
+
+  const toggle = () => {
+    const next = !isOpen;
+    if (controlledOpen === undefined) {
+      setUncontrolledOpen(next);
+    }
+    onOpenChange?.(next);
+  };
+
+  return (
+    <div className={className} data-open={isOpen ? 'true' : 'false'}>
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={isOpen}
+        className={cn(
+          'w-full flex items-center justify-between gap-2 text-left cursor-pointer select-none',
+          summaryClassName
+        )}
+      >
+        <span className="flex-1 min-w-0 flex items-center gap-2">{summary}</span>
+        {!hideChevron && (
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              'w-3.5 h-3.5 shrink-0 transition-transform',
+              prefersReducedMotion ? 'duration-0' : 'duration-200',
+              isOpen && 'rotate-180',
+              chevronClassName
+            )}
+          />
+        )}
+      </button>
+      <SiscomCollapsible open={isOpen} className={contentClassName}>
+        {children}
+      </SiscomCollapsible>
+    </div>
+  );
+};
+
+/* ── Gentle Required Field Validation Nudge (#4) ─────────────────────────── */
+
+const nudgeCleanupMap = new WeakMap<HTMLElement, number>();
+
+export function nudgeRequiredField(
+  target: HTMLElement | string | null | undefined,
+  container?: ParentNode | null
+): boolean {
+  if (typeof window === 'undefined') return false;
+  const el: HTMLElement | null =
+    typeof target === 'string'
+      ? ((container ?? document).querySelector(target) as HTMLElement | null)
+      : target ?? null;
+
+  if (!el) return false;
+
+  const prefersReduced =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  try {
+    el.scrollIntoView({
+      behavior: prefersReduced ? 'auto' : 'smooth',
+      block: 'center',
+      inline: 'nearest',
+    });
+  } catch {
+    // Ignore scroll errors on detached nodes
+  }
+
+  try {
+    el.focus({ preventScroll: true });
+  } catch {
+    // Non-focusable element
+  }
+
+  const prevTimer = nudgeCleanupMap.get(el);
+  if (prevTimer !== undefined) {
+    window.clearTimeout(prevTimer);
+  }
+
+  el.classList.remove('siscom-field-nudge');
+  // Force style flush so repeated submit attempts replay the subtle nudge cleanly
+  void el.offsetWidth;
+  el.classList.add('siscom-field-nudge');
+
+  const cleanup = () => {
+    el.classList.remove('siscom-field-nudge');
+    const active = nudgeCleanupMap.get(el);
+    if (active !== undefined) {
+      window.clearTimeout(active);
+      nudgeCleanupMap.delete(el);
+    }
+  };
+
+  el.addEventListener('input', cleanup, { once: true });
+  el.addEventListener('change', cleanup, { once: true });
+
+  const timer = window.setTimeout(cleanup, 1650);
+  nudgeCleanupMap.set(el, timer);
+  return true;
+}
+
+/**
+ * Passive document-level listener that enhances native HTML5 `required` form validation:
+ * on invalid submission, smoothly scrolls to the first missing field and applies the
+ * gentle border highlight + 2.5px micro-oscillation without altering form behavior.
+ */
+export const SiscomFormNudgeListener: React.FC = () => {
+  useEffect(() => {
+    let lastHandledAt = 0;
+
+    const handleInvalid = (event: Event) => {
+      const now = performance.now();
+      // Only scroll & nudge the FIRST invalid field of a given submission batch
+      if (now - lastHandledAt < 90) return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      lastHandledAt = now;
+      nudgeRequiredField(target);
+    };
+
+    document.addEventListener('invalid', handleInvalid, true);
+    return () => {
+      document.removeEventListener('invalid', handleInvalid, true);
+    };
+  }, []);
+
+  return null;
+};
+
+/* ── Smooth Preview Sheet Cross-Fade Transition (#5) ─────────────────────── */
+
+export interface SiscomPreviewSheetTransitionProps {
+  transitionKey: string | number;
+  children: React.ReactNode;
+  className?: string;
+}
+
+export const SiscomPreviewSheetTransition: React.FC<SiscomPreviewSheetTransitionProps> = ({
+  transitionKey,
+  children,
+  className,
+}) => {
+  const prefersReducedMotion = useReducedMotion();
+
+  if (prefersReducedMotion) {
+    return <div className={className}>{children}</div>;
+  }
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={String(transitionKey)}
+        initial={{ opacity: 0, y: 3 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.16, ease: SISCOM_EASE }}
+        className={className}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
+  );
+};
+
 /* ── Global Auto-Fill Helper Style for Native Range Inputs ───────────────── */
 
 export function rangeFillStyle(value: number, min: number, max: number): React.CSSProperties {
@@ -2609,4 +2888,5 @@ export function rangeFillStyle(value: number, min: number, max: number): React.C
   const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0;
   return { '--range-fill': `${pct.toFixed(1)}%` } as React.CSSProperties;
 }
+
 

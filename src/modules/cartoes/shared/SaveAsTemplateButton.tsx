@@ -6,7 +6,9 @@ import {
   SiscomElasticSwitch,
   SiscomModal,
   SiscomProgressButton,
+  nudgeRequiredField,
 } from '../../../shared/ui';
+import { useSiscomToast } from '../../../shared/UndoToastContext';
 import { createCustomCardTemplate } from '../livre/cartaoLivreStore';
 import type { CartaoLivreConfig } from '../livre/cartaoLivreTypes';
 import { useCartaoModels } from './CartaoModelsContext';
@@ -26,6 +28,7 @@ export const SaveAsTemplateButton: React.FC<SaveAsTemplateButtonProps> = ({
 }) => {
   const { account } = useAuth();
   const { registerAndSelectTemplate } = useCartaoModels();
+  const { showToast } = useSiscomToast();
 
   const [modalOpen, setModalOpen] = useState(false);
   const [templateName, setTemplateName] = useState('');
@@ -49,6 +52,7 @@ export const SaveAsTemplateButton: React.FC<SaveAsTemplateButtonProps> = ({
     const trimmed = templateName.trim();
     if (!trimmed) {
       setErrorMsg('Informe um nome para o novo modelo.');
+      nudgeRequiredField('#cartao-new-template-name');
       return;
     }
 
@@ -59,6 +63,10 @@ export const SaveAsTemplateButton: React.FC<SaveAsTemplateButtonProps> = ({
       const created = await createCustomCardTemplate(trimmed, config, account);
       setModalOpen(false);
       registerAndSelectTemplate(created, openAfterSave);
+      showToast({
+        message: `Modelo "${created.name}" salvo na biblioteca.`,
+        tone: 'success',
+      });
       if (!openAfterSave) {
         setSavedSuccessName(created.name);
         window.setTimeout(() => setSavedSuccessName(null), 4000);
@@ -141,6 +149,7 @@ export const SaveAsTemplateButton: React.FC<SaveAsTemplateButtonProps> = ({
           <label className="block space-y-1.5">
             <span className="siscom-field-label">Nome do novo modelo</span>
             <input
+              id="cartao-new-template-name"
               type="text"
               maxLength={60}
               autoFocus

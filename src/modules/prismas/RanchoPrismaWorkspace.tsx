@@ -67,11 +67,14 @@ import {
 import { FileDropOverlay, useWindowFileDrop } from '../../shared/useWindowFileDrop';
 import {
   SiscomAlert,
+  SiscomHoldConfirmButton,
+  SiscomPreviewSheetTransition,
   SiscomProgressButton,
   SiscomRangeSlider,
   SiscomSegmentedTabs,
   SiscomSpinner,
 } from '../../shared/ui';
+import { useUndoToast } from '../../shared/UndoToastContext';
 import { logActivity } from '../../core/audit/activityLogger';
 
 const RANCHO_STORAGE_KEY = 'siscom_prisma_rancho_v1';
@@ -323,6 +326,7 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
   onModeChange,
   externalDownloadSignal,
 }) => {
+  const { showUndo } = useUndoToast();
   const [config, setConfig] = useState<RanchoConfig>(() => loadInitialRanchoConfig());
   const [activePage, setActivePage] = useState(0);
   const [bulkText, setBulkText] = useState('');
@@ -440,6 +444,7 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
       setNotice('Digite ou cole pelo menos um prato do cardápio.');
       return;
     }
+    const previousItems = config.items;
     const newItems = parsed.map((label) => createRanchoItem(label));
     setConfig((prev) => ({
       ...prev,
@@ -451,6 +456,15 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
         ? `${parsed.length} prisma(s) carregado(s) do cardápio.`
         : `${parsed.length} prisma(s) adicionado(s) à lista.`
     );
+    if (modeType === 'replace' && previousItems.length > 0) {
+      showUndo({
+        message: 'Cardápio substituído.',
+        onUndo: () => {
+          setConfig((prev) => ({ ...prev, items: previousItems }));
+          setNotice('Cardápio anterior restaurado.');
+        },
+      });
+    }
   };
 
   const handleFillPage = () => {
@@ -510,12 +524,8 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
         delivery,
         `Prismas de Rancho (${config.items.length}x)`
       );
-      if (result === 'shared') {
-        setNotice('PDF compartilhado.');
-      } else if (result === 'fallback-downloaded') {
+      if (result === 'fallback-downloaded') {
         setNotice('PDF baixado (compartilhamento nativo indisponível neste navegador).');
-      } else if (result === 'downloaded') {
-        setNotice(`PDF gerado (${layout.pages.length} folha${layout.pages.length > 1 ? 's' : ''}).`);
       }
       if (result !== 'cancelled') {
         void logActivity({
@@ -552,7 +562,6 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
       a.download = `prismas-rancho-folha-${activePage + 1}.png`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice(`PNG da folha ${activePage + 1} gerado.`);
       void logActivity({
         module: 'prismas',
         action: 'export_png',
@@ -1195,13 +1204,15 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
               />
 
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleApplyBulk('replace')}
-                  className="siscom-btn siscom-btn-primary text-xs !py-2"
-                >
-                  Substituir lista
-                </button>
+                <SiscomHoldConfirmButton
+                  onConfirm={() => handleApplyBulk('replace')}
+                  fillTone="gold"
+                  holdDurationMs={800}
+                  label="Segure: Substituir"
+                  holdingLabel="Substituindo..."
+                  className="siscom-btn siscom-btn-gold text-xs !py-2"
+                  title="Segure para substituir toda a lista do cardápio"
+                />
                 <button
                   type="button"
                   onClick={() => handleApplyBulk('append')}
@@ -1391,9 +1402,11 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
             maxWidthClass="max-w-[620px]"
             className="rounded-lg border border-white/15 shadow-2xl bg-white print:hidden"
           >
-            <div className="w-full bg-white">
-              <RanchoSheetSvg config={config} page={currentPage} />
-            </div>
+            <SiscomPreviewSheetTransition transitionKey={currentPage.pageIndex} className="w-full">
+              <div className="w-full bg-white">
+                <RanchoSheetSvg config={config} page={currentPage} />
+              </div>
+            </SiscomPreviewSheetTransition>
           </PinchZoomSheetFrame>
 
           {/* Hidden print-only stack of ALL pages so window.print() prints every sheet cleanly */}

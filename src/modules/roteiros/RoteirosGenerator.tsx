@@ -60,6 +60,7 @@ import {
   SiscomAlert,
   SiscomElasticSwitch,
   SiscomHoldConfirmButton,
+  SiscomPreviewSheetTransition,
   SiscomProgressButton,
   SiscomSectionHeader,
   SiscomSegmentedTabs,
@@ -133,6 +134,7 @@ import {
   getRoteiroStandardKey,
   getRoteiroStandardLabel,
   resetRoteiroStandardToFactory,
+  saveRoteiroStandardSnapshot,
   subscribeRoteiroStandards,
   updateRoteiroStandardInPlace,
 } from './roteiroStandardsService';
@@ -327,6 +329,7 @@ EditableRoteiroBox.displayName = 'EditableRoteiroBox';
 
 export const RoteirosGenerator: React.FC = () => {
   const { firebaseUser } = useAuth();
+  const { showUndo } = useUndoToast();
   const userUid = firebaseUser?.uid || null;
   const isTabletPortrait = useTabletPortrait();
   const [state, setState] = useState<RoteiroDocumentState>(() => createDefaultRoteiroState());
@@ -696,9 +699,17 @@ export const RoteirosGenerator: React.FC = () => {
   );
 
   const handleRestoreAllManualOverrides = useCallback(() => {
+    const previousOverrides = { ...state.manualBoxOverrides };
     setState((prev) => ({ ...prev, manualBoxOverrides: {} }));
     showStatus('Todos os quadrados restaurados ao modo automático.');
-  }, [showStatus]);
+    showUndo({
+      message: 'Edições manuais restauradas ao modo automático.',
+      onUndo: () => {
+        setState((prev) => ({ ...prev, manualBoxOverrides: previousOverrides }));
+        showStatus('Edições manuais anteriores restauradas.');
+      },
+    });
+  }, [showStatus, showUndo, state.manualBoxOverrides]);
 
   // Execute Word formatting command on the currently active editable box
   const execWordCommand = useCallback(
@@ -752,6 +763,9 @@ export const RoteirosGenerator: React.FC = () => {
 
   // Update the existing built-in standard IN PLACE for the active ceremony/combination
   const handleUpdateStandardInPlace = async () => {
+    const previousStandard = activeCustomStandard ? { ...activeCustomStandard } : null;
+    const standardKeySnapshot = currentStandardKey;
+    const labelSnapshot = currentStandardLabel;
     setSavingStandard(true);
     try {
       const updated = await updateRoteiroStandardInPlace(userUid, state);
@@ -762,6 +776,17 @@ export const RoteirosGenerator: React.FC = () => {
         summary: `Atualizou padrão oficial do roteiro: ${updated.label}`,
         detail: `Chave: ${updated.standardKey}`,
       });
+      showUndo({
+        message: `Novo padrão definido para ${updated.label}.`,
+        onUndo: async () => {
+          if (previousStandard) {
+            await saveRoteiroStandardSnapshot(userUid, previousStandard);
+          } else {
+            await resetRoteiroStandardToFactory(userUid, standardKeySnapshot);
+          }
+          showStatus(`Padrão anterior de "${labelSnapshot}" restaurado.`);
+        },
+      });
     } catch {
       showStatus('Não foi possível atualizar o padrão agora.');
     } finally {
@@ -771,11 +796,21 @@ export const RoteirosGenerator: React.FC = () => {
 
   const handleApplySavedStandard = () => {
     if (!activeCustomStandard) return;
+    const previousState = state;
     setState((prev) => applyStandardToRoteiroState(prev, activeCustomStandard));
     showStatus(`Padrão atualizado de "${activeCustomStandard.label}" aplicado.`);
+    showUndo({
+      message: `Padrão de "${activeCustomStandard.label}" aplicado.`,
+      onUndo: () => {
+        setState(previousState);
+        showStatus('Roteiro anterior restaurado.');
+      },
+    });
   };
 
   const handleResetStandardToOriginal = async () => {
+    const previousStandard = activeCustomStandard ? { ...activeCustomStandard } : null;
+    const previousState = state;
     await resetRoteiroStandardToFactory(userUid, currentStandardKey);
     setState((prev) => {
       const factory = createDefaultRoteiroState();
@@ -806,6 +841,16 @@ export const RoteirosGenerator: React.FC = () => {
       };
     });
     showStatus(`Padrão original de "${currentStandardLabel}" restaurado.`);
+    showUndo({
+      message: `Padrão original de "${currentStandardLabel}" restaurado.`,
+      onUndo: async () => {
+        if (previousStandard) {
+          await saveRoteiroStandardSnapshot(userUid, previousStandard);
+        }
+        setState(previousState);
+        showStatus('Padrão personalizado restaurado.');
+      },
+    });
   };
 
   // Ceremony toggling & ordering (auto-applies updated standard for that ceremony while keeping people)
@@ -887,11 +932,20 @@ export const RoteirosGenerator: React.FC = () => {
       showStatus('Nenhum nome identificado no texto colado.');
       return;
     }
+    const previousList = [...state.aniversariantesList];
     setState((prev) => ({
       ...prev,
       aniversariantesList:
         mode === 'replace' ? parsed : [...prev.aniversariantesList, ...parsed],
     }));
+    if (mode === 'replace' && previousList.length > 0) {
+      showUndo({
+        message: 'Lista de aniversariantes substituída.',
+        onUndo: () => {
+          setState((prev) => ({ ...prev, aniversariantesList: previousList }));
+        },
+      });
+    }
     setBulkPasteText('');
     setShowBulkPaste(false);
     showStatus(
@@ -1773,8 +1827,6 @@ export const RoteirosGenerator: React.FC = () => {
     showStatus(`Roteiro "${archived.title}" aberto para continuar editando.`);
   };
 
-  const { showUndo } = useUndoToast();
-
   const handleResetDocument = () => {
     const previousState = state;
     const previousArchive = activeArchiveMeta;
@@ -2265,13 +2317,14 @@ export const RoteirosGenerator: React.FC = () => {
                       className="siscom-input w-full text-xs font-mono"
                     />
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => applyBulkAniversariantes('replace')}
-                        className="siscom-btn-primary flex-1 text-[11px] py-1.5"
-                      >
-                        Substituir lista
-                      </button>
+                      <SiscomHoldConfirmButton
+                        onConfirm={() => applyBulkAniversariantes('replace')}
+                        fillTone="gold"
+                        holdDurationMs={800}
+                        label="Segure: Substituir"
+                        holdingLabel="Substituindo..."
+                        className="siscom-btn-gold flex-1 text-[11px] !min-h-[34px] py-1.5"
+                      />
                       <button
                         type="button"
                         onClick={() => applyBulkAniversariantes('append')}
@@ -2295,15 +2348,22 @@ export const RoteirosGenerator: React.FC = () => {
                         <ArrowUpDown className="w-3 h-3 text-[#E5C17B]" />
                         Ordenar por Posto/Grad.
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setState((prev) => ({ ...prev, aniversariantesList: [] }))
-                        }
-                        className="text-[11px] text-red-300/80 hover:text-red-200 px-1.5 py-1 cursor-pointer"
-                      >
-                        Limpar lista
-                      </button>
+                      <SiscomHoldConfirmButton
+                        onConfirm={() => {
+                          const previousList = [...state.aniversariantesList];
+                          setState((prev) => ({ ...prev, aniversariantesList: [] }));
+                          showUndo({
+                            message: 'Lista de aniversariantes limpa.',
+                            onUndo: () =>
+                              setState((prev) => ({ ...prev, aniversariantesList: previousList })),
+                          });
+                        }}
+                        fillTone="danger"
+                        holdDurationMs={800}
+                        label="Segure: Limpar"
+                        holdingLabel="Limpando..."
+                        className="siscom-btn siscom-btn-danger !min-h-[28px] !px-2 text-[11px]"
+                      />
                     </div>
                     <div className="max-h-[260px] overflow-y-auto space-y-1.5 pr-1">
                     {state.aniversariantesList.map((row, idx) => (
@@ -4198,34 +4258,37 @@ export const RoteirosGenerator: React.FC = () => {
           (ordem dos quadrados, abertura, fecho, extras e estilo), sem salvar nomes de militares.
         </p>
 
-        <SiscomProgressButton
-          type="button"
-          actionKind="save"
+        <SiscomHoldConfirmButton
+          onConfirm={() => void handleUpdateStandardInPlace()}
           loading={savingStandard}
-          onClick={() => handleUpdateStandardInPlace()}
+          fillTone="gold"
+          holdDurationMs={950}
           icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
-          label="Atualizar padrão deste roteiro"
-          loadingLabel="Atualizando padrão..."
-          doneLabel="Padrão salvo"
-          className="siscom-btn-gold siscom-btn-sm w-full"
+          label="Segure: Definir como padrão"
+          holdingLabel="Atualizando padrão..."
+          confirmedLabel="Padrão salvo"
+          className="siscom-btn siscom-btn-gold siscom-btn-sm w-full"
+          title="Segure para atualizar o padrão oficial deste tipo de roteiro"
         />
 
         {activeCustomStandard && (
           <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handleApplySavedStandard}
-              className="siscom-btn-secondary siscom-btn-sm"
-            >
-              <Check className="w-3.5 h-3.5 text-[#9BC9AE] shrink-0" />
-              <span>Aplicar padrão</span>
-            </button>
+            <SiscomHoldConfirmButton
+              onConfirm={handleApplySavedStandard}
+              fillTone="gold"
+              holdDurationMs={800}
+              icon={<Check className="w-3.5 h-3.5 text-[#9BC9AE] shrink-0" />}
+              label="Segure: Aplicar"
+              holdingLabel="Aplicando..."
+              className="siscom-btn siscom-btn-secondary siscom-btn-sm"
+              title="Segure para aplicar o padrão salvo neste roteiro"
+            />
             <SiscomHoldConfirmButton
               onConfirm={() => void handleResetStandardToOriginal()}
               icon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
               label="Segure: Original"
               holdingLabel="Restaurando..."
-              className="siscom-btn-danger siscom-btn-sm"
+              className="siscom-btn siscom-btn-danger siscom-btn-sm"
               title="Segure para voltar ao padrão original do sistema"
             />
           </div>
@@ -4827,22 +4890,31 @@ export const RoteirosGenerator: React.FC = () => {
       sidebarWidthClass="lg:w-[330px] xl:w-[360px]"
       rightSidebarWidthClass="lg:w-[264px] xl:w-[288px]"
     >
-      {viewMode === 'comandante' ? (
-        <CommanderCardsStage
-          doc={commanderDoc}
-          pages={commanderPages}
-          selectedKinds={commanderCeremonies}
-          onToggleKind={toggleCommanderCeremony}
-          fontPreset={commanderFontPreset}
-          zoomPercent={zoomPercent}
-          isTabletPortrait={isTabletPortrait}
-          stageAvailableWidth={stageAvailableWidth}
-          statusMessage={statusMessage}
-          onDismissStatus={() => setStatusMessage(null)}
-        />
-      ) : (
-        <SheetsStage />
-      )}
+      <SiscomPreviewSheetTransition
+        transitionKey={
+          viewMode === 'comandante'
+            ? `cmd:${commanderCeremonies.join('+')}`
+            : `cer:${state.enabledCeremonies.join('+')}`
+        }
+        className="w-full print-wrapper"
+      >
+        {viewMode === 'comandante' ? (
+          <CommanderCardsStage
+            doc={commanderDoc}
+            pages={commanderPages}
+            selectedKinds={commanderCeremonies}
+            onToggleKind={toggleCommanderCeremony}
+            fontPreset={commanderFontPreset}
+            zoomPercent={zoomPercent}
+            isTabletPortrait={isTabletPortrait}
+            stageAvailableWidth={stageAvailableWidth}
+            statusMessage={statusMessage}
+            onDismissStatus={() => setStatusMessage(null)}
+          />
+        ) : (
+          <SheetsStage />
+        )}
+      </SiscomPreviewSheetTransition>
     </WorkspaceSplitLayout>
   );
 };

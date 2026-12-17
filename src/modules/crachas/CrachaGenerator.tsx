@@ -75,10 +75,13 @@ import {
 import { fadeSlideVariants, UI_TRANSITION } from '../../shared/motion';
 import {
   SiscomAlert,
+  SiscomHoldConfirmButton,
+  SiscomPreviewSheetTransition,
   SiscomProgressButton,
   SiscomSegmentedTabs,
   SiscomSpinner,
 } from '../../shared/ui';
+import { useUndoToast } from '../../shared/UndoToastContext';
 import { logActivity } from '../../core/audit/activityLogger';
 
 function normalizeCrachaSearch(text: string): string {
@@ -875,6 +878,7 @@ export interface CrachaGeneratorProps {
 }
 
 export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownloadSignal }) => {
+  const { showUndo } = useUndoToast();
   const isTabletPortrait = useTabletPortrait();
   const initial = useMemo(() => loadInitialState(), []);
   const [activeMode, setActiveMode] = useState<CrachaMode>(initial.activeMode);
@@ -1138,6 +1142,7 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
   };
 
   const handleRestoreColors = () => {
+    const previousColors = { ...config.colors };
     updateCurrentConfig((prev) => ({
       ...prev,
       colors:
@@ -1146,6 +1151,13 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
           : { ...DEFAULT_RP_COLORS },
     }));
     setNotice('Cores restauradas.');
+    showUndo({
+      message: 'Cores do crachá restauradas ao padrão.',
+      onUndo: () => {
+        updateCurrentConfig((prev) => ({ ...prev, colors: previousColors }));
+        setNotice('Cores anteriores restauradas.');
+      },
+    });
   };
 
   const updateColor = (field: keyof CrachaColors, value: string) => {
@@ -1305,19 +1317,32 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
                 ? 'Arquivo carregado'
                 : `${importedDocs.length} arquivos carregados`}
             </span>
-            <button
-              type="button"
-              onClick={() => {
+            <SiscomHoldConfirmButton
+              onConfirm={() => {
+                const prevDocs = importedDocs;
+                const prevMapping = fieldMapping;
+                const prevSummary = crossLinkSummary;
                 setImportedDocs([]);
                 setFieldMapping(null);
                 setCrossLinkSummary(null);
                 setImportError(null);
                 if (tabletDrawer === 'mapeamento') setTabletDrawer(null);
+                showUndo({
+                  message: 'Arquivos importados removidos.',
+                  onUndo: () => {
+                    setImportedDocs(prevDocs);
+                    setFieldMapping(prevMapping);
+                    setCrossLinkSummary(prevSummary);
+                  },
+                });
               }}
-              className="min-h-[30px] px-2 -mr-2 rounded text-[11px] text-[#98A89F] hover:text-white hover:bg-white/[0.04] transition-colors cursor-pointer"
-            >
-              Limpar tudo
-            </button>
+              fillTone="danger"
+              holdDurationMs={800}
+              label="Segure: Limpar"
+              holdingLabel="Limpando..."
+              className="siscom-btn siscom-btn-danger !min-h-[28px] !px-2 text-[11px]"
+              title="Segure para remover todos os arquivos importados"
+            />
           </div>
 
           <div className="space-y-2">
@@ -1774,14 +1799,16 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
         anchor: 'bottom',
         onClose: () => setTabletDrawer(null),
         headerAction: (
-          <button
-            type="button"
-            onClick={handleRestoreColors}
-            className="min-h-[32px] px-2.5 rounded-lg inline-flex items-center gap-1 text-xs text-[#83B499] hover:text-[#F4E6C4] bg-white/[0.05] border border-white/[0.1] cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Restaurar</span>
-          </button>
+          <SiscomHoldConfirmButton
+            onConfirm={handleRestoreColors}
+            fillTone="gold"
+            holdDurationMs={750}
+            icon={<RotateCcw className="w-3.5 h-3.5" />}
+            label="Segure: Restaurar"
+            holdingLabel="Restaurando..."
+            className="siscom-btn siscom-btn-secondary !min-h-[32px] !px-2.5 text-xs"
+            title="Segure para restaurar as cores padrão"
+          />
         ),
         content: (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -2873,14 +2900,16 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
         <div className="space-y-2.5 pt-4 border-t border-white/[0.07]">
           <div className="flex items-center justify-between gap-2">
             <span className="siscom-field-label">Cores</span>
-            <button
-              type="button"
-              onClick={handleRestoreColors}
-              className="min-h-[30px] px-2 -mr-2 rounded inline-flex items-center gap-1 text-[11px] text-[#83B499] hover:text-[#A8D8BE] hover:bg-white/[0.04] transition-colors"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Restaurar</span>
-            </button>
+            <SiscomHoldConfirmButton
+              onConfirm={handleRestoreColors}
+              fillTone="gold"
+              holdDurationMs={750}
+              icon={<RotateCcw className="w-3 h-3" />}
+              label="Segure: Restaurar"
+              holdingLabel="Restaurando..."
+              className="siscom-btn siscom-btn-secondary !min-h-[28px] !px-2 text-[11px]"
+              title="Segure para restaurar as cores padrão"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -2933,7 +2962,10 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
         </div>
       }
     >
-      <div className="w-full min-w-0 flex flex-col items-center gap-5 print-wrapper">
+      <SiscomPreviewSheetTransition
+        transitionKey={`${config.mode}-${config.sidedness}`}
+        className="w-full min-w-0 flex flex-col items-center gap-5 print-wrapper"
+      >
         {layout.pages.map((pageUnits, pageIndex) => (
           <div
             key={`sheet-${pageIndex}`}
@@ -2961,7 +2993,7 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
             </PinchZoomSheetFrame>
           </div>
         ))}
-      </div>
+      </SiscomPreviewSheetTransition>
     </WorkspaceSplitLayout>
       <FileDropOverlay
         visible={isDraggingFiles}

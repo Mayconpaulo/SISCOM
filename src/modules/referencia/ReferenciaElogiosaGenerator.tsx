@@ -59,6 +59,9 @@ import {
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import {
   SiscomAlert,
+  SiscomCollapsible,
+  SiscomHoldConfirmButton,
+  SiscomPreviewSheetTransition,
   SiscomProgressButton,
   SiscomRangeSlider,
   SiscomSectionHeader,
@@ -2430,14 +2433,16 @@ export function ReferenciaElogiosaGenerator() {
           {importingFile ? <SiscomSpinner className="w-3.5 h-3.5" /> : <Upload className="w-3.5 h-3.5" />}
           <span>Subir arquivo</span>
         </button>
-        <button
-          type="button"
-          onClick={handleResetTemplate}
+        <SiscomHoldConfirmButton
+          onConfirm={handleResetTemplate}
+          fillTone="danger"
+          holdDurationMs={900}
+          icon={<RotateCcw className="w-3.5 h-3.5" />}
+          label="Segure: Padrão"
+          holdingLabel="Restaurando..."
           className="siscom-btn siscom-btn-secondary text-xs px-2.5"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>Modelo padrão</span>
-        </button>
+          title="Segure para restaurar o modelo padrão"
+        />
       </div>
 
       <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.09] cursor-pointer">
@@ -2531,15 +2536,16 @@ export function ReferenciaElogiosaGenerator() {
       <div className="rounded-xl border border-white/[0.09] bg-white/[0.02] overflow-hidden">
         <button
           type="button"
+          aria-expanded={showCoverExtras}
           onClick={() => setShowCoverExtras((v) => !v)}
           className="w-full px-3 py-2.5 flex items-center justify-between text-xs font-medium text-[#D6C39A] hover:bg-white/[0.03] cursor-pointer"
         >
           <span>Textos da capa</span>
           <ChevronDown
-            className={`w-4 h-4 transition-transform ${showCoverExtras ? 'rotate-180' : ''}`}
+            className={`w-4 h-4 transition-transform duration-200 ${showCoverExtras ? 'rotate-180' : ''}`}
           />
         </button>
-        {showCoverExtras && (
+        <SiscomCollapsible open={showCoverExtras}>
           <div className="px-3 pb-3 pt-1 space-y-2.5 border-t border-white/[0.07]">
             <div className="space-y-1">
               <label className="siscom-field-label">Organização Militar</label>
@@ -2600,7 +2606,7 @@ export function ReferenciaElogiosaGenerator() {
               </div>
             </div>
           </div>
-        )}
+        </SiscomCollapsible>
       </div>
 
       <div className="grid grid-cols-2 gap-2 pt-1">
@@ -2905,15 +2911,16 @@ export function ReferenciaElogiosaGenerator() {
       <div className="rounded-xl border border-white/[0.09] bg-white/[0.02] overflow-hidden">
         <button
           type="button"
+          aria-expanded={showClosingLayoutExtras}
           onClick={() => setShowClosingLayoutExtras((v) => !v)}
           className="w-full px-3 py-2.5 flex items-center justify-between text-xs font-medium text-[#D6C39A] hover:bg-white/[0.03] cursor-pointer"
         >
           <span>Posicionamento do fecho</span>
           <ChevronDown
-            className={`w-4 h-4 transition-transform ${showClosingLayoutExtras ? 'rotate-180' : ''}`}
+            className={`w-4 h-4 transition-transform duration-200 ${showClosingLayoutExtras ? 'rotate-180' : ''}`}
           />
         </button>
-        {showClosingLayoutExtras && (
+        <SiscomCollapsible open={showClosingLayoutExtras}>
           <div className="px-3 pb-3 pt-2 space-y-2.5 border-t border-white/[0.07]">
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px] text-[#B7C2BC]">
@@ -3025,7 +3032,7 @@ export function ReferenciaElogiosaGenerator() {
               />
             </div>
           </div>
-        )}
+        </SiscomCollapsible>
       </div>
 
       <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.09] cursor-pointer">
@@ -3977,24 +3984,29 @@ export function ReferenciaElogiosaGenerator() {
         tabletDrawer={activeTabletDrawer}
       >
         <ZoomablePreviewFrame zoomScale={1.45} disableDoubleTapOnEditable>
-          <ReferenciaCanvasArea
-            doc={doc}
-            syncVersion={syncVersion}
-            zoomPct={zoomPct}
-            activePageIndex={activePageIndex}
-            onFocusPage={setActivePageIndex}
-            onChangePageHtml={handleChangePageHtml}
-            onLiveInput={scheduleLiveReflow}
-            onCrossPageBackspace={handleCrossPageBackspace}
-            onCrossPageDelete={handleCrossPageDelete}
-            onNavigatePage={handleNavigatePage}
-            onUpdateField={updateField}
-            registerEditorRef={registerEditorRef}
-            firstBodyInnerRef={firstBodyInnerRef}
-            firstBodyHeaderRef={firstBodyHeaderRef}
-            onMergeWithPrevious={handleMergeWithPrevious}
-            onRemovePage={handleRemovePage}
-          />
+          <SiscomPreviewSheetTransition
+            transitionKey={activeArchiveMeta?.id ?? 'draft'}
+            className="w-full"
+          >
+            <ReferenciaCanvasArea
+              doc={doc}
+              syncVersion={syncVersion}
+              zoomPct={zoomPct}
+              activePageIndex={activePageIndex}
+              onFocusPage={setActivePageIndex}
+              onChangePageHtml={handleChangePageHtml}
+              onLiveInput={scheduleLiveReflow}
+              onCrossPageBackspace={handleCrossPageBackspace}
+              onCrossPageDelete={handleCrossPageDelete}
+              onNavigatePage={handleNavigatePage}
+              onUpdateField={updateField}
+              registerEditorRef={registerEditorRef}
+              firstBodyInnerRef={firstBodyInnerRef}
+              firstBodyHeaderRef={firstBodyHeaderRef}
+              onMergeWithPrevious={handleMergeWithPrevious}
+              onRemovePage={handleRemovePage}
+            />
+          </SiscomPreviewSheetTransition>
         </ZoomablePreviewFrame>
       </WorkspaceSplitLayout>
       <FileDropOverlay

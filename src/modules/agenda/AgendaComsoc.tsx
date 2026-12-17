@@ -37,6 +37,7 @@ import {
   SiscomActionMenu,
   type SiscomActionMenuItem,
   SiscomAlert,
+  SiscomCollapsible,
   SiscomCopyButton,
   SiscomEmptyState,
   SiscomLoadReveal,
@@ -1999,7 +2000,13 @@ export function AgendaComsoc() {
                   )}
 
                   {/* Admin-only collapsible calendar switcher */}
-                  {showAdminCalPicker && googleSession.connected && googleCalendars.length > 0 && (
+                  <SiscomCollapsible
+                    open={
+                      showAdminCalPicker &&
+                      googleSession.connected &&
+                      googleCalendars.length > 0
+                    }
+                  >
                     <div className="pt-2.5 border-t border-white/8 space-y-1.5">
                       <label
                         htmlFor="admin-cal-select"
@@ -2021,7 +2028,7 @@ export function AgendaComsoc() {
                         ))}
                       </select>
                     </div>
-                  )}
+                  </SiscomCollapsible>
                 </>
               ) : (
                 /* Non-admin view: zero Google login buttons, zero calendar switcher — already pre-associated! */

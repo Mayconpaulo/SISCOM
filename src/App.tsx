@@ -45,7 +45,7 @@ import { SiscomLiquidGlassEngine } from './shared/liquidGlass';
 import { OperationalBackdrop } from './shared/OperationalBackdrop';
 import { QuickToolPalette } from './shared/QuickToolPalette';
 import { SISCOM_SAVE_SHORTCUT_EVENT, UndoToastProvider } from './shared/UndoToastContext';
-import { SiscomSpinner } from './shared/ui';
+import { SiscomFormNudgeListener, SiscomSpinner } from './shared/ui';
 import { useTabletPortrait } from './shared/useTabletPortrait';
 import { installGlobalFileDropGuard } from './shared/useWindowFileDrop';
 
@@ -425,13 +425,11 @@ function WorkspaceShell() {
     <EfetivoProvider>
     <div
       data-tablet-portrait={isTabletPortrait ? 'true' : undefined}
-      className={`workspace-shell-root min-h-screen w-full overflow-x-hidden bg-[#080B09] text-[#E4EAE6] flex flex-col relative selection:bg-[#2D5A43]/55 selection:text-[#F4E6C4] ${
+      className={`workspace-shell-root min-h-[100dvh] w-full overflow-x-clip bg-[#080B09] text-[#E4EAE6] flex flex-col relative selection:bg-[#2D5A43]/55 selection:text-[#F4E6C4] ${
         activeScreen !== 'home'
           ? isTabletPortrait
             ? 'h-[100dvh] overflow-hidden'
-            : 'lg:h-screen lg:overflow-hidden'
-          : isTabletPortrait
-          ? 'min-h-[100dvh]'
+            : 'lg:h-[100dvh] lg:overflow-hidden'
           : ''
       }`}
     >
@@ -584,6 +582,7 @@ export default function App() {
   return (
     <ErrorBoundary key={resetKey} onReset={() => setResetKey((k) => k + 1)}>
       <SiscomLiquidGlassEngine />
+      <SiscomFormNudgeListener />
       <MotionConfig reducedMotion="user">
         <LayoutGroup>
           <UndoToastProvider>
