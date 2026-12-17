@@ -1,27 +1,47 @@
 import { buildRelatorioWeekPeriod } from './relatorioPeriods';
 
-export type ComSocProvidenciaOption =
-  | 'Foto'
-  | 'Foto e vídeo'
-  | 'Espaço cultural'
-  | 'Relações públicas'
-  | 'Drone';
+export type ComSocProvidenciaOption = string;
 
-export const COM_SOC_PROVIDENCIA_OPTIONS: ComSocProvidenciaOption[] = [
-  'Foto',
-  'Foto e vídeo',
-  'Espaço cultural',
-  'Relações públicas',
-  'Drone',
+export interface ComSocProvidenciaItem {
+  id: string;
+  label: string;
+  reportText?: string;
+}
+
+export const DEFAULT_COM_SOC_PROVIDENCIAS: readonly ComSocProvidenciaItem[] = [
+  {
+    id: 'prov_foto',
+    label: 'Foto',
+    reportText: 'cobertura fotográfica (Foto)',
+  },
+  {
+    id: 'prov_foto_video',
+    label: 'Foto e vídeo',
+    reportText: 'cobertura fotográfica e audiovisual (Foto e vídeo)',
+  },
+  {
+    id: 'prov_espaco_cultural',
+    label: 'Espaço cultural',
+    reportText: 'atendimento no Espaço Cultural',
+  },
+  {
+    id: 'prov_relacoes_publicas',
+    label: 'Relações públicas',
+    reportText: 'apoio de Relações Públicas',
+  },
+  {
+    id: 'prov_drone',
+    label: 'Drone',
+    reportText: 'captação de imagens com Drone',
+  },
 ];
 
-const PROVIDENCIA_PHRASES: Record<ComSocProvidenciaOption, string> = {
-  Foto: 'cobertura fotográfica (Foto)',
-  'Foto e vídeo': 'cobertura fotográfica e audiovisual (Foto e vídeo)',
-  'Espaço cultural': 'atendimento no Espaço Cultural',
-  'Relações públicas': 'apoio de Relações Públicas',
-  Drone: 'captação de imagens com Drone',
-};
+export const COM_SOC_PROVIDENCIA_OPTIONS: ComSocProvidenciaOption[] =
+  DEFAULT_COM_SOC_PROVIDENCIAS.map((item) => item.label);
+
+const DEFAULT_PROVIDENCIA_PHRASES: Record<string, string> = Object.fromEntries(
+  DEFAULT_COM_SOC_PROVIDENCIAS.map((item) => [item.label, item.reportText || item.label])
+);
 
 export interface RelatorioEventEntry {
   id: string;
@@ -154,12 +174,34 @@ function joinListPtBr(items: string[]): string {
   return `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`;
 }
 
-export function formatRelatorioEventText(entry: RelatorioEventEntry): string {
+export function resolveProvidenciaPhrase(
+  providencia: string,
+  catalog?: readonly ComSocProvidenciaItem[]
+): string {
+  const clean = providencia.trim();
+  if (!clean) return '';
+  if (catalog && catalog.length > 0) {
+    const matched =
+      catalog.find((item) => item.label === clean) ||
+      catalog.find((item) => item.label.toLowerCase() === clean.toLowerCase());
+    if (matched) {
+      return (matched.reportText || '').trim() || matched.label;
+    }
+  }
+  return DEFAULT_PROVIDENCIA_PHRASES[clean] || clean;
+}
+
+export function formatRelatorioEventText(
+  entry: RelatorioEventEntry,
+  providenciaCatalog?: readonly ComSocProvidenciaItem[]
+): string {
   const datePart = entry.dataPeriodo.trim();
   const eventRaw = entry.evento.trim().replace(/[.\s]+$/, '');
   const obsRaw = (entry.observacao || '').trim();
 
-  const providenciasPhrases = entry.providencias.map((p) => PROVIDENCIA_PHRASES[p] || p);
+  const providenciasPhrases = entry.providencias
+    .map((p) => resolveProvidenciaPhrase(p, providenciaCatalog))
+    .filter(Boolean);
   const provText =
     providenciasPhrases.length > 0
       ? `Providências da Seção de Comunicação Social: ${joinListPtBr(providenciasPhrases)}.`
@@ -304,7 +346,8 @@ function drawCellTextCentered(
  * Preserves the exact institutional template layout rotated/proportioned cleanly to A4 Vertical.
  */
 export async function renderRelatorioPortraitCanvases(
-  doc: RelatorioDocument
+  doc: RelatorioDocument,
+  providenciaCatalog?: readonly ComSocProvidenciaItem[]
 ): Promise<HTMLCanvasElement[]> {
   if (typeof document !== 'undefined' && document.fonts) {
     await document.fonts.ready;
@@ -666,7 +709,7 @@ export async function renderRelatorioPortraitCanvases(
   // 5. Diversos (can paginate onto extra Portrait A4 pages if many events exist)
   const diversosTexts =
     doc.diversosEventos.length > 0
-      ? doc.diversosEventos.map((e) => formatRelatorioEventText(e))
+      ? doc.diversosEventos.map((e) => formatRelatorioEventText(e, providenciaCatalog))
       : ['S/A'];
 
   const textFontPx = ptToPx(9.4);
@@ -775,8 +818,11 @@ function base64ToBytes(base64: string): Uint8Array {
 /**
  * Generates an A4 Vertical (Portrait) PDF (595.2756 x 841.8898 pt), supporting 1 or multiple pages.
  */
-export async function generateRelatorioPdfBlob(doc: RelatorioDocument): Promise<Blob> {
-  const canvases = await renderRelatorioPortraitCanvases(doc);
+export async function generateRelatorioPdfBlob(
+  doc: RelatorioDocument,
+  providenciaCatalog?: readonly ComSocProvidenciaItem[]
+): Promise<Blob> {
+  const canvases = await renderRelatorioPortraitCanvases(doc, providenciaCatalog);
   const pageCount = canvases.length;
 
   const encoder = new TextEncoder();
@@ -857,7 +903,10 @@ function escapeHtml(text: string): string {
 /**
  * Generates an A4 Vertical (Portrait) Microsoft Word (.doc) document faithful to the PDF model.
  */
-export async function generateRelatorioWordBlob(doc: RelatorioDocument): Promise<Blob> {
+export async function generateRelatorioWordBlob(
+  doc: RelatorioDocument,
+  providenciaCatalog?: readonly ComSocProvidenciaItem[]
+): Promise<Blob> {
   const crest = await getGrayscaleBrasao();
   const crestHtml = crest
     ? `<div style="text-align:center; margin-bottom:4pt;"><img src="${crest.dataUrl}" width="54" height="58" style="width:15mm; height:auto;" /></div>`
@@ -918,7 +967,7 @@ export async function generateRelatorioWordBlob(doc: RelatorioDocument): Promise
           .map(
             (ev, idx) =>
               `<p style="margin:${idx === 0 ? '0' : '4pt'} 0 0 0; font-size:9.5pt; line-height:1.25;">${escapeHtml(
-                formatRelatorioEventText(ev)
+                formatRelatorioEventText(ev, providenciaCatalog)
               )}</p>`
           )
           .join('')

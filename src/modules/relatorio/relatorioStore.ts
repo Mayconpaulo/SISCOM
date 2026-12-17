@@ -13,8 +13,10 @@ import {
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from '../../core/auth/firebase';
 import { logActivity } from '../../core/audit/activityLogger';
+import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import {
-  COM_SOC_PROVIDENCIA_OPTIONS,
+  DEFAULT_COM_SOC_PROVIDENCIAS,
+  type ComSocProvidenciaItem,
   type ComSocProvidenciaOption,
   createDefaultRelatorioDocument,
   type RelatorioDocument,
@@ -40,10 +42,14 @@ export function sanitizeRelatorioId(rawId: string): string {
 function sanitizeEventEntry(raw: unknown): RelatorioEventEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Partial<RelatorioEventEntry>;
-  const providencias = Array.isArray(obj.providencias)
-    ? obj.providencias.filter((p): p is ComSocProvidenciaOption =>
-        (COM_SOC_PROVIDENCIA_OPTIONS as readonly string[]).includes(String(p))
-      )
+  const providencias: ComSocProvidenciaOption[] = Array.isArray(obj.providencias)
+    ? Array.from(
+        new Set(
+          obj.providencias
+            .map((p) => (typeof p === 'string' ? p.trim().slice(0, 120) : ''))
+            .filter(Boolean)
+        )
+      ).slice(0, 30)
     : [];
   return {
     id: clampString(obj.id, 80) || `ev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -359,3 +365,176 @@ export async function deleteUserRelatorioDoc(
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+const PROVIDENCIAS_DOC_ID = 'providencias';
+const MAX_PROVIDENCIAS_CATALOG = 40;
+
+function getProvidenciasVaultKey(userId: string | null | undefined): string {
+  return `siscom_relatorio_providencias_v1_${(userId || '').trim() || 'local'}`;
+}
+
+export function sanitizeProvidenciaId(rawId: unknown, index = 0): string {
+  if (typeof rawId === 'string') {
+    const cleaned = rawId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+    if (cleaned.length >= 1) return cleaned;
+  }
+  return `prov_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function sanitizeProvidenciasCatalog(raw: unknown): ComSocProvidenciaItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seenLabels = new Set<string>();
+  const seenIds = new Set<string>();
+  const result: ComSocProvidenciaItem[] = [];
+
+  for (let i = 0; i < raw.length && result.length < MAX_PROVIDENCIAS_CATALOG; i++) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Partial<ComSocProvidenciaItem>;
+    const label = clampString(obj.label, 80);
+    if (!label) continue;
+    const labelKey = label.toLowerCase();
+    if (seenLabels.has(labelKey)) continue;
+    seenLabels.add(labelKey);
+
+    let id = sanitizeProvidenciaId(obj.id, i);
+    while (seenIds.has(id)) {
+      id = sanitizeProvidenciaId(`${id}_${i}`, i);
+    }
+    seenIds.add(id);
+
+    const reportText = clampString(obj.reportText, 200);
+    result.push({ id, label, reportText });
+  }
+
+  return result;
+}
+
+export function getDefaultProvidenciasCatalog(): ComSocProvidenciaItem[] {
+  return DEFAULT_COM_SOC_PROVIDENCIAS.map((item) => ({
+    id: item.id,
+    label: item.label,
+    reportText: item.reportText || '',
+  }));
+}
+
+export function loadLocalProvidenciasCatalog(
+  userId: string | null | undefined
+): { items: ComSocProvidenciaItem[]; customized: boolean } {
+  try {
+    const raw = getSecureVaultItem(getProvidenciasVaultKey(userId));
+    if (!raw) {
+      return { items: getDefaultProvidenciasCatalog(), customized: false };
+    }
+    const parsed = JSON.parse(raw) as { customized?: boolean; items?: unknown };
+    if (parsed && parsed.customized === true && Array.isArray(parsed.items)) {
+      return {
+        items: sanitizeProvidenciasCatalog(parsed.items),
+        customized: true,
+      };
+    }
+    return { items: getDefaultProvidenciasCatalog(), customized: false };
+  } catch {
+    return { items: getDefaultProvidenciasCatalog(), customized: false };
+  }
+}
+
+export function saveLocalProvidenciasCatalog(
+  userId: string | null | undefined,
+  items: ComSocProvidenciaItem[]
+): ComSocProvidenciaItem[] {
+  const sanitized = sanitizeProvidenciasCatalog(items);
+  try {
+    setSecureVaultItem(
+      getProvidenciasVaultKey(userId),
+      JSON.stringify({ customized: true, items: sanitized })
+    );
+  } catch {
+    // Ignore local storage quota errors
+  }
+  return sanitized;
+}
+
+export function subscribeUserRelatorioProvidencias(
+  userId: string,
+  onData: (result: { items: ComSocProvidenciaItem[]; existsInCloud: boolean }) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = `users/${userId}/relatorio_config/${PROVIDENCIAS_DOC_ID}`;
+  const ref = doc(db, 'users', userId, 'relatorio_config', PROVIDENCIAS_DOC_ID);
+
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData({ items: getDefaultProvidenciasCatalog(), existsInCloud: false });
+        return;
+      }
+      const data = snap.data() as Record<string, unknown>;
+      const items = sanitizeProvidenciasCatalog(data.items);
+      saveLocalProvidenciasCatalog(userId, items);
+      onData({ items, existsInCloud: true });
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.GET, path);
+      } catch (wrapped) {
+        if (onError) onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function saveUserRelatorioProvidencias(
+  userId: string,
+  items: ComSocProvidenciaItem[]
+): Promise<ComSocProvidenciaItem[]> {
+  const sanitized = saveLocalProvidenciasCatalog(userId, items);
+  const path = `users/${userId}/relatorio_config/${PROVIDENCIAS_DOC_ID}`;
+  const ref = doc(db, 'users', userId, 'relatorio_config', PROVIDENCIAS_DOC_ID);
+
+  const firestoreItems = sanitized.map((item) => ({
+    id: item.id,
+    label: item.label,
+    reportText: (item.reportText || '').trim().slice(0, 200),
+  }));
+
+  const prev = docWriteQueues.get(path) ?? Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(async () => {
+      try {
+        const existingSnap = await getDoc(ref);
+        if (existingSnap.exists()) {
+          await updateDoc(ref, {
+            items: firestoreItems,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(ref, {
+            id: PROVIDENCIAS_DOC_ID,
+            ownerUid: userId,
+            items: firestoreItems,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        void logActivity(
+          {
+            module: 'relatorio',
+            action: 'update_relatorio_providencias',
+            summary: 'Atualizou a lista salva de providências da COMSOC',
+            detail: `${firestoreItems.length} providência(s) cadastrada(s)`,
+          },
+          { dedupeKey: `relatorio:providencias:${userId}`, cooldownMs: 15_000 }
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, path);
+      }
+    });
+
+  docWriteQueues.set(path, next);
+  await next;
+  return sanitized;
+}
+

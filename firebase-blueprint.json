@@ -2388,6 +2388,40 @@
         }
       },
       "required": ["id", "ownerUid", "label", "standardJson", "updatedAt"]
+    },
+    "RelatorioProvidenciasConfig": {
+      "title": "RelatorioProvidenciasConfig",
+      "description": "Lista personalizada e persistida de providências da Seção de Comunicação Social usadas no módulo Relatório.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["providencias"],
+          "description": "Identificador fixo do catálogo de providências"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do proprietário da conta"
+        },
+        "items": {
+          "type": "array",
+          "description": "Lista ordenada (máx. 40) de providências editáveis com id, label e reportText"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo de criação no servidor"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Carimbo da última atualização no servidor"
+        }
+      },
+      "required": ["id", "ownerUid", "items", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -2414,6 +2448,10 @@
     "/users/{userId}/relatorios/{relatorioId}": {
       "schema": { "$ref": "#/entities/RelatorioSemanalDoc" },
       "description": "Relatórios semanais sincronizados na nuvem entre dispositivos"
+    },
+    "/users/{userId}/relatorio_config/{configId}": {
+      "schema": { "$ref": "#/entities/RelatorioProvidenciasConfig" },
+      "description": "Lista personalizada e persistida de providências da COMSOC para o módulo Relatório"
     },
     "/users/{userId}/roteiro_folders/{folderId}": {
       "schema": { "$ref": "#/entities/ModuleArchiveFolder" },

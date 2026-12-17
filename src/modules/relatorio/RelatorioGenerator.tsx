@@ -42,7 +42,7 @@ import { fadeSlideVariants, stepSlideVariants } from '../../shared/motion';
 import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
 import {
-  COM_SOC_PROVIDENCIA_OPTIONS,
+  type ComSocProvidenciaItem,
   type ComSocProvidenciaOption,
   createDefaultRelatorioDocument,
   formatRelatorioEventText,
@@ -63,8 +63,14 @@ import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/priva
 import { useAuth } from '../../core/auth/AuthContext';
 import {
   deleteUserRelatorioDoc,
+  getDefaultProvidenciasCatalog,
+  loadLocalProvidenciasCatalog,
+  sanitizeProvidenciaId,
   sanitizeRelatorioId,
+  saveLocalProvidenciasCatalog,
   saveUserRelatorioDoc,
+  saveUserRelatorioProvidencias,
+  subscribeUserRelatorioProvidencias,
   subscribeUserRelatorios,
 } from './relatorioStore';
 
@@ -82,10 +88,14 @@ interface StoredRelatorioState {
 function sanitizeEventEntry(raw: unknown): RelatorioEventEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Partial<RelatorioEventEntry>;
-  const providencias = Array.isArray(obj.providencias)
-    ? obj.providencias.filter((p): p is ComSocProvidenciaOption =>
-        (COM_SOC_PROVIDENCIA_OPTIONS as readonly string[]).includes(String(p))
-      )
+  const providencias: ComSocProvidenciaOption[] = Array.isArray(obj.providencias)
+    ? Array.from(
+        new Set(
+          obj.providencias
+            .map((p) => (typeof p === 'string' ? p.trim().slice(0, 120) : ''))
+            .filter(Boolean)
+        )
+      ).slice(0, 30)
     : [];
   return {
     id: typeof obj.id === 'string' && obj.id ? obj.id : `ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -299,6 +309,19 @@ export const RelatorioGenerator: React.FC = () => {
   const [qProvidencias, setQProvidencias] = useState<ComSocProvidenciaOption[]>([]);
   const [qObservacao, setQObservacao] = useState<string>('');
 
+  // Customizable persistent catalog of Providências da COMSOC
+  const [providenciaCatalog, setProvidenciaCatalog] = useState<ComSocProvidenciaItem[]>(
+    () => loadLocalProvidenciasCatalog(userId).items
+  );
+  const [managingProvidencias, setManagingProvidencias] = useState<boolean>(false);
+  const [addingProvidenciaInline, setAddingProvidenciaInline] = useState<boolean>(false);
+  const [newProvLabel, setNewProvLabel] = useState<string>('');
+  const [newProvReportText, setNewProvReportText] = useState<string>('');
+  const [editingProvId, setEditingProvId] = useState<string | null>(null);
+  const [editProvLabel, setEditProvLabel] = useState<string>('');
+  const [editProvReportText, setEditProvReportText] = useState<string>('');
+  const [provError, setProvError] = useState<string | null>(null);
+
   const [showAdvancedModel, setShowAdvancedModel] = useState<boolean>(false);
   const [exporting, setExporting] = useState<'pdf' | 'share' | 'word' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -470,9 +493,43 @@ export const RelatorioGenerator: React.FC = () => {
   }, [userId]);
 
   useEffect(() => {
+    const localInitial = loadLocalProvidenciasCatalog(userId);
+    setProvidenciaCatalog(localInitial.items);
+    if (!userId) return;
+
+    const unsubProvidencias = subscribeUserRelatorioProvidencias(
+      userId,
+      ({ items, existsInCloud }) => {
+        if (existsInCloud) {
+          setProvidenciaCatalog(items);
+          return;
+        }
+        const localNow = loadLocalProvidenciasCatalog(userId);
+        setProvidenciaCatalog(localNow.customized ? localNow.items : items);
+      },
+      (err) => {
+        console.error('[SISCOM Relatório] Providências cloud sync error:', err);
+      }
+    );
+
+    return () => {
+      unsubProvidencias();
+    };
+  }, [userId]);
+
+  useEffect(() => {
     const handlePurged = () => {
       const fresh = createDefaultRelatorioDocument({ id: 'rel-inicial' });
       setState({ reports: [fresh], activeId: fresh.id });
+      setProvidenciaCatalog(getDefaultProvidenciasCatalog());
+      setManagingProvidencias(false);
+      setAddingProvidenciaInline(false);
+      setNewProvLabel('');
+      setNewProvReportText('');
+      setEditingProvId(null);
+      setEditProvLabel('');
+      setEditProvReportText('');
+      setProvError(null);
       setWizardOpen(true);
       setWizardMode('new-report');
       setWizardStep('period');
@@ -525,6 +582,14 @@ export const RelatorioGenerator: React.FC = () => {
     setEditingEventId(null);
     setRangeStartDay(null);
     setDateSelectionMode('single');
+    setManagingProvidencias(false);
+    setAddingProvidenciaInline(false);
+    setNewProvLabel('');
+    setNewProvReportText('');
+    setEditingProvId(null);
+    setEditProvLabel('');
+    setEditProvReportText('');
+    setProvError(null);
     setFormError(null);
   };
 
@@ -569,6 +634,119 @@ export const RelatorioGenerator: React.FC = () => {
     setQProvidencias((prev) =>
       prev.includes(opt) ? prev.filter((item) => item !== opt) : [...prev, opt]
     );
+  };
+
+  const persistProvidenciaCatalog = (nextItems: ComSocProvidenciaItem[]) => {
+    const savedLocal = saveLocalProvidenciasCatalog(userId, nextItems);
+    setProvidenciaCatalog(savedLocal);
+    if (userId) {
+      void saveUserRelatorioProvidencias(userId, savedLocal).catch((err) => {
+        console.error('[SISCOM Relatório] Save providências failed:', err);
+        setNotice('Erro ao sincronizar providências.');
+      });
+    }
+  };
+
+  const handleAddProvidencia = () => {
+    const label = newProvLabel.trim().slice(0, 80);
+    const reportText = newProvReportText.trim().slice(0, 200);
+    if (!label) {
+      setProvError('Informe o nome da providência.');
+      return;
+    }
+    if (providenciaCatalog.length >= 40) {
+      setProvError('Limite máximo de 40 providências atingido.');
+      return;
+    }
+    if (providenciaCatalog.some((item) => item.label.toLowerCase() === label.toLowerCase())) {
+      setProvError('Já existe uma providência com esse nome.');
+      return;
+    }
+
+    const created: ComSocProvidenciaItem = {
+      id: sanitizeProvidenciaId(undefined, providenciaCatalog.length),
+      label,
+      reportText,
+    };
+    persistProvidenciaCatalog([...providenciaCatalog, created]);
+    setQProvidencias((prev) => (prev.includes(label) ? prev : [...prev, label]));
+    setNewProvLabel('');
+    setNewProvReportText('');
+    setAddingProvidenciaInline(false);
+    setProvError(null);
+    setFormError(null);
+    setNotice('Providência adicionada e salva para futuras atividades.');
+  };
+
+  const handleStartEditProvidencia = (item: ComSocProvidenciaItem) => {
+    setEditingProvId(item.id);
+    setEditProvLabel(item.label);
+    setEditProvReportText(item.reportText || '');
+    setProvError(null);
+  };
+
+  const handleCancelEditProvidencia = () => {
+    setEditingProvId(null);
+    setEditProvLabel('');
+    setEditProvReportText('');
+    setProvError(null);
+  };
+
+  const handleSaveEditProvidencia = (itemId: string) => {
+    const label = editProvLabel.trim().slice(0, 80);
+    const reportText = editProvReportText.trim().slice(0, 200);
+    if (!label) {
+      setProvError('O nome da providência não pode ficar vazio.');
+      return;
+    }
+    const existingItem = providenciaCatalog.find((item) => item.id === itemId);
+    if (!existingItem) return;
+
+    const duplicate = providenciaCatalog.some(
+      (item) => item.id !== itemId && item.label.toLowerCase() === label.toLowerCase()
+    );
+    if (duplicate) {
+      setProvError('Já existe outra providência com esse nome.');
+      return;
+    }
+
+    const oldLabel = existingItem.label;
+    const updatedCatalog = providenciaCatalog.map((item) =>
+      item.id === itemId ? { ...item, label, reportText } : item
+    );
+    persistProvidenciaCatalog(updatedCatalog);
+
+    if (oldLabel !== label) {
+      setQProvidencias((prev) =>
+        Array.from(new Set(prev.map((p) => (p === oldLabel ? label : p))))
+      );
+    }
+
+    setEditingProvId(null);
+    setEditProvLabel('');
+    setEditProvReportText('');
+    setProvError(null);
+    setNotice('Providência atualizada e salva.');
+  };
+
+  const handleRemoveProvidencia = (item: ComSocProvidenciaItem) => {
+    const updatedCatalog = providenciaCatalog.filter((entry) => entry.id !== item.id);
+    persistProvidenciaCatalog(updatedCatalog);
+    setQProvidencias((prev) => prev.filter((p) => p !== item.label));
+    if (editingProvId === item.id) {
+      handleCancelEditProvidencia();
+    }
+    setProvError(null);
+    setNotice('Providência removida da lista salva.');
+  };
+
+  const handleRestoreDefaultProvidencias = () => {
+    persistProvidenciaCatalog(getDefaultProvidenciasCatalog());
+    handleCancelEditProvidencia();
+    setAddingProvidenciaInline(false);
+    setNewProvLabel('');
+    setNewProvReportText('');
+    setNotice('Lista padrão de providências restaurada.');
   };
 
   const handlePickPeriodInWizard = (headerLabel: string) => {
@@ -837,7 +1015,7 @@ export const RelatorioGenerator: React.FC = () => {
     setExporting(delivery === 'share' ? 'share' : 'pdf');
     setNotice(null);
     try {
-      const blob = await generateRelatorioPdfBlob(activeDoc);
+      const blob = await generateRelatorioPdfBlob(activeDoc, providenciaCatalog);
       const slug =
         activeDoc.periodoCabecalho
           .toLowerCase()
@@ -880,7 +1058,7 @@ export const RelatorioGenerator: React.FC = () => {
     setExporting('word');
     setNotice(null);
     try {
-      const blob = await generateRelatorioWordBlob(activeDoc);
+      const blob = await generateRelatorioWordBlob(activeDoc, providenciaCatalog);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -1219,31 +1397,368 @@ export const RelatorioGenerator: React.FC = () => {
                 </p>
               </div>
 
-              <div className="space-y-2">
-                <span className="block text-xs font-semibold text-[#F4E6C4]">
-                  Providências da Seção de Comunicação Social
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  {COM_SOC_PROVIDENCIA_OPTIONS.map((opt) => {
-                    const selected = qProvidencias.includes(opt);
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => toggleProvidencia(opt)}
-                        aria-pressed={selected}
-                        className={`min-h-[42px] px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center justify-between gap-1.5 transition-all active:scale-[0.98] text-left cursor-pointer ${
-                          selected
-                            ? 'bg-[#2D5A43]/42 border-[#83B499] text-[#F4E6C4]'
-                            : 'bg-[#0A110E]/48 backdrop-blur-md border-white/12 text-[#C6D4CC] hover:border-[#C29B56]/45'
-                        }`}
-                      >
-                        <span>{opt}</span>
-                        {selected && <Check className="w-3.5 h-3.5 text-[#83B499] shrink-0" />}
-                      </button>
-                    );
-                  })}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-xs font-semibold text-[#F4E6C4]">
+                    Providências da Seção de Comunicação Social
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManagingProvidencias((v) => !v);
+                      setAddingProvidenciaInline(false);
+                      handleCancelEditProvidencia();
+                      setProvError(null);
+                    }}
+                    className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
+                      managingProvidencias
+                        ? 'bg-[#2D5A43]/45 border-[#83B499] text-[#F4E6C4]'
+                        : 'bg-[#0A110E]/48 border-white/12 text-[#E5C17B] hover:border-[#C29B56]/55'
+                    }`}
+                  >
+                    {managingProvidencias ? (
+                      <>
+                        <Check className="w-3 h-3 text-[#83B499]" />
+                        <span>Concluir</span>
+                      </>
+                    ) : (
+                      <>
+                        <Edit3 className="w-3 h-3" />
+                        <span>Editar lista</span>
+                      </>
+                    )}
+                  </button>
                 </div>
+
+                {!managingProvidencias ? (
+                  <>
+                    {providenciaCatalog.length === 0 && qProvidencias.length === 0 ? (
+                      <div className="siscom-liquid-subcard rounded-lg p-3 text-xs text-[#98A89F]">
+                        Nenhuma providência cadastrada. Clique em <strong className="text-[#E5C17B]">Editar lista</strong> ou adicione uma nova abaixo.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        {providenciaCatalog.map((item) => {
+                          const selected = qProvidencias.includes(item.label);
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => toggleProvidencia(item.label)}
+                              aria-pressed={selected}
+                              className={`min-h-[42px] px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center justify-between gap-1.5 transition-all active:scale-[0.98] text-left cursor-pointer ${
+                                selected
+                                  ? 'bg-[#2D5A43]/42 border-[#83B499] text-[#F4E6C4]'
+                                  : 'bg-[#0A110E]/48 backdrop-blur-md border-white/12 text-[#C6D4CC] hover:border-[#C29B56]/45'
+                              }`}
+                            >
+                              <span className="break-words leading-snug">{item.label}</span>
+                              {selected && <Check className="w-3.5 h-3.5 text-[#83B499] shrink-0" />}
+                            </button>
+                          );
+                        })}
+
+                        {qProvidencias
+                          .filter(
+                            (p) => !providenciaCatalog.some((item) => item.label === p)
+                          )
+                          .map((legacyLabel) => (
+                            <button
+                              key={`legacy-${legacyLabel}`}
+                              type="button"
+                              onClick={() => toggleProvidencia(legacyLabel)}
+                              aria-pressed={true}
+                              title="Providência marcada anteriormente neste evento"
+                              className="min-h-[42px] px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center justify-between gap-1.5 transition-all active:scale-[0.98] text-left cursor-pointer bg-[#2D5A43]/42 border-[#83B499] text-[#F4E6C4]"
+                            >
+                              <span className="break-words leading-snug">{legacyLabel}</span>
+                              <Check className="w-3.5 h-3.5 text-[#83B499] shrink-0" />
+                            </button>
+                          ))}
+                      </div>
+                    )}
+
+                    {!addingProvidenciaInline ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddingProvidenciaInline(true);
+                          setProvError(null);
+                        }}
+                        className="w-full min-h-[36px] px-3 rounded-lg border border-dashed border-[#C29B56]/40 bg-[#0A110E]/35 hover:bg-[#241E12]/45 hover:border-[#C29B56]/70 text-[11px] font-medium text-[#E5C17B] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Adicionar nova providência</span>
+                      </button>
+                    ) : (
+                      <div className="siscom-liquid-subcard rounded-lg p-3 space-y-2 border border-[#C29B56]/35">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-[#F4E6C4]">
+                            Nova providência (fica salva para todas as atividades)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingProvidenciaInline(false);
+                              setNewProvLabel('');
+                              setNewProvReportText('');
+                              setProvError(null);
+                            }}
+                            aria-label="Cancelar nova providência"
+                            className="min-h-[26px] min-w-[26px] inline-flex items-center justify-center rounded-md text-[#98A89F] hover:text-white hover:bg-white/8 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          autoFocus
+                          maxLength={80}
+                          value={newProvLabel}
+                          onChange={(e) => {
+                            setNewProvLabel(e.target.value);
+                            if (provError) setProvError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleAddProvidencia();
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setAddingProvidenciaInline(false);
+                              setProvError(null);
+                            }
+                          }}
+                          placeholder="Nome da providência (ex.: Nota à imprensa)"
+                          className="siscom-input !min-h-[38px] text-xs"
+                        />
+                        <input
+                          type="text"
+                          maxLength={200}
+                          value={newProvReportText}
+                          onChange={(e) => setNewProvReportText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleAddProvidencia();
+                            }
+                          }}
+                          placeholder="Texto no relatório (opcional — se vazio, usa o nome acima)"
+                          className="siscom-input !min-h-[36px] text-[11px]"
+                        />
+                        {provError && (
+                          <p className="text-[11px] text-red-300">{provError}</p>
+                        )}
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingProvidenciaInline(false);
+                              setNewProvLabel('');
+                              setNewProvReportText('');
+                              setProvError(null);
+                            }}
+                            className="siscom-btn siscom-btn-secondary !min-h-[34px] !px-3 text-[11px]"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleAddProvidencia}
+                            className="siscom-btn siscom-btn-gold !min-h-[34px] !px-3 text-[11px]"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Salvar providência</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="siscom-liquid-subcard rounded-lg p-3 space-y-2.5 border border-[#C29B56]/35">
+                    <p className="text-[11px] text-[#98A89F] leading-snug">
+                      Edite, remova ou adicione providências. As alterações ficam salvas automaticamente para as próximas atividades.
+                    </p>
+
+                    {providenciaCatalog.length === 0 ? (
+                      <p className="text-xs text-[#98A89F] py-1">
+                        Lista vazia. Adicione providências abaixo ou restaure o padrão.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {providenciaCatalog.map((item) => {
+                          const isEditingThis = editingProvId === item.id;
+                          return (
+                            <li
+                              key={item.id}
+                              className="rounded-lg bg-[#0A110E]/55 border border-white/10 p-2"
+                            >
+                              {isEditingThis ? (
+                                <div className="space-y-2">
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    maxLength={80}
+                                    value={editProvLabel}
+                                    onChange={(e) => {
+                                      setEditProvLabel(e.target.value);
+                                      if (provError) setProvError(null);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        handleSaveEditProvidencia(item.id);
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        handleCancelEditProvidencia();
+                                      }
+                                    }}
+                                    placeholder="Nome da providência"
+                                    className="siscom-input !min-h-[36px] text-xs"
+                                  />
+                                  <input
+                                    type="text"
+                                    maxLength={200}
+                                    value={editProvReportText}
+                                    onChange={(e) => setEditProvReportText(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        handleSaveEditProvidencia(item.id);
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        handleCancelEditProvidencia();
+                                      }
+                                    }}
+                                    placeholder="Texto no relatório (opcional — se vazio, usa o nome)"
+                                    className="siscom-input !min-h-[34px] text-[11px]"
+                                  />
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={handleCancelEditProvidencia}
+                                      className="siscom-btn siscom-btn-secondary !min-h-[30px] !px-2.5 text-[11px]"
+                                    >
+                                      Cancelar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSaveEditProvidencia(item.id)}
+                                      className="siscom-btn siscom-btn-primary !min-h-[30px] !px-2.5 text-[11px]"
+                                    >
+                                      <Check className="w-3 h-3" />
+                                      <span>Salvar</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <span className="block text-xs font-medium text-[#E4EAE6] truncate">
+                                      {item.label}
+                                    </span>
+                                    {item.reportText && item.reportText.trim() !== item.label && (
+                                      <span
+                                        className="block text-[10px] text-[#98A89F] truncate"
+                                        title={item.reportText}
+                                      >
+                                        No relatório: {item.reportText}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStartEditProvidencia(item)}
+                                      title="Editar providência"
+                                      aria-label={`Editar ${item.label}`}
+                                      className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-md text-[#E5C17B] hover:bg-white/8 transition-colors cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveProvidencia(item)}
+                                      title="Remover providência"
+                                      aria-label={`Remover ${item.label}`}
+                                      className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-md text-[#98A89F] hover:text-red-300 hover:bg-red-950/40 transition-colors cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+
+                    <div className="pt-2 border-t border-white/8 space-y-2">
+                      <span className="block text-[11px] font-medium text-[#E5C17B]">
+                        Adicionar nova providência
+                      </span>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={newProvLabel}
+                        onChange={(e) => {
+                          setNewProvLabel(e.target.value);
+                          if (provError) setProvError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleAddProvidencia();
+                          }
+                        }}
+                        placeholder="Nome (ex.: Nota à imprensa, Divulgação em mídias)"
+                        className="siscom-input !min-h-[36px] text-xs"
+                      />
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={newProvReportText}
+                        onChange={(e) => setNewProvReportText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleAddProvidencia();
+                          }
+                        }}
+                        placeholder="Texto no relatório (opcional — se vazio, usa o nome)"
+                        className="siscom-input !min-h-[34px] text-[11px]"
+                      />
+                      {provError && (
+                        <p className="text-[11px] text-red-300">{provError}</p>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={handleRestoreDefaultProvidencias}
+                          className="min-h-[32px] px-2.5 rounded-lg inline-flex items-center gap-1 text-[11px] text-[#98A89F] hover:text-[#F4E6C4] bg-white/[0.04] border border-white/10 transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Restaurar padrão</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleAddProvidencia}
+                          className="siscom-btn siscom-btn-gold !min-h-[34px] !px-3 text-[11px]"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Adicionar</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <input
                   type="text"
@@ -1261,13 +1776,16 @@ export const RelatorioGenerator: React.FC = () => {
                     Prévia
                   </span>
                   <p className="text-xs text-[#E4EAE6] leading-relaxed">
-                    {formatRelatorioEventText({
-                      id: 'preview',
-                      dataPeriodo: qDataPeriodo,
-                      evento: qEvento,
-                      providencias: qProvidencias,
-                      observacao: qObservacao,
-                    })}
+                    {formatRelatorioEventText(
+                      {
+                        id: 'preview',
+                        dataPeriodo: qDataPeriodo,
+                        evento: qEvento,
+                        providencias: qProvidencias,
+                        observacao: qObservacao,
+                      },
+                      providenciaCatalog
+                    )}
                   </p>
                 </div>
               )}
@@ -1445,7 +1963,7 @@ export const RelatorioGenerator: React.FC = () => {
                   className="siscom-liquid-subcard rounded-lg p-3 space-y-2"
                 >
                   <p className="text-xs text-[#E4EAE6] leading-relaxed">
-                    {formatRelatorioEventText(ev)}
+                    {formatRelatorioEventText(ev, providenciaCatalog)}
                   </p>
                   <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/6">
                     <span className="text-[10px] font-mono text-[#98A89F] truncate">
@@ -2103,7 +2621,7 @@ export const RelatorioGenerator: React.FC = () => {
                   className="siscom-liquid-subcard rounded-lg p-3 space-y-2"
                 >
                   <p className="text-xs text-[#E4EAE6] leading-relaxed">
-                    {formatRelatorioEventText(ev)}
+                    {formatRelatorioEventText(ev, providenciaCatalog)}
                   </p>
                   <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/6">
                     <span className="text-[10px] font-mono text-[#98A89F] truncate">
@@ -2710,7 +3228,7 @@ export const RelatorioGenerator: React.FC = () => {
                                 key={ev.id}
                                 className="text-[9.3pt] leading-[1.32] text-black m-0"
                               >
-                                {formatRelatorioEventText(ev)}
+                                {formatRelatorioEventText(ev, providenciaCatalog)}
                               </p>
                             ))}
                           </div>
