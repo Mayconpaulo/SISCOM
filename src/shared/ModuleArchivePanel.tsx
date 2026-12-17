@@ -229,7 +229,6 @@ export function ModuleArchivePanel<TPayload>({
       setSavedSnapshot(currentPayloadSnapshot);
       onActiveDocChange({ id: saved.id, title: saved.title, folderId: saved.folderId });
       triggerQuickSavedPulse();
-      onNotify?.(`"${saved.title}" atualizado com sucesso.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Não foi possível salvar.');
     } finally {
@@ -259,7 +258,6 @@ export function ModuleArchivePanel<TPayload>({
       onActiveDocChange({ id: saved.id, title: saved.title, folderId: saved.folderId });
       setCurrentFolderId(saved.folderId);
       triggerSaveAsPulse();
-      onNotify?.(`"${saved.title}" salvo na pasta selecionada.`);
       window.setTimeout(() => {
         setShowSaveForm(false);
       }, 360);

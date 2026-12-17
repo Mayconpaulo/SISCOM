@@ -688,7 +688,6 @@ export const RelatorioGenerator: React.FC = () => {
     setAddingProvidenciaInline(false);
     setProvError(null);
     setFormError(null);
-    setNotice('Providência adicionada e salva para futuras atividades.');
     showToast({ message: `Providência "${label}" salva na lista.`, tone: 'success' });
   };
 
@@ -753,7 +752,6 @@ export const RelatorioGenerator: React.FC = () => {
       handleCancelEditProvidencia();
     }
     setProvError(null);
-    setNotice('Providência removida da lista salva.');
     showUndo({
       message: `Providência "${item.label}" removida.`,
       onUndo: () => {
@@ -761,7 +759,6 @@ export const RelatorioGenerator: React.FC = () => {
         if (wasSelected) {
           setQProvidencias((prev) => (prev.includes(item.label) ? prev : [...prev, item.label]));
         }
-        setNotice(`Providência "${item.label}" restaurada.`);
       },
     });
   };
@@ -773,12 +770,10 @@ export const RelatorioGenerator: React.FC = () => {
     setAddingProvidenciaInline(false);
     setNewProvLabel('');
     setNewProvReportText('');
-    setNotice('Lista padrão de providências restaurada.');
     showUndo({
       message: 'Lista padrão de providências restaurada.',
       onUndo: () => {
         persistProvidenciaCatalog(previousCatalog);
-        setNotice('Lista anterior de providências restaurada.');
       },
     });
   };
@@ -1029,14 +1024,12 @@ export const RelatorioGenerator: React.FC = () => {
       setNewReportPeriodo(fresh.periodoCabecalho);
       setWizardOpen(true);
       resetWizardFields();
-      setNotice('Relatório limpo.');
       showUndo({
         message: 'Relatório limpo.',
         onUndo: () => {
           setState(previousState);
           persistDocImmediate(deletedDoc);
           setWizardOpen(false);
-          setNotice('Relatório anterior restaurado.');
         },
       });
       return;
@@ -1058,14 +1051,12 @@ export const RelatorioGenerator: React.FC = () => {
     setWizardStep(isEmpty ? 'period' : 'date');
     setNewReportPeriodo(remaining[0].periodoCabecalho);
     setWizardOpen(isEmpty);
-    setNotice('Relatório removido.');
     showUndo({
       message: 'Relatório removido.',
       onUndo: () => {
         setState(previousState);
         persistDocImmediate(deletedDoc);
         setWizardOpen(false);
-        setNotice('Relatório restaurado.');
       },
     });
   };
@@ -2854,12 +2845,10 @@ export const RelatorioGenerator: React.FC = () => {
                       diversosEventos: activeDoc.diversosEventos,
                     });
                     updateActiveReport(() => fresh, 'immediate');
-                    setNotice('Campos do modelo restaurados.');
                     showUndo({
                       message: 'Campos do modelo restaurados.',
                       onUndo: () => {
                         updateActiveReport(() => previousDoc, 'immediate');
-                        setNotice('Campos anteriores restaurados.');
                       },
                     });
                   }}

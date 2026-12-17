@@ -443,9 +443,6 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
     try {
       await saveCommanderCardCustomization(selectedCommander, draftConfig, account);
       triggerCardSavedPulse();
-      showSuccessToast(
-        'Cartão personalizado salvo e anexo atualizado automaticamente na Agenda.'
-      );
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Falha ao salvar a personalização do cartão.'
@@ -511,7 +508,6 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
           text: shareText,
           files: [pngFile],
         });
-        showSuccessToast('Cartão compartilhado com sucesso.');
       } else {
         triggerBlobDownload(blob, fileName);
         showSuccessToast(

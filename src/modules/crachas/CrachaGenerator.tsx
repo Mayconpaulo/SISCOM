@@ -1150,12 +1150,10 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
           ? { ...DEFAULT_IDENTIFICACAO_COLORS }
           : { ...DEFAULT_RP_COLORS },
     }));
-    setNotice('Cores restauradas.');
     showUndo({
       message: 'Cores do crachá restauradas ao padrão.',
       onUndo: () => {
         updateCurrentConfig((prev) => ({ ...prev, colors: previousColors }));
-        setNotice('Cores anteriores restauradas.');
       },
     });
   };
@@ -1187,12 +1185,8 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
         delivery,
         `Crachás (${config.perPage}x)`
       );
-      if (result === 'shared') {
-        setNotice('PDF compartilhado.');
-      } else if (result === 'fallback-downloaded') {
+      if (result === 'fallback-downloaded') {
         setNotice('PDF baixado (compartilhamento nativo indisponível neste navegador).');
-      } else if (result === 'downloaded') {
-        setNotice('PDF gerado.');
       }
       if (result !== 'cancelled') {
         void logActivity({
@@ -1233,7 +1227,6 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
         a.click();
         URL.revokeObjectURL(url);
       }
-      setNotice('PNG gerado.');
       void logActivity({
         module: 'crachas',
         action: 'export_png',

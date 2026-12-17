@@ -851,12 +851,10 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
     const previousDoc = activeDoc;
     const restored = createDefaultRelacaoDocument();
     updateActiveDoc(() => restored);
-    setNotice('Padrão restaurado.');
     showUndo({
       message: 'Documento restaurado ao padrão.',
       onUndo: () => {
         updateActiveDoc(() => previousDoc);
-        setNotice('Alterações anteriores restauradas.');
       },
     });
   };

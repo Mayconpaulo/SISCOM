@@ -1551,7 +1551,6 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
     setActivePageIndex(0);
     setActiveArchivedDoc({ id: null, title: '', folderId: '' });
     setSyncVersion((v) => v + 1);
-    setNotice('Folha em branco restaurada.');
     showUndo({
       message: 'Nova folha padrão iniciada.',
       onUndo: () => {
@@ -1563,7 +1562,6 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
         setActivePageIndex(prevActivePageIndex);
         setActiveArchivedDoc(prevArchivedDoc);
         setSyncVersion((v) => v + 1);
-        setNotice('Folha anterior restaurada.');
       },
     });
   };
@@ -1578,7 +1576,6 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
     setPagesHtml(['<p><br></p>']);
     setActivePageIndex(0);
     setSyncVersion((v) => v + 1);
-    setNotice('Texto limpo.');
     showUndo({
       message: 'Texto da alteração limpo.',
       onUndo: () => {
@@ -1587,7 +1584,6 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
         setPagesHtml(prevPagesHtml);
         setActivePageIndex(prevActivePageIndex);
         setSyncVersion((v) => v + 1);
-        setNotice('Texto anterior restaurado.');
       },
     });
   };
@@ -1686,7 +1682,6 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
       a.download = `alteracao-${slug}.doc`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice('Word (.doc) exportado.');
     } catch {
       setNotice('Erro ao exportar .doc.');
     }

@@ -701,15 +701,13 @@ export const RoteirosGenerator: React.FC = () => {
   const handleRestoreAllManualOverrides = useCallback(() => {
     const previousOverrides = { ...state.manualBoxOverrides };
     setState((prev) => ({ ...prev, manualBoxOverrides: {} }));
-    showStatus('Todos os quadrados restaurados ao modo automático.');
     showUndo({
       message: 'Edições manuais restauradas ao modo automático.',
       onUndo: () => {
         setState((prev) => ({ ...prev, manualBoxOverrides: previousOverrides }));
-        showStatus('Edições manuais anteriores restauradas.');
       },
     });
-  }, [showStatus, showUndo, state.manualBoxOverrides]);
+  }, [showUndo, state.manualBoxOverrides]);
 
   // Execute Word formatting command on the currently active editable box
   const execWordCommand = useCallback(
@@ -765,11 +763,9 @@ export const RoteirosGenerator: React.FC = () => {
   const handleUpdateStandardInPlace = async () => {
     const previousStandard = activeCustomStandard ? { ...activeCustomStandard } : null;
     const standardKeySnapshot = currentStandardKey;
-    const labelSnapshot = currentStandardLabel;
     setSavingStandard(true);
     try {
       const updated = await updateRoteiroStandardInPlace(userUid, state);
-      showStatus(`Padrão de "${updated.label}" atualizado!`);
       void logActivity({
         module: 'roteiros',
         action: 'update_standard',
@@ -784,7 +780,6 @@ export const RoteirosGenerator: React.FC = () => {
           } else {
             await resetRoteiroStandardToFactory(userUid, standardKeySnapshot);
           }
-          showStatus(`Padrão anterior de "${labelSnapshot}" restaurado.`);
         },
       });
     } catch {
@@ -798,12 +793,10 @@ export const RoteirosGenerator: React.FC = () => {
     if (!activeCustomStandard) return;
     const previousState = state;
     setState((prev) => applyStandardToRoteiroState(prev, activeCustomStandard));
-    showStatus(`Padrão atualizado de "${activeCustomStandard.label}" aplicado.`);
     showUndo({
       message: `Padrão de "${activeCustomStandard.label}" aplicado.`,
       onUndo: () => {
         setState(previousState);
-        showStatus('Roteiro anterior restaurado.');
       },
     });
   };
@@ -840,7 +833,6 @@ export const RoteirosGenerator: React.FC = () => {
         borderWidthPx: factory.borderWidthPx,
       };
     });
-    showStatus(`Padrão original de "${currentStandardLabel}" restaurado.`);
     showUndo({
       message: `Padrão original de "${currentStandardLabel}" restaurado.`,
       onUndo: async () => {
@@ -848,7 +840,6 @@ export const RoteirosGenerator: React.FC = () => {
           await saveRoteiroStandardSnapshot(userUid, previousStandard);
         }
         setState(previousState);
-        showStatus('Padrão personalizado restaurado.');
       },
     });
   };
@@ -1711,7 +1702,6 @@ export const RoteirosGenerator: React.FC = () => {
   const handleExportWord = () => {
     if (viewMode === 'comandante') {
       exportCommanderCardToWordDoc(commanderDoc, commanderPages, commanderFontPreset);
-      showStatus('Cartão do Comandante em Word (.doc) gerado com sucesso.');
       void logActivity({
         module: 'roteiros',
         action: 'export_word_comandante',
@@ -1721,7 +1711,6 @@ export const RoteirosGenerator: React.FC = () => {
       return;
     }
     exportRoteiroToWordDoc(state, pages);
-    showStatus('Arquivo Word (.doc) gerado com sucesso.');
     void logActivity({
       module: 'roteiros',
       action: 'export_word',

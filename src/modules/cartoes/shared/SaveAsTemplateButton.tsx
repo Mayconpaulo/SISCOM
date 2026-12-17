@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookmarkPlus, CheckCircle2, Sparkles } from 'lucide-react';
+import { BookmarkPlus, Sparkles } from 'lucide-react';
 import { useAuth } from '../../../core/auth/AuthContext';
 import {
   SiscomAlert,
@@ -35,7 +35,6 @@ export const SaveAsTemplateButton: React.FC<SaveAsTemplateButtonProps> = ({
   const [openAfterSave, setOpenAfterSave] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [savedSuccessName, setSavedSuccessName] = useState<string | null>(null);
 
   const handleOpenModal = () => {
     setTemplateName(suggestedName.slice(0, 60));
@@ -67,10 +66,6 @@ export const SaveAsTemplateButton: React.FC<SaveAsTemplateButtonProps> = ({
         message: `Modelo "${created.name}" salvo na biblioteca.`,
         tone: 'success',
       });
-      if (!openAfterSave) {
-        setSavedSuccessName(created.name);
-        window.setTimeout(() => setSavedSuccessName(null), 4000);
-      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao criar novo modelo.');
     } finally {
@@ -121,13 +116,6 @@ export const SaveAsTemplateButton: React.FC<SaveAsTemplateButtonProps> = ({
               <BookmarkPlus className="w-3.5 h-3.5 text-[#E5C17B]" />
               <span>Criar novo modelo a partir deste</span>
             </button>
-          )}
-
-          {savedSuccessName && (
-            <div className="flex items-center gap-1.5 text-[11px] text-[#83B499] px-1">
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Modelo &ldquo;{savedSuccessName}&rdquo; salvo!</span>
-            </div>
           )}
         </div>
       )}

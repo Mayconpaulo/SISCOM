@@ -523,9 +523,7 @@ export function CarometroPage() {
         currentVisibleEntries: effectiveEntries,
         hasCloudEntries,
       });
-      const wasExisting = Boolean(editingEntry.id);
       triggerEntrySavedPulse();
-      showOk(wasExisting ? 'Comandante atualizado.' : 'Comandante adicionado ao Carômetro.');
       window.setTimeout(() => {
         setEditingEntry(null);
       }, 360);
@@ -645,12 +643,8 @@ export function CarometroPage() {
         .replace(/^_+|_+$/g, '');
       const filename = `carometro_${slug || 'subordinacao'}.pdf`;
       const result = await deliverJsPdf(pdf, filename, delivery, effectiveConfig.title);
-      if (result === 'shared') {
-        showOk('PDF do Carômetro compartilhado.');
-      } else if (result === 'fallback-downloaded') {
+      if (result === 'fallback-downloaded') {
         showOk('PDF baixado (compartilhamento nativo indisponível neste navegador).');
-      } else if (result === 'downloaded') {
-        showOk('PDF do Carômetro gerado em folha A4.');
       }
     } catch (err) {
       showError(err, 'Não foi possível gerar o PDF. Use a opção Imprimir.');

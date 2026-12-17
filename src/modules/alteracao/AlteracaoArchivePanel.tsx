@@ -340,7 +340,6 @@ export const AlteracaoArchivePanel: React.FC<AlteracaoArchivePanelProps> = ({
         folderId: activeDocFolderId,
         title: activeDocTitle || suggestedTitle || 'Alteração',
       });
-      onNotify('Alteração salva na nuvem.');
     } catch {
       setSyncError('Erro ao salvar alteração na conta.');
     } finally {

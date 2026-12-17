@@ -436,7 +436,6 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
         currentVisibleEntries: allEntries,
         isCloudInitialized,
       });
-      setNotice({ tone: 'success', text: `${target.name} removido da lista.` });
       showUndo({
         message: `${target.name} removido da lista.`,
         onUndo: async () => {
@@ -454,7 +453,6 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
             currentVisibleEntries: allEntries.filter((e) => e.id !== target.id),
             isCloudInitialized: true,
           });
-          setNotice({ tone: 'success', text: `${target.name} restaurado na lista.` });
         },
       });
       setEditingDraft(null);

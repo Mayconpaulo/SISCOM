@@ -2404,7 +2404,6 @@ export function ReferenciaElogiosaGenerator() {
     setExportingWord(true);
     try {
       await exportReferenciaToWordDoc(doc, false);
-      setNotice('Word (.doc) exportado.');
       void logActivity({
         module: 'referencia',
         action: 'export_word',

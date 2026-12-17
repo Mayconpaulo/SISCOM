@@ -399,9 +399,7 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
           delivery,
           activeTemplate?.name || config.titleText || 'Cartão'
         );
-        if (result === 'shared') {
-          setStatusNotice({ tone: 'success', text: 'PDF compartilhado.' });
-        } else if (result === 'fallback-downloaded') {
+        if (result === 'fallback-downloaded') {
           setStatusNotice({
             tone: 'success',
             text: 'PDF baixado (compartilhamento nativo indisponível neste navegador).',

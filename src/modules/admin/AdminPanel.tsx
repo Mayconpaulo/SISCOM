@@ -265,8 +265,6 @@ export function AdminPanel() {
         setNotice(`Login admin "${result.username}" criado. Já pode entrar com usuário e senha.`);
       } else if (result.mode === 'migrated_username') {
         setNotice(`Usuário atualizado para "${result.username}".`);
-      } else {
-        setNotice('Dados de administrador atualizados.');
       }
       setTabletDrawer(null);
     } catch (err) {

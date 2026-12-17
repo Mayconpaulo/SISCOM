@@ -957,8 +957,6 @@ export function AgendaComsoc() {
             setNotice(
               'Alterações salvas no SISCOM e colocadas na fila para envio ao Google Calendar na próxima sincronização.'
             );
-          } else {
-            setNotice('Alterações salvas na Agenda do SISCOM.');
           }
 
           setSavingEvent(false);
@@ -1061,8 +1059,6 @@ export function AgendaComsoc() {
           setNotice(
             'Atividade cadastrada no SISCOM e marcada na fila de envio ao Google Calendar.'
           );
-        } else {
-          setNotice('Atividade cadastrada na Agenda do SISCOM.');
         }
 
         setSelectedDay(parseEventDate(baseInput.startAt, values.allDay, false));

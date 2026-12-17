@@ -451,19 +451,19 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
       items: modeType === 'replace' ? newItems : [...prev.items, ...newItems],
     }));
     setBulkText('');
-    setNotice(
-      modeType === 'replace'
-        ? `${parsed.length} prisma(s) carregado(s) do cardápio.`
-        : `${parsed.length} prisma(s) adicionado(s) à lista.`
-    );
     if (modeType === 'replace' && previousItems.length > 0) {
       showUndo({
-        message: 'Cardápio substituído.',
+        message: `${parsed.length} prisma(s) carregado(s) do cardápio.`,
         onUndo: () => {
           setConfig((prev) => ({ ...prev, items: previousItems }));
-          setNotice('Cardápio anterior restaurado.');
         },
       });
+    } else {
+      setNotice(
+        modeType === 'replace'
+          ? `${parsed.length} prisma(s) carregado(s) do cardápio.`
+          : `${parsed.length} prisma(s) adicionado(s) à lista.`
+      );
     }
   };
 
