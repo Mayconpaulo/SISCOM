@@ -98,6 +98,16 @@ import {
   shouldShowExternalPage1Title,
 } from './roteirosTypes';
 import { exportRoteiroToWordDoc } from './roteirosExport';
+import { CommanderCardsStage } from './CommanderCardsStage';
+import {
+  COMMANDER_CEREMONY_META,
+  COMMANDER_FONT_SIZE_CONFIG,
+  CommanderCeremonyKind,
+  CommanderFontSizePreset,
+  buildCommanderCardDocument,
+  exportCommanderCardToWordDoc,
+  paginateCommanderCardToA4Pages,
+} from './commanderCardBuilder';
 import {
   ROTEIRO_PROMOCAO_IMPORT_ACCEPT,
   extractRoteiroPromocaoFromFile,
@@ -123,8 +133,23 @@ import {
   updateRoteiroStandardInPlace,
 } from './roteiroStandardsService';
 
+type RoteiroViewMode = 'cerimonial' | 'comandante';
 type LeftTab = 'abertura' | 'solenidades' | 'fecho' | 'salvos';
-type TabletDrawerKind = 'abertura' | 'solenidades' | 'fecho' | 'salvos' | 'estilo' | null;
+type CommanderLeftTab = 'dados' | 'salvos';
+type TabletDrawerKind =
+  | 'abertura'
+  | 'solenidades'
+  | 'fecho'
+  | 'salvos'
+  | 'estilo'
+  | 'comandante_dados'
+  | null;
+
+const COMMANDER_CEREMONY_KINDS: readonly CommanderCeremonyKind[] = [
+  'apresentacao',
+  'despedida',
+  'promocao',
+];
 
 const ALL_CEREMONY_KINDS: readonly CeremonyKind[] = [
   'aniversariantes',
@@ -312,6 +337,12 @@ export const RoteirosGenerator: React.FC = () => {
     folderId: string;
   } | null>(null);
 
+  const [viewMode, setViewMode] = useState<RoteiroViewMode>('cerimonial');
+  const [commanderCeremonies, setCommanderCeremonies] = useState<CommanderCeremonyKind[]>([
+    'apresentacao',
+  ]);
+  const [commanderLeftTab, setCommanderLeftTab] = useState<CommanderLeftTab>('dados');
+  const [commanderFontPreset, setCommanderFontPreset] = useState<CommanderFontSizePreset>('large');
   const [leftTab, setLeftTab] = useState<LeftTab>('abertura');
   const [tabletDrawer, setTabletDrawer] = useState<TabletDrawerKind>(null);
   const [zoomPercent, setZoomPercent] = useState<number>(100);
@@ -529,6 +560,58 @@ export const RoteirosGenerator: React.FC = () => {
 
   const effectiveTitle = useMemo(() => getEffectiveRoteiroTitle(state), [state]);
   const defaultTitle = useMemo(() => buildDefaultRoteiroTitle(state), [state]);
+
+  const commanderDoc = useMemo(
+    () => buildCommanderCardDocument(state, commanderCeremonies),
+    [state, commanderCeremonies]
+  );
+  const commanderPages = useMemo(
+    () => paginateCommanderCardToA4Pages(commanderDoc, commanderFontPreset),
+    [commanderDoc, commanderFontPreset]
+  );
+
+  const toggleCommanderCeremony = useCallback((kind: CommanderCeremonyKind) => {
+    setCommanderCeremonies((prev) => {
+      if (prev.includes(kind)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((c) => c !== kind);
+      }
+      return [...prev, kind];
+    });
+  }, []);
+
+  const moveCommanderCeremonyOrder = useCallback(
+    (kind: CommanderCeremonyKind, direction: -1 | 1) => {
+      setCommanderCeremonies((prev) => {
+        const idx = prev.indexOf(kind);
+        if (idx === -1) return prev;
+        const targetIdx = idx + direction;
+        if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+        const copy = [...prev];
+        const [moved] = copy.splice(idx, 1);
+        copy.splice(targetIdx, 0, moved);
+        return copy;
+      });
+    },
+    []
+  );
+
+  const handleSwitchViewMode = useCallback(
+    (nextMode: RoteiroViewMode) => {
+      setViewMode(nextMode);
+      setTabletDrawer(null);
+      if (nextMode === 'comandante') {
+        const enabledCommander = state.enabledCeremonies.filter(
+          (c): c is CommanderCeremonyKind =>
+            c === 'apresentacao' || c === 'despedida' || c === 'promocao'
+        );
+        if (enabledCommander.length > 0) {
+          setCommanderCeremonies(enabledCommander);
+        }
+      }
+    },
+    [state.enabledCeremonies]
+  );
 
   // Keep editable Page 1 title synced when not actively focused
   useEffect(() => {
@@ -914,6 +997,7 @@ export const RoteirosGenerator: React.FC = () => {
       rank: '',
       branch: 'DE INFANTARIA',
       fullName: '',
+      warName: '',
       originOm: '',
       reasonOrRole: '',
       birthDate: '',
@@ -1567,6 +1651,17 @@ export const RoteirosGenerator: React.FC = () => {
   };
 
   const handleExportWord = () => {
+    if (viewMode === 'comandante') {
+      exportCommanderCardToWordDoc(commanderDoc, commanderPages, commanderFontPreset);
+      showStatus('Cartão do Comandante em Word (.doc) gerado com sucesso.');
+      void logActivity({
+        module: 'roteiros',
+        action: 'export_word_comandante',
+        summary: `Exportou cartão do Comandante em Word: ${commanderDoc.title}`,
+        detail: `${commanderPages.length} folha(s) A4`,
+      });
+      return;
+    }
     exportRoteiroToWordDoc(state, pages);
     showStatus('Arquivo Word (.doc) gerado com sucesso.');
     void logActivity({
@@ -1580,9 +1675,12 @@ export const RoteirosGenerator: React.FC = () => {
   const handlePrint = () => {
     void logActivity({
       module: 'roteiros',
-      action: 'print_roteiro',
-      summary: `Imprimiu/PDF roteiro: ${effectiveTitle}`,
-      detail: `${pages.length} folha(s) A4`,
+      action: viewMode === 'comandante' ? 'print_roteiro_comandante' : 'print_roteiro',
+      summary:
+        viewMode === 'comandante'
+          ? `Imprimiu/PDF cartão do Comandante: ${commanderDoc.title}`
+          : `Imprimiu/PDF roteiro: ${effectiveTitle}`,
+      detail: `${viewMode === 'comandante' ? commanderPages.length : pages.length} folha(s) A4`,
     });
     window.print();
   };
@@ -1955,37 +2053,13 @@ export const RoteirosGenerator: React.FC = () => {
     </div>
   );
 
-  const renderSolenidadesForm = () => {
-    if (state.enabledCeremonies.length === 0) {
+  const renderCeremonyKindEditor = (kind: CeremonyKind) => {
+    if (kind === 'aniversariantes') {
       return (
-        <div className="siscom-liquid-subcard rounded-xl p-4 text-center space-y-2.5">
-          <Users className="w-6 h-6 mx-auto text-[#D8B870]/80" />
-          <p className="text-[12.5px] text-[#C8D4CD]">
-            Nenhuma solenidade selecionada.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setLeftTab('abertura');
-              if (isTabletPortrait) setTabletDrawer('abertura');
-            }}
-            className="siscom-btn-primary text-xs px-3 py-2"
-          >
-            Escolher solenidades
-          </button>
-        </div>
-      );
-    }
-
-    return (
-      <div className="space-y-4">
-        {state.enabledCeremonies.map((kind) => {
-          if (kind === 'aniversariantes') {
-            return (
-              <div
-                key="aniversariantes"
-                className="siscom-liquid-subcard rounded-xl p-3 space-y-3"
-              >
+        <div
+          key="aniversariantes"
+          className="siscom-liquid-subcard rounded-xl p-3 space-y-3"
+        >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
                     Aniversariantes do Mês
@@ -2436,6 +2510,16 @@ export const RoteirosGenerator: React.FC = () => {
 
                       <input
                         type="text"
+                        value={m.warName || ''}
+                        onChange={(e) =>
+                          updateApresentacaoMilitary(m.id, { warName: e.target.value })
+                        }
+                        placeholder="Nome de guerra (opcional — cartão do Comandante)"
+                        className="siscom-input w-full text-xs"
+                      />
+
+                      <input
+                        type="text"
                         value={m.originOm}
                         onChange={(e) =>
                           updateApresentacaoMilitary(m.id, { originOm: e.target.value })
@@ -2790,7 +2874,7 @@ export const RoteirosGenerator: React.FC = () => {
                       </div>
 
                       {/* Militar que se despede */}
-                      <div className="grid grid-cols-[54px_1fr] gap-1.5">
+                      <div className="grid grid-cols-[54px_1fr_1fr] gap-1.5">
                         <select
                           aria-label="Artigo do militar que se despede"
                           value={m.gender === 'F' ? 'F' : 'M'}
@@ -2814,6 +2898,15 @@ export const RoteirosGenerator: React.FC = () => {
                           placeholder="Posto/Grad (ex.: 3º SARGENTO)"
                           className="siscom-input text-xs"
                         />
+                        <input
+                          type="text"
+                          value={m.branch || ''}
+                          onChange={(e) =>
+                            updateDespedidaMilitary(m.id, { branch: e.target.value })
+                          }
+                          placeholder="Arma/Quadro"
+                          className="siscom-input text-xs"
+                        />
                       </div>
 
                       <input
@@ -2822,9 +2915,30 @@ export const RoteirosGenerator: React.FC = () => {
                         onChange={(e) =>
                           updateDespedidaMilitary(m.id, { fullName: e.target.value })
                         }
-                        placeholder="Nome de guerra (ex.: PAULO SILVA)"
+                        placeholder="Nome completo / de guerra (ex.: PAULO SILVA)"
                         className="siscom-input w-full text-xs"
                       />
+
+                      <div className="grid grid-cols-1 gap-1.5">
+                        <input
+                          type="text"
+                          value={m.destinationOm || ''}
+                          onChange={(e) =>
+                            updateDespedidaMilitary(m.id, { destinationOm: e.target.value })
+                          }
+                          placeholder="OM de destino (opcional — cartão do Comandante)"
+                          className="siscom-input w-full text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={m.reason || ''}
+                          onChange={(e) =>
+                            updateDespedidaMilitary(m.id, { reason: e.target.value })
+                          }
+                          placeholder="Motivo da despedida (ex.: Transferência, Reserva)"
+                          className="siscom-input w-full text-xs"
+                        />
+                      </div>
 
                       {/* Quem fará a leitura da Referência Elogiosa */}
                       <div className="pt-2 border-t border-white/[0.08] space-y-1.5">
@@ -3307,10 +3421,165 @@ export const RoteirosGenerator: React.FC = () => {
               </button>
             </div>
           );
-        })}
+  };
+
+  const renderSolenidadesForm = () => {
+    if (state.enabledCeremonies.length === 0) {
+      return (
+        <div className="siscom-liquid-subcard rounded-xl p-4 text-center space-y-2.5">
+          <Users className="w-6 h-6 mx-auto text-[#D8B870]/80" />
+          <p className="text-[12.5px] text-[#C8D4CD]">
+            Nenhuma solenidade selecionada.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setLeftTab('abertura');
+              if (isTabletPortrait) setTabletDrawer('abertura');
+            }}
+            className="siscom-btn-primary text-xs px-3 py-2"
+          >
+            Escolher solenidades
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-4">
+        {state.enabledCeremonies.map((kind) => renderCeremonyKindEditor(kind))}
       </div>
     );
   };
+
+  const renderCommanderDadosForm = () => (
+    <div className="space-y-4">
+      {/* Seletor combinável dos 3 roteiros do Comandante (sem Aniversariantes) */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+            Roteiros no Cartão
+          </span>
+          <span className="text-[11px] text-[#98A89F]">
+            {commanderCeremonies.length}{' '}
+            {commanderCeremonies.length === 1 ? 'selecionado' : 'combinados'}
+          </span>
+        </div>
+        <p className="text-[11.5px] text-[#9EB0A6] leading-snug">
+          Marque um roteiro isolado ou combine vários no mesmo cartão A4. Aniversariantes permanece
+          somente na parte Cerimonial.
+        </p>
+
+        <div className="space-y-1.5">
+          {COMMANDER_CEREMONY_KINDS.map((kind) => {
+            const meta = COMMANDER_CEREMONY_META[kind];
+            const orderIdx = commanderCeremonies.indexOf(kind);
+            const active = orderIdx !== -1;
+
+            return (
+              <div
+                key={kind}
+                className={`rounded-lg border px-2.5 py-2 transition-colors ${
+                  active
+                    ? 'bg-[#224432]/55 border-[#7CB698]/45 text-white'
+                    : 'bg-black/25 border-white/[0.09] text-[#C8D4CD] hover:border-white/[0.2]'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleCommanderCeremony(kind)}
+                    className="flex items-center gap-2.5 flex-1 text-left cursor-pointer"
+                  >
+                    <span
+                      className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                        active
+                          ? 'bg-[#3A7456] border-[#8AC0A3] text-white'
+                          : 'border-white/30 bg-black/30'
+                      }`}
+                    >
+                      {active && <Check className="w-3 h-3" />}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium leading-tight flex items-center gap-1.5">
+                        <span className="truncate">{meta.shortLabel}</span>
+                        {active && commanderCeremonies.length > 1 && (
+                          <span className="px-1.5 py-0.5 rounded bg-black/35 text-[10px] font-mono text-[#F3D797]">
+                            {orderIdx + 1}º
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+
+                  {active && commanderCeremonies.length > 1 && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={orderIdx === 0}
+                        onClick={() => moveCommanderCeremonyOrder(kind, -1)}
+                        title="Subir na ordem"
+                        className="p-1 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={orderIdx === commanderCeremonies.length - 1}
+                        onClick={() => moveCommanderCeremonyOrder(kind, 1)}
+                        title="Descer na ordem"
+                        className="p-1 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Local da Solenidade (compartilhado com Abertura) */}
+      <div className="siscom-liquid-subcard rounded-xl p-3 space-y-2.5">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#D8B870]">
+          Local da Solenidade
+        </span>
+        <div className="grid grid-cols-2 gap-1.5">
+          {LOCAL_PRESETS.map((preset) => {
+            const active = state.opening.localPreset === preset.value;
+            return (
+              <button
+                key={preset.value}
+                type="button"
+                onClick={() => updateOpening('localPreset', preset.value)}
+                className={`px-2.5 py-1.5 rounded-lg text-[12px] font-medium border text-left cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#2D5A43]/80 border-[#8AC0A3]/60 text-white'
+                    : 'bg-black/25 border-white/[0.1] text-[#C8D4CD] hover:bg-white/[0.06]'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+        {state.opening.localPreset === 'CUSTOM' && (
+          <input
+            type="text"
+            value={state.opening.localCustom}
+            onChange={(e) => updateOpening('localCustom', e.target.value)}
+            placeholder="Nome do local (ex.: QUADRA POLIESPORTIVA)"
+            className="siscom-input w-full text-xs"
+          />
+        )}
+      </div>
+
+      {/* Editores compartilhados dos militares dos roteiros selecionados */}
+      {commanderCeremonies.map((kind) => renderCeremonyKindEditor(kind))}
+    </div>
+  );
 
   const renderFechoForm = () => (
     <div className="space-y-4">
@@ -3574,6 +3843,8 @@ export const RoteirosGenerator: React.FC = () => {
   );
 
   // ── Left Sidebar Shell ─────────────────────────────────────────────────────
+  const activeSheetCount = viewMode === 'comandante' ? commanderPages.length : pages.length;
+
   const leftSidebarContent = (
     <div className="p-3.5 space-y-3.5">
       <div className="flex items-center justify-between gap-2">
@@ -3583,31 +3854,63 @@ export const RoteirosGenerator: React.FC = () => {
             Construtor de Roteiro
           </h2>
         </div>
-        <span className="text-[11px] font-mono text-[#A4B5AC] shrink-0">
-          {pages.length} {pages.length === 1 ? 'folha' : 'folhas'}
+        <span className="text-[11px] font-mono text-[#A4B5AC] shrink-0 tabular-nums">
+          {activeSheetCount} {activeSheetCount === 1 ? 'folha' : 'folhas'}
         </span>
       </div>
 
-      <SiscomSegmentedTabs<LeftTab>
-        layoutId="roteiros-left-tabs"
+      {/* Alternância entre a parte Cerimonial atual e a parte Comandante */}
+      <SiscomSegmentedTabs<RoteiroViewMode>
+        layoutId="roteiros-view-mode"
         size="sm"
-        value={leftTab}
-        onChange={setLeftTab}
+        value={viewMode}
+        onChange={handleSwitchViewMode}
         options={[
-          { value: 'abertura', label: 'Abertura' },
-          {
-            value: 'solenidades',
-            label: `Solen. (${state.enabledCeremonies.length})`,
-          },
-          { value: 'fecho', label: 'Fecho' },
-          { value: 'salvos', label: 'Salvos' },
+          { value: 'cerimonial', label: 'Cerimonial' },
+          { value: 'comandante', label: 'Comandante' },
         ]}
       />
 
-      {leftTab === 'abertura' && renderAberturaForm()}
-      {leftTab === 'solenidades' && renderSolenidadesForm()}
-      {leftTab === 'fecho' && renderFechoForm()}
-      {leftTab === 'salvos' && renderSalvosForm()}
+      {viewMode === 'cerimonial' ? (
+        <>
+          <SiscomSegmentedTabs<LeftTab>
+            layoutId="roteiros-left-tabs"
+            size="sm"
+            value={leftTab}
+            onChange={setLeftTab}
+            options={[
+              { value: 'abertura', label: 'Abertura' },
+              {
+                value: 'solenidades',
+                label: `Solen. (${state.enabledCeremonies.length})`,
+              },
+              { value: 'fecho', label: 'Fecho' },
+              { value: 'salvos', label: 'Salvos' },
+            ]}
+          />
+
+          {leftTab === 'abertura' && renderAberturaForm()}
+          {leftTab === 'solenidades' && renderSolenidadesForm()}
+          {leftTab === 'fecho' && renderFechoForm()}
+          {leftTab === 'salvos' && renderSalvosForm()}
+        </>
+      ) : (
+        <>
+          <SiscomSegmentedTabs<CommanderLeftTab>
+            layoutId="roteiros-commander-left-tabs"
+            size="sm"
+            value={commanderLeftTab}
+            onChange={setCommanderLeftTab}
+            options={[
+              { value: 'dados', label: 'Dados do Cartão' },
+              { value: 'salvos', label: 'Salvos' },
+            ]}
+          />
+
+          {commanderLeftTab === 'dados' && renderCommanderDadosForm()}
+          {commanderLeftTab === 'salvos' && renderSalvosForm()}
+        </>
+      )}
 
       <datalist id="roteiro-rank-datalist">
         {RANK_SUGGESTIONS.map((rank) => (
@@ -4002,46 +4305,161 @@ export const RoteirosGenerator: React.FC = () => {
     </div>
   );
 
-  const rightSidebarContent = <div className="p-3.5">{renderStylePanelBody()}</div>;
+  const renderCommanderRightPanelBody = () => (
+    <div className="space-y-3.5">
+      <div className="siscom-liquid-subcard p-3.5 space-y-2.5">
+        <SiscomSectionHeader
+          title="Cartão de Leitura (A4)"
+          description="Letra grande, alto contraste e fundo branco na impressão. Todos os dados cadastrados aparecem sem narração cerimonial."
+        />
+
+        <div>
+          <label className="siscom-label mb-1" htmlFor="commander-fontsize-select">
+            Tamanho da letra
+          </label>
+          <select
+            id="commander-fontsize-select"
+            value={commanderFontPreset}
+            onChange={(e) => setCommanderFontPreset(e.target.value as CommanderFontSizePreset)}
+            className="siscom-select w-full text-xs"
+          >
+            {(Object.keys(COMMANDER_FONT_SIZE_CONFIG) as CommanderFontSizePreset[]).map((key) => (
+              <option key={key} value={key}>
+                {COMMANDER_FONT_SIZE_CONFIG[key].label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="siscom-label mb-1" htmlFor="commander-zoom-select">
+            Zoom da visualização
+          </label>
+          <select
+            id="commander-zoom-select"
+            value={String(zoomPercent)}
+            onChange={(e) => setZoomPercent(Number(e.target.value) || 100)}
+            className="siscom-select w-full text-xs"
+          >
+            {ZOOM_OPTIONS.map((z) => (
+              <option key={z} value={z}>
+                {z}%
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="siscom-liquid-subcard p-3.5 space-y-2">
+        <SiscomSectionHeader title="Exportação e Impressão" />
+
+        <button
+          type="button"
+          onClick={handlePrint}
+          className="siscom-btn-primary w-full text-xs"
+        >
+          <Printer className="w-4 h-4 shrink-0" />
+          <span>Imprimir / Salvar PDF</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleExportWord}
+          className="siscom-btn-secondary w-full text-xs"
+        >
+          <FileDown className="w-4 h-4 text-[#D8B870] shrink-0" />
+          <span>Baixar Word (.doc)</span>
+        </button>
+      </div>
+
+      {statusMessage && <SiscomAlert tone="success">{statusMessage}</SiscomAlert>}
+    </div>
+  );
+
+  const rightSidebarContent = (
+    <div className="p-3.5">
+      {viewMode === 'comandante' ? renderCommanderRightPanelBody() : renderStylePanelBody()}
+    </div>
+  );
 
   // ── Tablet Portrait Ergonomic Bars & Floating Drawers ──────────────────────
   const tabletTopBar = (
     <TabletRibbonRow>
       <TabletRibbonGroup>
         <TabletRibbonButton
-          icon={<BookOpen className="w-4 h-4" />}
-          chevron
-          open={tabletDrawer === 'abertura'}
-          badge={state.enabledCeremonies.length}
-          onClick={() => setTabletDrawer((d) => (d === 'abertura' ? null : 'abertura'))}
+          variant={viewMode === 'cerimonial' ? 'active' : 'default'}
+          onClick={() => handleSwitchViewMode('cerimonial')}
         >
-          Abertura
+          Cerimonial
         </TabletRibbonButton>
         <TabletRibbonButton
-          icon={<Users className="w-4 h-4" />}
-          chevron
-          open={tabletDrawer === 'solenidades'}
-          onClick={() => setTabletDrawer((d) => (d === 'solenidades' ? null : 'solenidades'))}
+          variant={viewMode === 'comandante' ? 'active' : 'default'}
+          onClick={() => handleSwitchViewMode('comandante')}
         >
-          Solenidades
-        </TabletRibbonButton>
-        <TabletRibbonButton
-          icon={<Save className="w-4 h-4" />}
-          chevron
-          open={tabletDrawer === 'fecho'}
-          onClick={() => setTabletDrawer((d) => (d === 'fecho' ? null : 'fecho'))}
-        >
-          Fecho
-        </TabletRibbonButton>
-        <TabletRibbonButton
-          icon={<FolderOpen className="w-4 h-4" />}
-          chevron
-          open={tabletDrawer === 'salvos'}
-          onClick={() => setTabletDrawer((d) => (d === 'salvos' ? null : 'salvos'))}
-        >
-          Salvos
+          Comandante
         </TabletRibbonButton>
       </TabletRibbonGroup>
+
+      <TabletRibbonDivider />
+
+      {viewMode === 'cerimonial' ? (
+        <TabletRibbonGroup>
+          <TabletRibbonButton
+            icon={<BookOpen className="w-4 h-4" />}
+            chevron
+            open={tabletDrawer === 'abertura'}
+            badge={state.enabledCeremonies.length}
+            onClick={() => setTabletDrawer((d) => (d === 'abertura' ? null : 'abertura'))}
+          >
+            Abertura
+          </TabletRibbonButton>
+          <TabletRibbonButton
+            icon={<Users className="w-4 h-4" />}
+            chevron
+            open={tabletDrawer === 'solenidades'}
+            onClick={() => setTabletDrawer((d) => (d === 'solenidades' ? null : 'solenidades'))}
+          >
+            Solenidades
+          </TabletRibbonButton>
+          <TabletRibbonButton
+            icon={<Save className="w-4 h-4" />}
+            chevron
+            open={tabletDrawer === 'fecho'}
+            onClick={() => setTabletDrawer((d) => (d === 'fecho' ? null : 'fecho'))}
+          >
+            Fecho
+          </TabletRibbonButton>
+          <TabletRibbonButton
+            icon={<FolderOpen className="w-4 h-4" />}
+            chevron
+            open={tabletDrawer === 'salvos'}
+            onClick={() => setTabletDrawer((d) => (d === 'salvos' ? null : 'salvos'))}
+          >
+            Salvos
+          </TabletRibbonButton>
+        </TabletRibbonGroup>
+      ) : (
+        <TabletRibbonGroup>
+          <TabletRibbonButton
+            icon={<Users className="w-4 h-4" />}
+            chevron
+            open={tabletDrawer === 'comandante_dados'}
+            onClick={() =>
+              setTabletDrawer((d) => (d === 'comandante_dados' ? null : 'comandante_dados'))
+            }
+          >
+            Dados
+          </TabletRibbonButton>
+          <TabletRibbonButton
+            icon={<FolderOpen className="w-4 h-4" />}
+            chevron
+            open={tabletDrawer === 'salvos'}
+            onClick={() => setTabletDrawer((d) => (d === 'salvos' ? null : 'salvos'))}
+          >
+            Salvos
+          </TabletRibbonButton>
+        </TabletRibbonGroup>
+      )}
 
       <TabletRibbonDivider />
 
@@ -4076,95 +4494,138 @@ export const RoteirosGenerator: React.FC = () => {
     </TabletRibbonRow>
   );
 
-  const tabletBottomBar = (
-    <TabletRibbonRow>
-      <TabletRibbonGroup>
-        <TabletRibbonIconButton
-          title="Desfazer"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => execWordCommand('undo')}
-        >
-          <Undo2 className="w-4 h-4" />
-        </TabletRibbonIconButton>
-        <TabletRibbonIconButton
-          title="Refazer"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => execWordCommand('redo')}
-        >
-          <Redo2 className="w-4 h-4" />
-        </TabletRibbonIconButton>
-      </TabletRibbonGroup>
+  const tabletBottomBar =
+    viewMode === 'comandante' ? (
+      <TabletRibbonRow>
+        <TabletRibbonGroup>
+          {COMMANDER_CEREMONY_KINDS.map((kind) => {
+            const active = commanderCeremonies.includes(kind);
+            return (
+              <TabletRibbonButton
+                key={kind}
+                variant={active ? 'active' : 'default'}
+                onClick={() => toggleCommanderCeremony(kind)}
+              >
+                {COMMANDER_CEREMONY_META[kind].shortLabel}
+              </TabletRibbonButton>
+            );
+          })}
+        </TabletRibbonGroup>
+        <TabletRibbonDivider />
+        <TabletRibbonGroup className="ml-auto">
+          <select
+            aria-label="Tamanho da letra do cartão"
+            value={commanderFontPreset}
+            onChange={(e) => setCommanderFontPreset(e.target.value as CommanderFontSizePreset)}
+            className="siscom-input !w-auto !px-2.5 text-xs"
+          >
+            {(Object.keys(COMMANDER_FONT_SIZE_CONFIG) as CommanderFontSizePreset[]).map((key) => (
+              <option key={key} value={key}>
+                {COMMANDER_FONT_SIZE_CONFIG[key].label}
+              </option>
+            ))}
+          </select>
+        </TabletRibbonGroup>
+      </TabletRibbonRow>
+    ) : (
+      <TabletRibbonRow>
+        <TabletRibbonGroup>
+          <TabletRibbonIconButton
+            title="Desfazer"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('undo')}
+          >
+            <Undo2 className="w-4 h-4" />
+          </TabletRibbonIconButton>
+          <TabletRibbonIconButton
+            title="Refazer"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('redo')}
+          >
+            <Redo2 className="w-4 h-4" />
+          </TabletRibbonIconButton>
+        </TabletRibbonGroup>
 
-      <TabletRibbonDivider />
+        <TabletRibbonDivider />
 
-      <TabletRibbonGroup>
-        <TabletRibbonIconButton
-          title="Negrito"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => execWordCommand('bold')}
-        >
-          <Bold className="w-4 h-4" />
-        </TabletRibbonIconButton>
-        <TabletRibbonIconButton
-          title="Itálico"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => execWordCommand('italic')}
-        >
-          <Italic className="w-4 h-4" />
-        </TabletRibbonIconButton>
-        <TabletRibbonIconButton
-          title="Sublinhado"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => execWordCommand('underline')}
-        >
-          <Underline className="w-4 h-4" />
-        </TabletRibbonIconButton>
-        <TabletRibbonIconButton
-          title="Esquerda"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => execWordCommand('justifyLeft')}
-        >
-          <AlignLeft className="w-4 h-4" />
-        </TabletRibbonIconButton>
-        <TabletRibbonIconButton
-          title="Centralizar"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => execWordCommand('justifyCenter')}
-        >
-          <AlignCenter className="w-4 h-4" />
-        </TabletRibbonIconButton>
-        <TabletRibbonIconButton
-          title="Justificar"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => execWordCommand('justifyFull')}
-        >
-          <AlignJustify className="w-4 h-4" />
-        </TabletRibbonIconButton>
-      </TabletRibbonGroup>
+        <TabletRibbonGroup>
+          <TabletRibbonIconButton
+            title="Negrito"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('bold')}
+          >
+            <Bold className="w-4 h-4" />
+          </TabletRibbonIconButton>
+          <TabletRibbonIconButton
+            title="Itálico"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('italic')}
+          >
+            <Italic className="w-4 h-4" />
+          </TabletRibbonIconButton>
+          <TabletRibbonIconButton
+            title="Sublinhado"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('underline')}
+          >
+            <Underline className="w-4 h-4" />
+          </TabletRibbonIconButton>
+          <TabletRibbonIconButton
+            title="Esquerda"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('justifyLeft')}
+          >
+            <AlignLeft className="w-4 h-4" />
+          </TabletRibbonIconButton>
+          <TabletRibbonIconButton
+            title="Centralizar"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('justifyCenter')}
+          >
+            <AlignCenter className="w-4 h-4" />
+          </TabletRibbonIconButton>
+          <TabletRibbonIconButton
+            title="Justificar"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execWordCommand('justifyFull')}
+          >
+            <AlignJustify className="w-4 h-4" />
+          </TabletRibbonIconButton>
+        </TabletRibbonGroup>
 
-      <TabletRibbonDivider />
+        <TabletRibbonDivider />
 
-      <TabletRibbonGroup className="ml-auto">
-        <TabletRibbonButton
-          icon={<Type className="w-4 h-4" />}
-          variant={state.uppercaseMode ? 'active' : 'default'}
-          onClick={() => setState((prev) => ({ ...prev, uppercaseMode: !prev.uppercaseMode }))}
-        >
-          AA
-        </TabletRibbonButton>
-        <TabletRibbonButton
-          icon={<ChevronDown className="w-4 h-4" />}
-          open={tabletDrawer === 'estilo'}
-          onClick={() => setTabletDrawer((d) => (d === 'estilo' ? null : 'estilo'))}
-        >
-          Estilo
-        </TabletRibbonButton>
-      </TabletRibbonGroup>
-    </TabletRibbonRow>
-  );
+        <TabletRibbonGroup className="ml-auto">
+          <TabletRibbonButton
+            icon={<Type className="w-4 h-4" />}
+            variant={state.uppercaseMode ? 'active' : 'default'}
+            onClick={() => setState((prev) => ({ ...prev, uppercaseMode: !prev.uppercaseMode }))}
+          >
+            AA
+          </TabletRibbonButton>
+          <TabletRibbonButton
+            icon={<ChevronDown className="w-4 h-4" />}
+            open={tabletDrawer === 'estilo'}
+            onClick={() => setTabletDrawer((d) => (d === 'estilo' ? null : 'estilo'))}
+          >
+            Estilo
+          </TabletRibbonButton>
+        </TabletRibbonGroup>
+      </TabletRibbonRow>
+    );
 
   const activeTabletDrawer: TabletWorkspaceDrawer | null = useMemo(() => {
     if (!tabletDrawer) return null;
+    if (tabletDrawer === 'comandante_dados') {
+      return {
+        anchor: 'top',
+        title: `Comandante — ${commanderCeremonies
+          .map((k) => COMMANDER_CEREMONY_META[k].shortLabel)
+          .join(' + ')}`,
+        onClose: () => setTabletDrawer(null),
+        content: renderCommanderDadosForm(),
+      };
+    }
     if (tabletDrawer === 'abertura') {
       return {
         anchor: 'top',
@@ -4206,6 +4667,9 @@ export const RoteirosGenerator: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     tabletDrawer,
+    viewMode,
+    commanderCeremonies,
+    commanderFontPreset,
     state,
     zoomPercent,
     showBulkPaste,
@@ -4386,7 +4850,22 @@ export const RoteirosGenerator: React.FC = () => {
       sidebarWidthClass="lg:w-[330px] xl:w-[360px]"
       rightSidebarWidthClass="lg:w-[264px] xl:w-[288px]"
     >
-      <SheetsStage />
+      {viewMode === 'comandante' ? (
+        <CommanderCardsStage
+          doc={commanderDoc}
+          pages={commanderPages}
+          selectedKinds={commanderCeremonies}
+          onToggleKind={toggleCommanderCeremony}
+          fontPreset={commanderFontPreset}
+          zoomPercent={zoomPercent}
+          isTabletPortrait={isTabletPortrait}
+          stageAvailableWidth={stageAvailableWidth}
+          statusMessage={statusMessage}
+          onDismissStatus={() => setStatusMessage(null)}
+        />
+      ) : (
+        <SheetsStage />
+      )}
     </WorkspaceSplitLayout>
   );
 };
