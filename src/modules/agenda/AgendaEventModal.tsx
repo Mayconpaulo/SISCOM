@@ -24,7 +24,14 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { SiscomAlert, SiscomModal, SiscomPulseButton, SiscomSpinner } from '../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomElasticSwitch,
+  SiscomHoldConfirmButton,
+  SiscomModal,
+  SiscomPulseButton,
+  SiscomSpinner,
+} from '../../shared/ui';
 import {
   FileDropOverlay,
   extractDroppedFiles,
@@ -1346,18 +1353,19 @@ export const GoogleActionConfirmModal: React.FC<GoogleActionConfirmModalProps> =
         </div>
 
         {isDelete && pending.isSynced && (
-          <label className="siscom-liquid-subcard flex items-start gap-2.5 rounded-lg p-3 text-xs text-[#E4EAE6] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={alsoDeleteInGoogle}
-              onChange={(e) => setAlsoDeleteInGoogle(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-red-500 cursor-pointer"
-            />
+          <div className="siscom-liquid-subcard flex items-center justify-between gap-3 rounded-lg p-3 text-xs text-[#E4EAE6]">
             <span>
               Excluir também o evento vinculado no Google Calendar (
               <strong>{pending.calendarSummary}</strong>).
             </span>
-          </label>
+            <SiscomElasticSwitch
+              checked={alsoDeleteInGoogle}
+              onChange={setAlsoDeleteInGoogle}
+              tone="gold"
+              size="sm"
+              ariaLabel="Excluir também o evento vinculado no Google Calendar"
+            />
+          </div>
         )}
 
         <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/8">
@@ -1369,27 +1377,30 @@ export const GoogleActionConfirmModal: React.FC<GoogleActionConfirmModalProps> =
           >
             Cancelar
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void pending.onConfirm(alsoDeleteInGoogle)}
-            className={`siscom-btn text-xs ${isDelete ? 'siscom-btn-danger' : 'siscom-btn-gold'}`}
-          >
-            {busy ? (
-              <SiscomSpinner className="w-3.5 h-3.5" tone={isDelete ? 'light' : 'gold'} />
-            ) : isDelete ? (
-              <Trash2 className="w-3.5 h-3.5" />
-            ) : (
-              <RefreshCw className="w-3.5 h-3.5" />
-            )}
-            <span>
-              {busy
-                ? 'Processando...'
-                : isDelete
-                  ? 'Confirmar exclusão'
-                  : 'Confirmar sincronização'}
-            </span>
-          </button>
+          {isDelete ? (
+            <SiscomHoldConfirmButton
+              disabled={busy}
+              onConfirm={() => void pending.onConfirm(alsoDeleteInGoogle)}
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+              label={busy ? 'Excluindo...' : 'Segure para excluir'}
+              holdingLabel="Solte para cancelar"
+              className="siscom-btn siscom-btn-danger text-xs"
+            />
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void pending.onConfirm(alsoDeleteInGoogle)}
+              className="siscom-btn siscom-btn-gold text-xs"
+            >
+              {busy ? (
+                <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              <span>{busy ? 'Processando...' : 'Confirmar sincronização'}</span>
+            </button>
+          )}
         </div>
       </div>
     </SiscomModal>

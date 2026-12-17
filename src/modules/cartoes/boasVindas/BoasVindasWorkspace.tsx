@@ -34,7 +34,12 @@ import {
 import { CommanderSignatureControls } from '../shared/CommanderSignatureControls';
 import { SaveAsTemplateButton } from '../shared/SaveAsTemplateButton';
 import { boasVindasToLivreConfig } from '../shared/cardTemplateConverters';
-import { SiscomAlert, SiscomRangeSlider, SiscomSpinner } from '../../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomProgressButton,
+  SiscomRangeSlider,
+  SiscomSpinner,
+} from '../../../shared/ui';
 import { BOAS_VINDAS_TITLE_PATH, BOAS_VINDAS_TITLE_VIEWBOX } from './boasVindasVectorTitle';
 import {
   A4_H_MM,
@@ -1134,56 +1139,53 @@ export const BoasVindasWorkspace: React.FC<BoasVindasWorkspaceProps> = ({
         {/* Export Buttons */}
         <section className="space-y-2.5 border-t border-white/8 pt-4">
           <div className="grid grid-cols-2 gap-2">
-            <button
+            <SiscomProgressButton
               type="button"
+              actionKind="pdf"
+              loading={isExportingPdf}
+              disabled={isSharingPdf}
               onClick={handleDownloadPdf}
-              disabled={isExportingPdf || isSharingPdf}
+              icon={<Download className="w-3.5 h-3.5" />}
+              label="Baixar PDF"
+              loadingLabel="Gerando..."
+              doneLabel="PDF pronto"
               className="siscom-btn siscom-btn-primary text-xs"
-            >
-              {isExportingPdf ? (
-                <SiscomSpinner className="w-3.5 h-3.5" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              <span>{isExportingPdf ? 'Gerando...' : 'Baixar PDF'}</span>
-            </button>
-            <button
+            />
+            <SiscomProgressButton
               type="button"
+              actionKind="export"
+              loading={isSharingPdf}
+              disabled={isExportingPdf}
               onClick={handleSharePdf}
-              disabled={isExportingPdf || isSharingPdf}
+              icon={<Share2 className="w-3.5 h-3.5" />}
+              label="Compartilhar"
+              loadingLabel="Abrindo..."
+              doneLabel="Pronto"
               className="siscom-btn siscom-btn-gold text-xs"
-            >
-              {isSharingPdf ? (
-                <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-              ) : (
-                <Share2 className="w-3.5 h-3.5" />
-              )}
-              <span>{isSharingPdf ? 'Abrindo...' : 'Compartilhar'}</span>
-            </button>
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <button
+            <SiscomProgressButton
               type="button"
+              actionKind="export"
+              loading={isExportingPng}
               onClick={handleDownloadPng}
-              disabled={isExportingPng}
+              icon={<ImageIcon className="w-3.5 h-3.5 text-[#83B499]" />}
+              label="PNG"
+              loadingLabel="Gerando..."
+              doneLabel="Pronto"
               className="siscom-btn siscom-btn-secondary !min-h-[40px] text-xs"
-            >
-              {isExportingPng ? (
-                <SiscomSpinner className="w-3.5 h-3.5" tone="olive" />
-              ) : (
-                <ImageIcon className="w-3.5 h-3.5 text-[#83B499]" />
-              )}
-              <span>{isExportingPng ? 'Gerando...' : 'PNG'}</span>
-            </button>
-            <button
+            />
+            <SiscomProgressButton
               type="button"
+              actionKind="print"
               onClick={() => window.print()}
+              icon={<Printer className="w-3.5 h-3.5 text-[#83B499]" />}
+              label="Imprimir"
+              doneLabel="Imprimindo"
               className="siscom-btn siscom-btn-secondary !min-h-[40px] text-xs"
-            >
-              <Printer className="w-3.5 h-3.5 text-[#83B499]" />
-              <span>Imprimir</span>
-            </button>
+            />
           </div>
 
           <AnimatePresence>

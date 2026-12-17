@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
 import { BookmarkPlus, CheckCircle2, Sparkles } from 'lucide-react';
 import { useAuth } from '../../../core/auth/AuthContext';
-import { SiscomAlert, SiscomModal, SiscomSpinner } from '../../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomElasticSwitch,
+  SiscomModal,
+  SiscomProgressButton,
+} from '../../../shared/ui';
 import { createCustomCardTemplate } from '../livre/cartaoLivreStore';
 import type { CartaoLivreConfig } from '../livre/cartaoLivreTypes';
 import { useCartaoModels } from './CartaoModelsContext';
@@ -146,15 +151,15 @@ export const SaveAsTemplateButton: React.FC<SaveAsTemplateButtonProps> = ({
             />
           </label>
 
-          <label className="flex items-center gap-2.5 text-xs text-[#D5E0D9] cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={openAfterSave}
-              onChange={(e) => setOpenAfterSave(e.target.checked)}
-              className="w-4 h-4 rounded accent-[#2D5A43]"
-            />
+          <div className="flex items-center justify-between gap-2.5 text-xs text-[#D5E0D9] select-none">
             <span>Abrir o novo modelo imediatamente após salvar</span>
-          </label>
+            <SiscomElasticSwitch
+              checked={openAfterSave}
+              onChange={setOpenAfterSave}
+              size="sm"
+              ariaLabel="Abrir o novo modelo imediatamente após salvar"
+            />
+          </div>
 
           {errorMsg && <SiscomAlert tone="error">{errorMsg}</SiscomAlert>}
 
@@ -167,18 +172,17 @@ export const SaveAsTemplateButton: React.FC<SaveAsTemplateButtonProps> = ({
             >
               Cancelar
             </button>
-            <button
+            <SiscomProgressButton
               type="submit"
-              disabled={isSaving || !templateName.trim()}
+              actionKind="save"
+              loading={isSaving}
+              disabled={!templateName.trim()}
+              icon={<BookmarkPlus className="w-3.5 h-3.5" />}
+              label="Salvar modelo"
+              loadingLabel="Salvando..."
+              doneLabel="Salvo"
               className="siscom-btn siscom-btn-primary !min-h-[38px] px-4 text-xs cursor-pointer"
-            >
-              {isSaving ? (
-                <SiscomSpinner className="w-3.5 h-3.5" />
-              ) : (
-                <BookmarkPlus className="w-3.5 h-3.5" />
-              )}
-              <span>{isSaving ? 'Salvando...' : 'Salvar modelo'}</span>
-            </button>
+            />
           </div>
         </form>
       </SiscomModal>

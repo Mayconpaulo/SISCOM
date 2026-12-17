@@ -43,7 +43,13 @@ import {
   TabletWorkspaceDrawer,
   WorkspaceSplitLayout,
 } from '../../../shared/WorkspaceSplitLayout';
-import { SiscomAlert, SiscomRangeSlider, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomProgressButton,
+  SiscomRangeSlider,
+  SiscomSegmentedTabs,
+  SiscomSpinner,
+} from '../../../shared/ui';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 import { CARTOES_ASSETS } from '../shared/cartoesAssets';
 import { CommanderSignatureControls } from '../shared/CommanderSignatureControls';
@@ -2210,112 +2216,90 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
               {errorMsg && <SiscomAlert tone="error">{errorMsg}</SiscomAlert>}
 
               <div className="grid grid-cols-2 gap-1.5">
-                <button
+                <SiscomProgressButton
                   type="button"
+                  actionKind="pdf"
+                  loading={Boolean(pdfProgress && pdfDeliveryMode !== 'share')}
+                  disabled={Boolean(pdfProgress && pdfDeliveryMode === 'share')}
                   onClick={handleDownloadPdf}
-                  disabled={Boolean(pdfProgress)}
+                  icon={<Download className="w-3.5 h-3.5" />}
+                  label={`PDF (${totalPages} A4)`}
+                  loadingLabel={
+                    pdfProgress ? `(${pdfProgress.current}/${pdfProgress.total})` : 'Gerando...'
+                  }
+                  doneLabel="PDF pronto"
                   className="siscom-btn siscom-btn-primary !min-h-[42px] text-xs font-semibold cursor-pointer"
-                >
-                  {pdfProgress && pdfDeliveryMode !== 'share' ? (
-                    <>
-                      <SiscomSpinner className="w-3.5 h-3.5" />
-                      <span>
-                        ({pdfProgress.current}/{pdfProgress.total})
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Download className="w-3.5 h-3.5" />
-                      <span>PDF ({totalPages} A4)</span>
-                    </>
-                  )}
-                </button>
+                />
 
-                <button
+                <SiscomProgressButton
                   type="button"
+                  actionKind="export"
+                  loading={Boolean(pdfProgress && pdfDeliveryMode === 'share')}
+                  disabled={Boolean(pdfProgress && pdfDeliveryMode !== 'share')}
                   onClick={handleSharePdf}
-                  disabled={Boolean(pdfProgress)}
+                  icon={<Share2 className="w-3.5 h-3.5" />}
+                  label="Compartilhar"
+                  loadingLabel={
+                    pdfProgress ? `(${pdfProgress.current}/${pdfProgress.total})` : 'Abrindo...'
+                  }
+                  doneLabel="Pronto"
                   className="siscom-btn siscom-btn-gold !min-h-[42px] text-xs font-semibold cursor-pointer"
-                >
-                  {pdfProgress && pdfDeliveryMode === 'share' ? (
-                    <>
-                      <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-                      <span>
-                        ({pdfProgress.current}/{pdfProgress.total})
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Share2 className="w-3.5 h-3.5" />
-                      <span>Compartilhar</span>
-                    </>
-                  )}
-                </button>
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-1.5">
-                <button
+                <SiscomProgressButton
                   type="button"
+                  actionKind="export"
+                  loading={isExportingPng}
                   onClick={handleDownloadCurrentSheetPng}
-                  disabled={isExportingPng}
+                  icon={<ImageIcon className="w-3.5 h-3.5 text-[#83B499]" />}
+                  label={`PNG Folha ${safePageIndex + 1}`}
+                  loadingLabel="Gerando..."
+                  doneLabel="Pronto"
                   className="siscom-btn siscom-btn-secondary !min-h-[38px] text-[11.5px] cursor-pointer"
-                >
-                  {isExportingPng ? (
-                    <SiscomSpinner className="w-3.5 h-3.5" tone="olive" />
-                  ) : (
-                    <ImageIcon className="w-3.5 h-3.5 text-[#83B499]" />
-                  )}
-                  <span>PNG Folha {safePageIndex + 1}</span>
-                </button>
+                />
 
-                <button
+                <SiscomProgressButton
                   type="button"
+                  actionKind="export"
+                  loading={isExportingSinglePng}
                   onClick={handleDownloadSinglePng}
-                  disabled={isExportingSinglePng}
+                  icon={<Award className="w-3.5 h-3.5 text-[#E5C17B]" />}
+                  label={`PNG Cartão #${selectedCardIndex + 1}`}
+                  loadingLabel="Gerando..."
+                  doneLabel="Pronto"
                   className="siscom-btn siscom-btn-secondary !min-h-[38px] text-[11.5px] cursor-pointer"
-                >
-                  {isExportingSinglePng ? (
-                    <SiscomSpinner className="w-3.5 h-3.5" tone="olive" />
-                  ) : (
-                    <Award className="w-3.5 h-3.5 text-[#E5C17B]" />
-                  )}
-                  <span>PNG Cartão #{selectedCardIndex + 1}</span>
-                </button>
+                />
               </div>
 
               {config.cards.length > 1 && (
-                <button
+                <SiscomProgressButton
                   type="button"
+                  actionKind="export"
+                  loading={Boolean(zipProgress)}
                   onClick={handleDownloadAllZip}
-                  disabled={Boolean(zipProgress)}
+                  icon={<Archive className="w-3.5 h-3.5 text-[#E5C17B]" />}
+                  label={`Baixar ZIP (${config.cards.length} cartões individuais)`}
+                  loadingLabel={
+                    zipProgress
+                      ? `Gerando ZIP (${zipProgress.current}/${zipProgress.total})...`
+                      : 'Gerando ZIP...'
+                  }
+                  doneLabel="ZIP pronto"
                   className="siscom-btn siscom-btn-secondary w-full !min-h-[38px] text-xs cursor-pointer"
-                >
-                  {zipProgress ? (
-                    <>
-                      <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-                      <span>
-                        Gerando ZIP ({zipProgress.current}/{zipProgress.total})...
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Archive className="w-3.5 h-3.5 text-[#E5C17B]" />
-                      <span>Baixar ZIP ({config.cards.length} cartões individuais)</span>
-                    </>
-                  )}
-                </button>
+                />
               )}
 
-              <button
+              <SiscomProgressButton
                 type="button"
+                actionKind="print"
                 onClick={() => window.print()}
+                icon={<Printer className="w-3.5 h-3.5 text-[#83B499]" />}
+                label={`Imprimir (${totalPages} folha${totalPages > 1 ? 's' : ''} A4)`}
+                doneLabel="Imprimindo"
                 className="siscom-btn siscom-btn-secondary w-full !min-h-[38px] text-xs cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5 text-[#83B499]" />
-                <span>
-                  Imprimir ({totalPages} folha{totalPages > 1 ? 's' : ''} A4)
-                </span>
-              </button>
+              />
             </section>
           </div>
         }

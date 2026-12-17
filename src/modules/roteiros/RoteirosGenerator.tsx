@@ -53,10 +53,14 @@ import {
   TabletRibbonGroup,
   TabletRibbonIconButton,
   TabletRibbonRow,
+  TabletRibbonSegment,
 } from '../../shared/TabletRibbonPrimitives';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import {
   SiscomAlert,
+  SiscomElasticSwitch,
+  SiscomHoldConfirmButton,
+  SiscomProgressButton,
   SiscomSectionHeader,
   SiscomSegmentedTabs,
   ZoomablePreviewFrame,
@@ -4170,17 +4174,17 @@ export const RoteirosGenerator: React.FC = () => {
           </div>
         </div>
 
-        <label className="flex items-center gap-2 text-xs text-[#C8D4CD] cursor-pointer pt-0.5">
-          <input
-            type="checkbox"
+        <div className="flex items-center justify-between gap-2 text-xs text-[#C8D4CD] pt-0.5">
+          <span>Texto em CAIXA ALTA (padrão solenidade)</span>
+          <SiscomElasticSwitch
             checked={state.uppercaseMode}
-            onChange={(e) =>
-              setState((prev) => ({ ...prev, uppercaseMode: e.target.checked }))
+            onChange={(checked) =>
+              setState((prev) => ({ ...prev, uppercaseMode: checked }))
             }
-            className="h-4 w-4 accent-[#3A7456] cursor-pointer"
+            size="sm"
+            ariaLabel="Texto em CAIXA ALTA (padrão solenidade)"
           />
-          Texto em CAIXA ALTA (padrão solenidade)
-        </label>
+        </div>
       </div>
 
       {/* Padrão do Roteiro (atualiza o padrão oficial deste tipo de solenidade) */}
@@ -4194,15 +4198,17 @@ export const RoteirosGenerator: React.FC = () => {
           (ordem dos quadrados, abertura, fecho, extras e estilo), sem salvar nomes de militares.
         </p>
 
-        <button
+        <SiscomProgressButton
           type="button"
-          disabled={savingStandard}
-          onClick={() => void handleUpdateStandardInPlace()}
+          actionKind="save"
+          loading={savingStandard}
+          onClick={() => handleUpdateStandardInPlace()}
+          icon={<Sparkles className="w-3.5 h-3.5 shrink-0" />}
+          label="Atualizar padrão deste roteiro"
+          loadingLabel="Atualizando padrão..."
+          doneLabel="Padrão salvo"
           className="siscom-btn-gold siscom-btn-sm w-full"
-        >
-          <Sparkles className="w-3.5 h-3.5 shrink-0" />
-          <span>{savingStandard ? 'Atualizando padrão...' : 'Atualizar padrão deste roteiro'}</span>
-        </button>
+        />
 
         {activeCustomStandard && (
           <div className="grid grid-cols-2 gap-2">
@@ -4214,15 +4220,14 @@ export const RoteirosGenerator: React.FC = () => {
               <Check className="w-3.5 h-3.5 text-[#9BC9AE] shrink-0" />
               <span>Aplicar padrão</span>
             </button>
-            <button
-              type="button"
-              onClick={() => void handleResetStandardToOriginal()}
-              className="siscom-btn-secondary siscom-btn-sm"
-              title="Voltar ao padrão original do sistema"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>Original</span>
-            </button>
+            <SiscomHoldConfirmButton
+              onConfirm={() => void handleResetStandardToOriginal()}
+              icon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
+              label="Segure: Original"
+              holdingLabel="Restaurando..."
+              className="siscom-btn-danger siscom-btn-sm"
+              title="Segure para voltar ao padrão original do sistema"
+            />
           </div>
         )}
       </div>
@@ -4231,71 +4236,46 @@ export const RoteirosGenerator: React.FC = () => {
       <div className="siscom-liquid-subcard p-3.5 space-y-2">
         <SiscomSectionHeader title="Exportação e Impressão" />
 
-        <button
+        <SiscomProgressButton
           type="button"
+          actionKind="print"
           onClick={handlePrint}
+          icon={<Printer className="w-4 h-4 shrink-0" />}
+          label="Imprimir / Salvar PDF"
+          doneLabel="Imprimindo"
           className="siscom-btn-primary w-full text-xs"
-        >
-          <Printer className="w-4 h-4 shrink-0" />
-          <span>Imprimir / Salvar PDF</span>
-        </button>
+        />
 
-        <button
+        <SiscomProgressButton
           type="button"
+          actionKind="export"
           onClick={handleExportWord}
+          icon={<FileDown className="w-4 h-4 text-[#D8B870] shrink-0" />}
+          label="Baixar Word (.doc)"
+          doneLabel="Word pronto"
           className="siscom-btn-secondary w-full text-xs"
-        >
-          <FileDown className="w-4 h-4 text-[#D8B870] shrink-0" />
-          <span>Baixar Word (.doc)</span>
-        </button>
+        />
 
         {manualOverrideCount > 0 && (
-          <button
-            type="button"
-            onClick={handleRestoreAllManualOverrides}
-            className="siscom-btn-gold siscom-btn-sm w-full"
-          >
-            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              Restaurar {manualOverrideCount}{' '}
-              {manualOverrideCount === 1 ? 'edição manual' : 'edições manuais'}
-            </span>
-          </button>
+          <SiscomHoldConfirmButton
+            onConfirm={handleRestoreAllManualOverrides}
+            icon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
+            label={`Segure p/ restaurar ${manualOverrideCount} ${
+              manualOverrideCount === 1 ? 'edição manual' : 'edições manuais'
+            }`}
+            holdingLabel="Solte para cancelar"
+            className="siscom-btn-danger siscom-btn-sm w-full"
+          />
         )}
 
         <div className="pt-1 border-t border-white/[0.07]">
-          {!confirmReset ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="siscom-btn-danger siscom-btn-sm w-full"
-            >
-              <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Novo roteiro</span>
-            </button>
-          ) : (
-            <div className="rounded-xl bg-red-950/55 border border-red-400/35 p-2.5 space-y-2">
-              <p className="text-[11px] text-red-100 text-center leading-relaxed">
-                Limpar o roteiro atual e começar do zero?
-              </p>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleResetDocument}
-                  className="siscom-btn-danger siscom-btn-sm"
-                >
-                  Confirmar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmReset(false)}
-                  className="siscom-btn-secondary siscom-btn-sm"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </div>
-          )}
+          <SiscomHoldConfirmButton
+            onConfirm={handleResetDocument}
+            icon={<FilePlus2 className="w-3.5 h-3.5 shrink-0" />}
+            label="Segure p/ novo roteiro"
+            holdingLabel="Limpando roteiro..."
+            className="siscom-btn-danger siscom-btn-sm w-full"
+          />
         </div>
       </div>
 
@@ -4353,23 +4333,25 @@ export const RoteirosGenerator: React.FC = () => {
       <div className="siscom-liquid-subcard p-3.5 space-y-2">
         <SiscomSectionHeader title="Exportação e Impressão" />
 
-        <button
+        <SiscomProgressButton
           type="button"
+          actionKind="print"
           onClick={handlePrint}
+          icon={<Printer className="w-4 h-4 shrink-0" />}
+          label="Imprimir / Salvar PDF"
+          doneLabel="Imprimindo"
           className="siscom-btn-primary w-full text-xs"
-        >
-          <Printer className="w-4 h-4 shrink-0" />
-          <span>Imprimir / Salvar PDF</span>
-        </button>
+        />
 
-        <button
+        <SiscomProgressButton
           type="button"
+          actionKind="export"
           onClick={handleExportWord}
+          icon={<FileDown className="w-4 h-4 text-[#D8B870] shrink-0" />}
+          label="Baixar Word (.doc)"
+          doneLabel="Word pronto"
           className="siscom-btn-secondary w-full text-xs"
-        >
-          <FileDown className="w-4 h-4 text-[#D8B870] shrink-0" />
-          <span>Baixar Word (.doc)</span>
-        </button>
+        />
       </div>
 
       {statusMessage && <SiscomAlert tone="success">{statusMessage}</SiscomAlert>}
@@ -4385,20 +4367,15 @@ export const RoteirosGenerator: React.FC = () => {
   // ── Tablet Portrait Ergonomic Bars & Floating Drawers ──────────────────────
   const tabletTopBar = (
     <TabletRibbonRow>
-      <TabletRibbonGroup>
-        <TabletRibbonButton
-          variant={viewMode === 'cerimonial' ? 'active' : 'default'}
-          onClick={() => handleSwitchViewMode('cerimonial')}
-        >
-          Cerimonial
-        </TabletRibbonButton>
-        <TabletRibbonButton
-          variant={viewMode === 'comandante' ? 'active' : 'default'}
-          onClick={() => handleSwitchViewMode('comandante')}
-        >
-          Comandante
-        </TabletRibbonButton>
-      </TabletRibbonGroup>
+      <TabletRibbonSegment
+        ariaLabel="Parte do roteiro"
+        value={viewMode}
+        onChange={(next) => handleSwitchViewMode(next as 'cerimonial' | 'comandante')}
+        options={[
+          { value: 'cerimonial', label: 'Cerimonial' },
+          { value: 'comandante', label: 'Comandante' },
+        ]}
+      />
 
       <TabletRibbonDivider />
 

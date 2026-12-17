@@ -39,7 +39,13 @@ import {
   TabletRibbonRow,
 } from '../../shared/TabletRibbonPrimitives';
 import { fadeSlideVariants, stepSlideVariants } from '../../shared/motion';
-import { SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomHoldConfirmButton,
+  SiscomProgressButton,
+  SiscomSegmentedTabs,
+  SiscomSpinner,
+} from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
 import {
   type ComSocProvidenciaItem,
@@ -1739,14 +1745,13 @@ export const RelatorioGenerator: React.FC = () => {
                         <p className="text-[11px] text-red-300">{provError}</p>
                       )}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={handleRestoreDefaultProvidencias}
-                          className="min-h-[32px] px-2.5 rounded-lg inline-flex items-center gap-1 text-[11px] text-[#98A89F] hover:text-[#F4E6C4] bg-white/[0.04] border border-white/10 transition-colors cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>Restaurar padrão</span>
-                        </button>
+                        <SiscomHoldConfirmButton
+                          onConfirm={handleRestoreDefaultProvidencias}
+                          icon={<RotateCcw className="w-3 h-3" />}
+                          label="Segure p/ restaurar padrão"
+                          holdingLabel="Solte p/ cancelar"
+                          className="siscom-btn siscom-btn-danger !min-h-[32px] !px-2.5 text-[11px]"
+                        />
                         <button
                           type="button"
                           onClick={handleAddProvidencia}
@@ -2486,55 +2491,53 @@ export const RelatorioGenerator: React.FC = () => {
           {/* Export Buttons */}
           <div className="space-y-2 pt-0.5">
             <div className="grid grid-cols-2 gap-2">
-              <button
+              <SiscomProgressButton
                 type="button"
-                disabled={exporting !== null}
+                actionKind="pdf"
+                loading={exporting === 'pdf'}
+                disabled={exporting !== null && exporting !== 'pdf'}
                 onClick={handleDownloadPdf}
+                icon={<Download className="w-3.5 h-3.5" />}
+                label="Baixar PDF"
+                loadingLabel="Gerando..."
+                doneLabel="PDF pronto"
                 className="siscom-btn siscom-btn-primary !min-h-[40px] !px-2.5 text-xs"
-              >
-                {exporting === 'pdf' ? (
-                  <SiscomSpinner className="w-3.5 h-3.5" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                <span>{exporting === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>
-              </button>
-              <button
+              />
+              <SiscomProgressButton
                 type="button"
-                disabled={exporting !== null}
+                actionKind="export"
+                loading={exporting === 'share'}
+                disabled={exporting !== null && exporting !== 'share'}
                 onClick={handleSharePdf}
+                icon={<Share2 className="w-3.5 h-3.5" />}
+                label="Compartilhar"
+                loadingLabel="Abrindo..."
+                doneLabel="Pronto"
                 className="siscom-btn siscom-btn-gold !min-h-[40px] !px-2.5 text-xs"
-              >
-                {exporting === 'share' ? (
-                  <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-                ) : (
-                  <Share2 className="w-3.5 h-3.5" />
-                )}
-                <span>{exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}</span>
-              </button>
+              />
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <button
+              <SiscomProgressButton
                 type="button"
-                disabled={exporting !== null}
+                actionKind="export"
+                loading={exporting === 'word'}
+                disabled={exporting !== null && exporting !== 'word'}
                 onClick={handleDownloadWord}
+                icon={<FileText className="w-3.5 h-3.5 text-[#E5C17B]" />}
+                label="Word (.doc)"
+                loadingLabel="Gerando..."
+                doneLabel="Pronto"
                 className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-2.5 text-xs"
-              >
-                {exporting === 'word' ? (
-                  <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-                ) : (
-                  <FileText className="w-3.5 h-3.5 text-[#E5C17B]" />
-                )}
-                <span>{exporting === 'word' ? 'Gerando...' : 'Word (.doc)'}</span>
-              </button>
-              <button
+              />
+              <SiscomProgressButton
                 type="button"
+                actionKind="print"
                 onClick={() => window.print()}
+                icon={<Printer className="w-3.5 h-3.5 text-[#83B499]" />}
+                label="Imprimir"
+                doneLabel="Imprimindo"
                 className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-2.5 text-xs"
-              >
-                <Printer className="w-3.5 h-3.5 text-[#83B499]" />
-                <span>Imprimir</span>
-              </button>
+              />
             </div>
           </div>
 
@@ -2799,9 +2802,8 @@ export const RelatorioGenerator: React.FC = () => {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
+                <SiscomHoldConfirmButton
+                  onConfirm={() => {
                     const fresh = createDefaultRelatorioDocument({
                       id: activeDoc.id,
                       diversosEventos: activeDoc.diversosEventos,
@@ -2809,11 +2811,11 @@ export const RelatorioGenerator: React.FC = () => {
                     updateActiveReport(() => fresh, 'immediate');
                     setNotice('Campos do modelo restaurados.');
                   }}
-                  className="siscom-btn siscom-btn-secondary w-full !min-h-[38px] text-xs"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Restaurar padrão</span>
-                </button>
+                  icon={<RotateCcw className="w-3.5 h-3.5" />}
+                  label="Segure para restaurar padrão"
+                  holdingLabel="Solte para cancelar"
+                  className="siscom-btn siscom-btn-danger w-full !min-h-[38px] text-xs"
+                />
               </motion.div>
             )}
           </AnimatePresence>

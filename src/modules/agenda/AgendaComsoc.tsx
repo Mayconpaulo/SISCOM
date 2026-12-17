@@ -39,7 +39,7 @@ import {
   SiscomAlert,
   SiscomCopyButton,
   SiscomEmptyState,
-  SiscomListSkeleton,
+  SiscomLoadReveal,
   SiscomSegmentedTabs,
   SiscomSpinner,
   useSavePulse,
@@ -2175,11 +2175,13 @@ export function AgendaComsoc() {
           </section>
 
           {/* Main Content Area */}
-          {loadingEvents ? (
-            <div className="siscom-card p-4 sm:p-5">
-              <SiscomListSkeleton rows={5} variant="card" />
-            </div>
-          ) : viewMode === 'month' ? (
+          <SiscomLoadReveal
+            loading={loadingEvents}
+            rows={5}
+            variant="card"
+            skeletonClassName="siscom-card p-4 sm:p-5"
+          >
+          {viewMode === 'month' ? (
             /* ── MONTHLY VIEW ─────────────────────────────────────────────────── */
             <div className="space-y-4">
               <section className="siscom-card overflow-hidden">
@@ -2472,6 +2474,7 @@ export function AgendaComsoc() {
           )}
         </section>
       )}
+          </SiscomLoadReveal>
         </div>
         <div className="h-16 sm:hidden" aria-hidden="true" />
       </WorkspaceSplitLayout>

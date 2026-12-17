@@ -64,7 +64,13 @@ import {
   TabletRibbonSegment,
 } from '../../../shared/TabletRibbonPrimitives';
 import { stepSlideVariants } from '../../../shared/motion';
-import { MaskReveal, SiscomAlert, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
+import {
+  MaskReveal,
+  SiscomAlert,
+  SiscomProgressButton,
+  SiscomSegmentedTabs,
+  SiscomSpinner,
+} from '../../../shared/ui';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 import { ComandantesOmWorkspace } from './ComandantesOmWorkspace';
 
@@ -1588,38 +1594,34 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
 
         {/* Digital PNG / ZIP Export Actions */}
         <section className="space-y-2.5 border-t border-white/8 pt-4">
-          <button
+          <SiscomProgressButton
             type="button"
+            actionKind="export"
+            loading={isExportingPng}
+            disabled={Boolean(zipProgress)}
             onClick={handleDownloadCurrentPng}
-            disabled={isExportingPng || Boolean(zipProgress)}
+            icon={<Download className="w-4 h-4" />}
+            label="Baixar PNG"
+            loadingLabel="Gerando..."
+            doneLabel="PNG pronto"
             className="siscom-btn siscom-btn-primary w-full text-sm"
-          >
-            {isExportingPng ? (
-              <SiscomSpinner className="w-4 h-4" />
-            ) : (
-              <Download className="w-4 h-4" />
-            )}
-            <span>{isExportingPng ? 'Gerando...' : 'Baixar PNG'}</span>
-          </button>
+          />
 
           {inputMode === 'relacao' && entries.length > 0 && (
-            <button
+            <SiscomProgressButton
               type="button"
+              actionKind="export"
+              loading={Boolean(zipProgress)}
+              disabled={isExportingPng}
               onClick={handleDownloadAllZip}
-              disabled={Boolean(zipProgress) || isExportingPng}
+              icon={<Archive className="w-4 h-4" />}
+              label={`Baixar ZIP (${entries.length})`}
+              loadingLabel={
+                zipProgress ? `${zipProgress.current} / ${zipProgress.total}...` : 'Gerando ZIP...'
+              }
+              doneLabel="ZIP pronto"
               className="siscom-btn siscom-btn-gold w-full text-xs sm:text-sm"
-            >
-              {zipProgress ? (
-                <SiscomSpinner className="w-4 h-4" tone="gold" />
-              ) : (
-                <Archive className="w-4 h-4" />
-              )}
-              <span>
-                {zipProgress
-                  ? `${zipProgress.current} / ${zipProgress.total}...`
-                  : `Baixar ZIP (${entries.length})`}
-              </span>
-            </button>
+            />
           )}
 
           <AnimatePresence>

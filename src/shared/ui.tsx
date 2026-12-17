@@ -19,8 +19,8 @@ import {
   MASK_REVEAL_VARIANTS,
   PULSE_CONFIRM_KEYFRAMES,
   PULSE_CONFIRM_TRANSITION,
+  SISCOM_EASE,
   SISCOM_MODAL_SCRIM_CLASS,
-  SPRING_SNAPPY,
   modalBackdropVariants,
   modalPanelVariants,
   noticeVariants,
@@ -151,10 +151,45 @@ export const SiscomPulseButton: React.FC<SiscomPulseButtonProps> = ({
   ...rest
 }) => {
   const prefersReducedMotion = useReducedMotion();
-  const iconStateKey = loading ? 'loading' : confirmed ? 'confirmed' : 'idle';
+  const [autoConfirmed, setAutoConfirmed] = useState(false);
+  const wasLoadingRef = useRef(false);
+  const doneTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (loading) {
+      wasLoadingRef.current = true;
+      setAutoConfirmed(false);
+      if (doneTimerRef.current !== null) {
+        window.clearTimeout(doneTimerRef.current);
+        doneTimerRef.current = null;
+      }
+      return;
+    }
+    if (wasLoadingRef.current && !confirmed) {
+      wasLoadingRef.current = false;
+      setAutoConfirmed(true);
+      doneTimerRef.current = window.setTimeout(() => {
+        setAutoConfirmed(false);
+        doneTimerRef.current = null;
+      }, 1350);
+    } else if (!loading) {
+      wasLoadingRef.current = false;
+    }
+  }, [loading, confirmed]);
+
+  useEffect(() => {
+    return () => {
+      if (doneTimerRef.current !== null) {
+        window.clearTimeout(doneTimerRef.current);
+      }
+    };
+  }, []);
+
+  const isConfirmed = confirmed || autoConfirmed;
+  const iconStateKey = loading ? 'loading' : isConfirmed ? 'confirmed' : 'idle';
   const renderedIcon = loading ? (
-    <SiscomSpinner className="w-4 h-4" tone={spinnerTone} />
-  ) : confirmed ? (
+    <SiscomSpinner className="w-3.5 h-3.5" tone={spinnerTone} />
+  ) : isConfirmed ? (
     confirmedIcon ?? <Check className="w-4 h-4 text-[#A7E0BE]" />
   ) : (
     icon ?? null
@@ -165,24 +200,264 @@ export const SiscomPulseButton: React.FC<SiscomPulseButtonProps> = ({
       type={type}
       disabled={disabled || loading}
       animate={
-        confirmed && !prefersReducedMotion
+        isConfirmed && !prefersReducedMotion
           ? PULSE_CONFIRM_KEYFRAMES
           : { scale: 1 }
       }
       transition={PULSE_CONFIRM_TRANSITION}
       className={cn(
+        'relative overflow-hidden',
         className,
-        confirmed && '!border-[#8AC0A3]/65 !shadow-[0_0_0_2px_rgba(138,192,163,0.18)]'
+        isConfirmed && '!border-[#8AC0A3]/65 !shadow-[0_0_0_2px_rgba(138,192,163,0.18)]'
       )}
       {...(rest as Record<string, unknown>)}
     >
-      {renderedIcon && <BlurSwapIcon iconKey={iconStateKey}>{renderedIcon}</BlurSwapIcon>}
-      <span>
-        {loading
-          ? loadingLabel ?? label
-          : confirmed
-            ? confirmedLabel ?? 'Salvo'
-            : label}
+      {loading && (
+        <>
+          <span aria-hidden="true" className="siscom-btn-progress-sweep" />
+          <span aria-hidden="true" className="siscom-btn-progress-bar">
+            <span className="siscom-btn-progress-bar-fill" />
+          </span>
+        </>
+      )}
+      {isConfirmed && (
+        <motion.span
+          aria-hidden="true"
+          initial={{ scaleX: 0 }}
+          animate={{ scaleX: 1 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: SISCOM_EASE }}
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] origin-left bg-[#8AC0A3]"
+        />
+      )}
+      <span className="relative z-10 inline-flex items-center justify-center gap-[inherit]">
+        {renderedIcon && <BlurSwapIcon iconKey={iconStateKey}>{renderedIcon}</BlurSwapIcon>}
+        <span>
+          {loading
+            ? loadingLabel ?? label
+            : isConfirmed
+              ? confirmedLabel ?? 'Pronto'
+              : label}
+        </span>
+      </span>
+    </motion.button>
+  );
+};
+
+/* ── Action Progress Button: Save / Export PDF / Print ───────────────────── */
+
+export interface SiscomProgressButtonProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'onClick'> {
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void | Promise<unknown>;
+  loading?: boolean;
+  confirmed?: boolean;
+  actionKind?: 'save' | 'pdf' | 'print' | 'export';
+  icon?: React.ReactNode;
+  label: React.ReactNode;
+  loadingLabel?: React.ReactNode;
+  confirmedLabel?: React.ReactNode;
+  doneLabel?: React.ReactNode;
+  doneDurationMs?: number;
+  spinnerTone?: 'light' | 'gold' | 'olive';
+  iconOnly?: boolean;
+}
+
+export const SiscomProgressButton: React.FC<SiscomProgressButtonProps> = ({
+  onClick,
+  loading: controlledLoading,
+  confirmed: controlledConfirmed = false,
+  actionKind = 'save',
+  icon,
+  label,
+  loadingLabel,
+  confirmedLabel,
+  doneLabel,
+  doneDurationMs = 1350,
+  spinnerTone = 'light',
+  iconOnly = false,
+  className = 'siscom-btn siscom-btn-primary',
+  disabled,
+  type = 'button',
+  ...rest
+}) => {
+  const prefersReducedMotion = useReducedMotion();
+  const [internalPhase, setInternalPhase] = useState<'idle' | 'running' | 'done'>('idle');
+  const prevControlledLoadingRef = useRef<boolean>(Boolean(controlledLoading));
+  const doneTimerRef = useRef<number | null>(null);
+  const printTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
+      if (printTimerRef.current !== null) window.clearTimeout(printTimerRef.current);
+    };
+  }, []);
+
+  const triggerDonePhase = useCallback(() => {
+    if (!mountedRef.current) return;
+    if (doneTimerRef.current !== null) {
+      window.clearTimeout(doneTimerRef.current);
+    }
+    setInternalPhase('done');
+    doneTimerRef.current = window.setTimeout(() => {
+      if (mountedRef.current) {
+        setInternalPhase('idle');
+      }
+      doneTimerRef.current = null;
+    }, doneDurationMs);
+  }, [doneDurationMs]);
+
+  useEffect(() => {
+    const isNowLoading = Boolean(controlledLoading);
+    if (isNowLoading) {
+      if (doneTimerRef.current !== null) {
+        window.clearTimeout(doneTimerRef.current);
+        doneTimerRef.current = null;
+      }
+      setInternalPhase('running');
+    } else if (prevControlledLoadingRef.current && !isNowLoading) {
+      triggerDonePhase();
+    }
+    prevControlledLoadingRef.current = isNowLoading;
+  }, [controlledLoading, triggerDonePhase]);
+
+  const isRunning = Boolean(controlledLoading) || internalPhase === 'running';
+  const isDone = !isRunning && (controlledConfirmed || internalPhase === 'done');
+
+  const defaultLoadingLabel =
+    actionKind === 'pdf'
+      ? 'Gerando PDF...'
+      : actionKind === 'print'
+        ? 'Preparando...'
+        : actionKind === 'export'
+          ? 'Exportando...'
+          : 'Salvando...';
+
+  const defaultConfirmedLabel =
+    actionKind === 'pdf'
+      ? 'PDF pronto'
+      : actionKind === 'print'
+        ? 'Pronto'
+        : actionKind === 'export'
+          ? 'Pronto'
+          : 'Salvo';
+
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (disabled || isRunning) return;
+    if (!onClick) return;
+
+    if (actionKind === 'print' && controlledLoading === undefined) {
+      setInternalPhase('running');
+      try {
+        const res = onClick(e);
+        if (res && typeof (res as Promise<unknown>).then === 'function') {
+          void (res as Promise<unknown>)
+            .then(() => triggerDonePhase())
+            .catch(() => {
+              if (mountedRef.current) setInternalPhase('idle');
+            });
+          return;
+        }
+      } catch {
+        setInternalPhase('idle');
+        return;
+      }
+      if (printTimerRef.current !== null) window.clearTimeout(printTimerRef.current);
+      printTimerRef.current = window.setTimeout(() => {
+        printTimerRef.current = null;
+        triggerDonePhase();
+      }, 240);
+      return;
+    }
+
+    let result: unknown;
+    try {
+      result = onClick(e);
+    } catch {
+      return;
+    }
+
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      if (controlledLoading === undefined) {
+        setInternalPhase('running');
+        void (result as Promise<unknown>)
+          .then((resolved) => {
+            if (resolved === false) {
+              if (mountedRef.current) setInternalPhase('idle');
+              return;
+            }
+            triggerDonePhase();
+          })
+          .catch(() => {
+            if (mountedRef.current) setInternalPhase('idle');
+          });
+      }
+    } else if (controlledLoading === undefined && actionKind !== 'save') {
+      // Sync export action (e.g. Word download) shows brief progress -> done confirmation
+      setInternalPhase('running');
+      if (printTimerRef.current !== null) window.clearTimeout(printTimerRef.current);
+      printTimerRef.current = window.setTimeout(() => {
+        printTimerRef.current = null;
+        triggerDonePhase();
+      }, 220);
+    }
+  };
+
+  const iconKey = isRunning ? 'running' : isDone ? 'done' : 'idle';
+  const renderedIcon = isRunning ? (
+    <SiscomSpinner className="w-3.5 h-3.5" tone={spinnerTone} />
+  ) : isDone ? (
+    <Check className="w-3.5 h-3.5 text-[#A7E0BE] shrink-0" />
+  ) : (
+    icon ?? null
+  );
+
+  return (
+    <motion.button
+      type={type}
+      disabled={disabled || isRunning}
+      onClick={handleClick}
+      animate={isDone && !prefersReducedMotion ? PULSE_CONFIRM_KEYFRAMES : { scale: 1 }}
+      transition={PULSE_CONFIRM_TRANSITION}
+      className={cn(
+        'relative overflow-hidden',
+        className,
+        isDone && '!border-[#8AC0A3]/65 !shadow-[0_0_0_2px_rgba(138,192,163,0.18)]'
+      )}
+      {...(rest as Record<string, unknown>)}
+    >
+      {isRunning && (
+        <>
+          <span aria-hidden="true" className="siscom-btn-progress-sweep" />
+          <span aria-hidden="true" className="siscom-btn-progress-bar">
+            <span className="siscom-btn-progress-bar-fill" />
+          </span>
+        </>
+      )}
+
+      {isDone && (
+        <motion.span
+          aria-hidden="true"
+          initial={{ scaleX: 0 }}
+          animate={{ scaleX: 1 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: SISCOM_EASE }}
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] origin-left bg-[#8AC0A3]"
+        />
+      )}
+
+      <span className="relative z-10 inline-flex items-center justify-center gap-[inherit]">
+        {renderedIcon && <BlurSwapIcon iconKey={iconKey}>{renderedIcon}</BlurSwapIcon>}
+        {!iconOnly && (
+          <span>
+            {isRunning
+              ? loadingLabel ?? defaultLoadingLabel
+              : isDone
+                ? doneLabel ?? confirmedLabel ?? defaultConfirmedLabel
+                : label}
+          </span>
+        )}
       </span>
     </motion.button>
   );
@@ -370,11 +645,11 @@ export const ElasticScrollContainer: React.FC<ElasticScrollContainerProps> = ({
   );
 };
 
-/* ── Rule 10: Instant Skeleton Placeholder for Async Lists (< 400ms feel) ── */
+/* ── Carregar e Revelar: Shimmer Skeleton + Smooth Content Reveal ────────── */
 
 export interface SiscomListSkeletonProps {
   rows?: number;
-  variant?: 'row' | 'card' | 'compact';
+  variant?: 'row' | 'card' | 'compact' | 'table' | 'grid';
   className?: string;
 }
 
@@ -382,35 +657,158 @@ export const SiscomListSkeleton: React.FC<SiscomListSkeletonProps> = ({
   rows = 5,
   variant = 'row',
   className,
-}) => (
-  <div
-    role="status"
-    aria-label="Carregando lista"
-    className={cn('space-y-2.5', className)}
-  >
-    {Array.from({ length: rows }).map((_, i) => (
+}) => {
+  if (variant === 'grid') {
+    return (
       <div
-        key={i}
+        role="status"
+        aria-label="Carregando lista"
         className={cn(
-          'rounded-xl border border-white/[0.08] bg-white/[0.03] animate-pulse',
-          variant === 'card'
-            ? 'p-4 space-y-2.5'
-            : variant === 'compact'
-              ? 'px-3 py-2.5 flex items-center justify-between gap-3'
-              : 'px-3.5 py-3 space-y-2'
+          'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3',
+          className
         )}
       >
-        <div className="flex items-center justify-between gap-3">
-          <div className="h-3.5 rounded bg-white/[0.08] w-2/5 max-w-[220px]" />
-          <div className="h-3 rounded bg-white/[0.06] w-16 shrink-0" />
-        </div>
-        {variant !== 'compact' && (
-          <div className="h-2.5 rounded bg-white/[0.05] w-3/4 max-w-[340px]" />
-        )}
+        {Array.from({ length: rows }).map((_, i) => (
+          <div
+            key={i}
+            className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 space-y-2.5"
+          >
+            <div className="siscom-shimmer aspect-[3/4] w-full rounded-lg" />
+            <div className="siscom-shimmer h-3 rounded w-4/5 mx-auto" />
+            <div className="siscom-shimmer h-2.5 rounded w-3/5 mx-auto opacity-80" />
+          </div>
+        ))}
       </div>
-    ))}
-  </div>
-);
+    );
+  }
+
+  if (variant === 'table') {
+    return (
+      <div
+        role="status"
+        aria-label="Carregando tabela"
+        className={cn('space-y-2', className)}
+      >
+        <div className="grid grid-cols-12 gap-3 px-3 py-2 border-b border-white/[0.07]">
+          <div className="siscom-shimmer col-span-4 h-3 rounded" />
+          <div className="siscom-shimmer col-span-3 h-3 rounded" />
+          <div className="siscom-shimmer col-span-3 h-3 rounded" />
+          <div className="siscom-shimmer col-span-2 h-3 rounded" />
+        </div>
+        {Array.from({ length: rows }).map((_, i) => (
+          <div
+            key={i}
+            className="grid grid-cols-12 gap-3 items-center rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-3"
+          >
+            <div className="siscom-shimmer col-span-4 h-3.5 rounded" />
+            <div className="siscom-shimmer col-span-3 h-3 rounded opacity-85" />
+            <div className="siscom-shimmer col-span-3 h-3 rounded opacity-75" />
+            <div className="siscom-shimmer col-span-2 h-3 rounded opacity-70" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="status"
+      aria-label="Carregando lista"
+      className={cn('space-y-2.5', className)}
+    >
+      {Array.from({ length: rows }).map((_, i) => (
+        <div
+          key={i}
+          className={cn(
+            'rounded-xl border border-white/[0.08] bg-white/[0.025]',
+            variant === 'card'
+              ? 'p-4 space-y-2.5'
+              : variant === 'compact'
+                ? 'px-3 py-2.5 flex items-center justify-between gap-3'
+                : 'px-3.5 py-3 space-y-2'
+          )}
+        >
+          <div className="flex items-center justify-between gap-3 w-full">
+            <div
+              className={cn(
+                'siscom-shimmer h-3.5 rounded',
+                i % 3 === 0
+                  ? 'w-2/5 max-w-[230px]'
+                  : i % 3 === 1
+                    ? 'w-1/2 max-w-[260px]'
+                    : 'w-1/3 max-w-[190px]'
+              )}
+            />
+            <div className="siscom-shimmer h-3 rounded w-16 shrink-0 opacity-85" />
+          </div>
+          {variant !== 'compact' && (
+            <div
+              className={cn(
+                'siscom-shimmer h-2.5 rounded opacity-80',
+                i % 2 === 0 ? 'w-3/4 max-w-[340px]' : 'w-2/3 max-w-[290px]'
+              )}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+export interface SiscomLoadRevealProps {
+  loading: boolean;
+  rows?: number;
+  variant?: SiscomListSkeletonProps['variant'];
+  skeleton?: React.ReactNode;
+  skeletonClassName?: string;
+  className?: string;
+  children: React.ReactNode;
+}
+
+export const SiscomLoadReveal: React.FC<SiscomLoadRevealProps> = ({
+  loading,
+  rows = 5,
+  variant = 'row',
+  skeleton,
+  skeletonClassName,
+  className,
+  children,
+}) => {
+  const prefersReducedMotion = useReducedMotion();
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {loading ? (
+        <motion.div
+          key="siscom-load-skeleton"
+          initial={{ opacity: 0.92 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.12, ease: SISCOM_EASE }}
+          className={className}
+        >
+          {skeleton ?? (
+            <SiscomListSkeleton
+              rows={rows}
+              variant={variant}
+              className={skeletonClassName}
+            />
+          )}
+        </motion.div>
+      ) : (
+        <motion.div
+          key="siscom-load-content"
+          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.22, ease: SISCOM_EASE }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
 
 /* ── Semantic Alert Banner (icon + color + spring entrance/exit) ─────────── */
 
@@ -603,7 +1001,88 @@ export const SiscomModal: React.FC<SiscomModalProps> = ({
   return createPortal(modalContent, document.body);
 };
 
-/* ── Segmented Tab Control with Motion.dev Spring Sliding Indicator ──────── */
+/* ── Aba Deslizante: Leading-Edge-First / Trailing-Edge-Catches-Up Indicator ── */
+
+export function useSlidingTabIndicator(activeIndex: number, count: number) {
+  const prefersReducedMotion = useReducedMotion();
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const prevIndexRef = useRef<number>(activeIndex);
+  const [geom, setGeom] = useState<{
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    ready: boolean;
+    direction: 'left' | 'right' | 'none';
+  }>({
+    left: 4,
+    right: 4,
+    top: 4,
+    bottom: 4,
+    ready: false,
+    direction: 'none',
+  });
+
+  const measure = useCallback(
+    (animateDir: 'left' | 'right' | 'none') => {
+      const track = trackRef.current;
+      const btn = tabRefs.current[activeIndex];
+      if (!track || !btn) return;
+      const trackWidth = track.clientWidth;
+      const trackHeight = track.clientHeight;
+      if (trackWidth <= 0) return;
+
+      const left = btn.offsetLeft;
+      const right = Math.max(0, trackWidth - (btn.offsetLeft + btn.offsetWidth));
+      const top = btn.offsetTop;
+      const bottom = Math.max(0, trackHeight - (btn.offsetTop + btn.offsetHeight));
+
+      setGeom((prev) => ({
+        left,
+        right,
+        top,
+        bottom,
+        ready: true,
+        direction: prev.ready ? animateDir : 'none',
+      }));
+    },
+    [activeIndex]
+  );
+
+  useLayoutEffect(() => {
+    const prevIdx = prevIndexRef.current;
+    const dir: 'left' | 'right' | 'none' =
+      prevIdx === activeIndex ? 'none' : activeIndex > prevIdx ? 'right' : 'left';
+    prevIndexRef.current = activeIndex;
+    measure(dir);
+  }, [activeIndex, count, measure]);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure('none'));
+    ro.observe(track);
+    return () => ro.disconnect();
+  }, [measure]);
+
+  const indicatorStyle: React.CSSProperties = geom.ready
+    ? {
+        left: `${geom.left}px`,
+        right: `${geom.right}px`,
+        top: `${geom.top}px`,
+        bottom: `${geom.bottom}px`,
+        transition:
+          prefersReducedMotion || geom.direction === 'none'
+            ? 'none'
+            : geom.direction === 'right'
+              ? 'right 145ms cubic-bezier(0.22, 1, 0.36, 1) 0ms, left 235ms cubic-bezier(0.22, 1, 0.36, 1) 55ms'
+              : 'left 145ms cubic-bezier(0.22, 1, 0.36, 1) 0ms, right 235ms cubic-bezier(0.22, 1, 0.36, 1) 55ms',
+      }
+    : { opacity: 0 };
+
+  return { trackRef, tabRefs, indicatorStyle, ready: geom.ready };
+}
 
 export interface SegmentedTabOption<T extends string> {
   value: T;
@@ -621,7 +1100,7 @@ export interface SiscomSegmentedTabsProps<T extends string> {
 }
 
 export function SiscomSegmentedTabs<T extends string>({
-  layoutId,
+  layoutId: _layoutId,
   options,
   value,
   onChange,
@@ -629,6 +1108,15 @@ export function SiscomSegmentedTabs<T extends string>({
   className = '',
   size = 'md',
 }: SiscomSegmentedTabsProps<T>) {
+  const activeIndex = Math.max(
+    0,
+    options.findIndex((o) => o.value === value)
+  );
+  const { trackRef, tabRefs, indicatorStyle, ready } = useSlidingTabIndicator(
+    activeIndex,
+    options.length
+  );
+
   const minH =
     size === 'sm'
       ? 'min-h-[40px] sm:min-h-[36px] px-2 text-[11.5px]'
@@ -636,33 +1124,37 @@ export function SiscomSegmentedTabs<T extends string>({
 
   return (
     <div
+      ref={trackRef}
       role="tablist"
       aria-label={ariaLabel}
-      className={cn('siscom-tab-track grid gap-1', className)}
+      className={cn('siscom-tab-track relative grid gap-1', className)}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
-      {options.map((opt) => {
+      {ready && (
+        <span
+          aria-hidden="true"
+          style={indicatorStyle}
+          className="siscom-tab-lens pointer-events-none absolute rounded-[9px]"
+        />
+      )}
+      {options.map((opt, idx) => {
         const active = opt.value === value;
         return (
           <button
             key={opt.value}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              'relative rounded-[9px] font-medium transition-colors whitespace-nowrap select-none cursor-pointer truncate',
+              'relative z-10 rounded-[9px] font-medium transition-colors duration-150 whitespace-nowrap select-none cursor-pointer truncate',
               minH,
               active ? 'text-[#FAF3E3]' : 'text-[#A6B3AC] hover:text-[#EDF2EE]'
             )}
           >
-            {active && (
-              <motion.span
-                layoutId={layoutId}
-                transition={SPRING_SNAPPY}
-                className="siscom-tab-lens absolute inset-0 rounded-[9px]"
-              />
-            )}
             <span className="relative z-10">{opt.label}</span>
           </button>
         );
@@ -758,7 +1250,7 @@ export const SiscomEmptyState: React.FC<SiscomEmptyStateProps> = ({
   </div>
 );
 
-/* ── Discreet Portal Dropdown Action Menu (Rules 3, 6, 8, 9) ─────────────── */
+/* ── Menu Que Nasce do Botão: Click-Origin Portal Action Menu ────────────── */
 
 export interface SiscomActionMenuItem {
   id: string;
@@ -770,6 +1262,9 @@ export interface SiscomActionMenuItem {
   tone?: 'default' | 'accent' | 'danger';
   disabled?: boolean;
   dividerBefore?: boolean;
+  /** Require progressive press-and-hold before executing destructive menu actions */
+  holdToConfirm?: boolean;
+  holdDurationMs?: number;
 }
 
 export interface SiscomActionMenuProps {
@@ -781,6 +1276,149 @@ export interface SiscomActionMenuProps {
   align?: 'left' | 'right';
 }
 
+const SiscomHoldMenuRow: React.FC<{
+  item: SiscomActionMenuItem;
+  toneClass: string;
+  onExecuted: () => void;
+}> = ({ item, toneClass, onExecuted }) => {
+  const prefersReducedMotion = useReducedMotion();
+  const [holding, setHolding] = useState(false);
+  const [tapHint, setTapHint] = useState(false);
+  const fillRef = useRef<HTMLSpanElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const startTimeRef = useRef<number>(0);
+  const startPosRef = useRef<{ x: number; y: number } | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
+  const completedRef = useRef(false);
+  const durationMs = item.holdDurationMs ?? 820;
+
+  const stopRaf = useCallback(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopRaf();
+      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+    };
+  }, [stopRaf]);
+
+  const resetFill = useCallback(
+    (showBriefHint = false) => {
+      stopRaf();
+      setHolding(false);
+      startPosRef.current = null;
+      const fill = fillRef.current;
+      if (fill) {
+        fill.style.transition = prefersReducedMotion
+          ? 'none'
+          : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+        fill.style.transform = 'scaleX(0)';
+      }
+      if (showBriefHint) {
+        setTapHint(true);
+        if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+        hintTimerRef.current = window.setTimeout(() => {
+          setTapHint(false);
+          hintTimerRef.current = null;
+        }, 1100);
+      }
+    },
+    [prefersReducedMotion, stopRaf]
+  );
+
+  const startHold = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (item.disabled) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    completedRef.current = false;
+    setTapHint(false);
+    setHolding(true);
+    startTimeRef.current = performance.now();
+    startPosRef.current = { x: e.clientX, y: e.clientY };
+
+    const fill = fillRef.current;
+    if (fill) {
+      fill.style.transition = 'none';
+      fill.style.transform = 'scaleX(0)';
+    }
+
+    const step = (now: number) => {
+      const elapsed = now - startTimeRef.current;
+      const progress = Math.min(1, elapsed / durationMs);
+      if (fillRef.current) {
+        fillRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
+      }
+      if (progress >= 1) {
+        completedRef.current = true;
+        stopRaf();
+        setHolding(false);
+        onExecuted();
+        item.onSelect?.();
+        return;
+      }
+      rafRef.current = window.requestAnimationFrame(step);
+    };
+    rafRef.current = window.requestAnimationFrame(step);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!holding || !startPosRef.current) return;
+    const dx = e.clientX - startPosRef.current.x;
+    const dy = e.clientY - startPosRef.current.y;
+    if (Math.hypot(dx, dy) > 18) {
+      resetFill(false);
+    }
+  };
+
+  const handlePointerEnd = () => {
+    if (completedRef.current) return;
+    const elapsed = performance.now() - startTimeRef.current;
+    resetFill(holding && elapsed < 260);
+  };
+
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={item.disabled}
+      title="Segure para confirmar"
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={startHold}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerLeave={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onClick={(e) => e.stopPropagation()}
+      className={cn(
+        'siscom-hold-confirm w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
+        toneClass
+      )}
+    >
+      <span
+        ref={fillRef}
+        aria-hidden="true"
+        style={{ transform: 'scaleX(0)', transformOrigin: 'left center' }}
+        className="pointer-events-none absolute inset-0 rounded-lg bg-gradient-to-r from-red-600/40 via-red-500/55 to-red-400/65"
+      />
+      <span className="relative z-10 flex items-center gap-2.5 min-w-0">
+        {item.icon && <span className="shrink-0 opacity-90">{item.icon}</span>}
+        <span className="truncate">
+          {holding ? 'Segurando...' : tapHint ? 'Segure para confirmar' : item.label}
+        </span>
+      </span>
+      {!holding && !tapHint && (
+        <span className="relative z-10 text-[9.5px] opacity-65 shrink-0 font-normal">
+          segurar
+        </span>
+      )}
+    </button>
+  );
+};
+
 export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
   items,
   ariaLabel = 'Mais opções',
@@ -789,10 +1427,18 @@ export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
   triggerClassName = '',
   align = 'right',
 }) => {
+  const prefersReducedMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
-  const [coords, setCoords] = useState<{ top: number; left: number; placement: 'bottom' | 'top' } | null>(null);
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    placement: 'bottom' | 'top';
+    originX: number;
+    originY: string;
+  } | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const clickPointRef = useRef<{ x: number; y: number } | null>(null);
 
   const visibleItems = items.filter(Boolean);
 
@@ -800,7 +1446,7 @@ export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
     const btn = triggerRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
-    const menuWidth = 228;
+    const menuWidth = 232;
     const estimatedHeight = Math.min(340, visibleItems.length * 44 + 16);
     const spaceBelow = window.innerHeight - rect.bottom;
     const placement: 'bottom' | 'top' =
@@ -810,7 +1456,13 @@ export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
     const clampedLeft = Math.max(10, Math.min(window.innerWidth - menuWidth - 10, rawLeft));
     const top = placement === 'bottom' ? rect.bottom + 6 : rect.top - 6;
 
-    setCoords({ top, left: clampedLeft, placement });
+    const pt = clickPointRef.current;
+    const anchorX =
+      pt && (pt.x !== 0 || pt.y !== 0) ? pt.x : rect.left + rect.width / 2;
+    const originX = Math.max(10, Math.min(menuWidth - 10, anchorX - clampedLeft));
+    const originY = placement === 'top' ? '100%' : '0%';
+
+    setCoords({ top, left: clampedLeft, placement, originX, originY });
   }, [align, visibleItems.length]);
 
   useLayoutEffect(() => {
@@ -864,26 +1516,34 @@ export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
                 ref={menuRef}
                 role="menu"
                 aria-label={ariaLabel}
-                initial={{ opacity: 0, scale: 0.95, y: coords.placement === 'top' ? 6 : -6 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.96, y: coords.placement === 'top' ? 4 : -4 }}
-                transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                initial={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, scale: 0.72 }
+                }
+                animate={
+                  prefersReducedMotion
+                    ? { opacity: 1 }
+                    : { opacity: 1, scale: 1 }
+                }
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, scale: 0.82 }
+                }
+                transition={{
+                  duration: prefersReducedMotion ? 0 : 0.2,
+                  ease: SISCOM_EASE,
+                }}
                 style={{
                   position: 'fixed',
                   top: coords.top,
                   left: coords.left,
-                  width: 228,
-                  transformOrigin:
-                    coords.placement === 'top'
-                      ? align === 'right'
-                        ? 'bottom right'
-                        : 'bottom left'
-                      : align === 'right'
-                        ? 'top right'
-                        : 'top left',
+                  width: 232,
+                  transformOrigin: `${coords.originX.toFixed(1)}px ${coords.originY}`,
                   ...(coords.placement === 'top' ? { translateY: '-100%' } : {}),
                 }}
-                className="no-print z-[95] rounded-xl metal-elevated border border-white/[0.16] p-1.5 shadow-2xl space-y-0.5"
+                className="no-print z-[95] rounded-xl metal-elevated border border-white/[0.16] p-1.5 shadow-2xl space-y-0.5 will-change-transform"
               >
                 {visibleItems.map((item) => {
                   const toneClass =
@@ -913,6 +1573,12 @@ export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
                           {item.icon && <span className="shrink-0 opacity-90">{item.icon}</span>}
                           <span className="truncate">{item.label}</span>
                         </a>
+                      ) : item.holdToConfirm ? (
+                        <SiscomHoldMenuRow
+                          item={item}
+                          toneClass={toneClass}
+                          onExecuted={() => setOpen(false)}
+                        />
                       ) : (
                         <button
                           type="button"
@@ -953,6 +1619,7 @@ export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
         title={ariaLabel}
         onClick={(e) => {
           e.stopPropagation();
+          clickPointRef.current = { x: e.clientX, y: e.clientY };
           setOpen((v) => !v);
         }}
         className={cn(
@@ -1575,6 +2242,363 @@ export const SiscomRangeSlider: React.FC<SiscomRangeSliderProps> = ({
           document.body
         )}
     </>
+  );
+};
+
+/* ── Interruptor Elástico: Elastic-Thumb Toggle Switch ───────────────────── */
+
+export interface SiscomElasticSwitchProps {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  size?: 'sm' | 'md';
+  tone?: 'emerald' | 'gold';
+  ariaLabel?: string;
+  title?: string;
+  className?: string;
+}
+
+export const SiscomElasticSwitch: React.FC<SiscomElasticSwitchProps> = ({
+  checked,
+  onChange,
+  disabled = false,
+  size = 'sm',
+  tone = 'emerald',
+  ariaLabel,
+  title,
+  className,
+}) => {
+  const prefersReducedMotion = useReducedMotion();
+  const thumbInnerRef = useRef<HTMLSpanElement | null>(null);
+  const prevCheckedRef = useRef<boolean>(checked);
+
+  useEffect(() => {
+    if (prevCheckedRef.current === checked) return;
+    prevCheckedRef.current = checked;
+    if (prefersReducedMotion) return;
+    const el = thumbInnerRef.current;
+    if (!el || typeof el.animate !== 'function') return;
+
+    try {
+      el.getAnimations().forEach((a) => a.cancel());
+      el.animate(
+        [
+          { transform: 'scaleX(1) scaleY(1)' },
+          { transform: 'scaleX(1.42) scaleY(0.86)', offset: 0.36 },
+          { transform: 'scaleX(0.93) scaleY(1.04)', offset: 0.76 },
+          { transform: 'scaleX(1) scaleY(1)' },
+        ],
+        {
+          duration: 260,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        }
+      );
+    } catch {
+      // Fallback: smooth slide without WAAPI stretch
+    }
+  }, [checked, prefersReducedMotion]);
+
+  const trackDims = size === 'md' ? 'w-11 h-6' : 'w-9 h-5';
+  const thumbDims = size === 'md' ? 'w-[18px] h-[18px]' : 'w-3.5 h-3.5';
+  const travelX = size === 'md' ? 20 : 16;
+
+  const activeTrackClass =
+    tone === 'gold'
+      ? 'bg-[#C9A961]/38 border-[#E5C17B]/60'
+      : 'bg-[#2D6A4A]/65 border-[#83B499]/55';
+
+  const thumbColorClass = checked
+    ? tone === 'gold'
+      ? 'bg-[#FAF0D7] shadow-[0_1px_4px_rgba(0,0,0,0.5)]'
+      : 'bg-[#EDF7F1] shadow-[0_1px_4px_rgba(0,0,0,0.5)]'
+    : 'bg-[#A8B7AE] shadow-[0_1px_3px_rgba(0,0,0,0.45)]';
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      title={title}
+      disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!disabled) onChange(!checked);
+      }}
+      className={cn(
+        'relative inline-flex items-center shrink-0 rounded-full border p-[2px] transition-colors duration-200 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
+        'before:content-[""] before:absolute before:-inset-2 before:rounded-full',
+        trackDims,
+        checked
+          ? activeTrackClass
+          : 'bg-black/45 border-white/[0.16] hover:border-white/[0.26]',
+        className
+      )}
+    >
+      <motion.span
+        aria-hidden="true"
+        initial={false}
+        animate={{ x: checked ? travelX : 0 }}
+        transition={
+          prefersReducedMotion
+            ? { duration: 0 }
+            : { type: 'spring', stiffness: 460, damping: 32, mass: 0.72 }
+        }
+        className="pointer-events-none block will-change-transform"
+      >
+        <span
+          ref={thumbInnerRef}
+          className={cn('block rounded-full will-change-transform', thumbDims, thumbColorClass)}
+        />
+      </motion.span>
+    </button>
+  );
+};
+
+/* ── Segurar pra Confirmar: Progressive Press-and-Hold Destructive Button ── */
+
+export interface SiscomHoldConfirmButtonProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'children'> {
+  onConfirm: () => void | Promise<unknown>;
+  holdDurationMs?: number;
+  label?: React.ReactNode;
+  holdingLabel?: React.ReactNode;
+  confirmedLabel?: React.ReactNode;
+  icon?: React.ReactNode;
+  loading?: boolean;
+  iconOnly?: boolean;
+  fillTone?: 'danger' | 'gold';
+}
+
+export const SiscomHoldConfirmButton: React.FC<SiscomHoldConfirmButtonProps> = ({
+  onConfirm,
+  holdDurationMs = 850,
+  label,
+  holdingLabel = 'Segurando...',
+  confirmedLabel = 'Confirmado',
+  icon,
+  loading = false,
+  iconOnly = false,
+  fillTone = 'danger',
+  className = 'siscom-btn siscom-btn-danger siscom-btn-sm',
+  disabled,
+  title,
+  type = 'button',
+  ...rest
+}) => {
+  const prefersReducedMotion = useReducedMotion();
+  const [holding, setHolding] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [briefTapHint, setBriefTapHint] = useState(false);
+  const fillRef = useRef<HTMLSpanElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const startTimeRef = useRef<number>(0);
+  const startPosRef = useRef<{ x: number; y: number } | null>(null);
+  const completedRef = useRef(false);
+  const hintTimerRef = useRef<number | null>(null);
+  const confirmTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  const stopRaf = useCallback(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopRaf();
+      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+      if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current);
+    };
+  }, [stopRaf]);
+
+  const cancelHold = useCallback(
+    (showHint: boolean) => {
+      stopRaf();
+      setHolding(false);
+      startPosRef.current = null;
+      const fill = fillRef.current;
+      if (fill) {
+        fill.style.transition = prefersReducedMotion
+          ? 'none'
+          : 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1)';
+        fill.style.transform = 'scaleX(0)';
+      }
+      if (showHint) {
+        setBriefTapHint(true);
+        if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+        hintTimerRef.current = window.setTimeout(() => {
+          if (mountedRef.current) setBriefTapHint(false);
+          hintTimerRef.current = null;
+        }, 1200);
+      }
+    },
+    [prefersReducedMotion, stopRaf]
+  );
+
+  const beginHold = useCallback(
+    (clientX?: number, clientY?: number) => {
+      if (disabled || loading || confirmed) return;
+      completedRef.current = false;
+      setBriefTapHint(false);
+      setHolding(true);
+      startTimeRef.current = performance.now();
+      startPosRef.current =
+        clientX !== undefined && clientY !== undefined ? { x: clientX, y: clientY } : null;
+
+      const fill = fillRef.current;
+      if (fill) {
+        fill.style.transition = 'none';
+        fill.style.transform = 'scaleX(0)';
+      }
+
+      const tick = (now: number) => {
+        const elapsed = now - startTimeRef.current;
+        const progress = Math.min(1, elapsed / holdDurationMs);
+        if (fillRef.current) {
+          fillRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
+        }
+        if (progress >= 1) {
+          completedRef.current = true;
+          stopRaf();
+          setHolding(false);
+          setConfirmed(true);
+          try {
+            void onConfirm();
+          } finally {
+            if (confirmTimerRef.current !== null) {
+              window.clearTimeout(confirmTimerRef.current);
+            }
+            confirmTimerRef.current = window.setTimeout(() => {
+              if (!mountedRef.current) return;
+              setConfirmed(false);
+              if (fillRef.current) {
+                fillRef.current.style.transition = prefersReducedMotion
+                  ? 'none'
+                  : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+                fillRef.current.style.transform = 'scaleX(0)';
+              }
+              confirmTimerRef.current = null;
+            }, 900);
+          }
+          return;
+        }
+        rafRef.current = window.requestAnimationFrame(tick);
+      };
+
+      rafRef.current = window.requestAnimationFrame(tick);
+    },
+    [disabled, loading, confirmed, holdDurationMs, stopRaf, onConfirm, prefersReducedMotion]
+  );
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    beginHold(e.clientX, e.clientY);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!holding || !startPosRef.current) return;
+    const dx = e.clientX - startPosRef.current.x;
+    const dy = e.clientY - startPosRef.current.y;
+    if (Math.hypot(dx, dy) > 18) {
+      cancelHold(false);
+    }
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (completedRef.current) return;
+    if (!holding) return;
+    const elapsed = performance.now() - startTimeRef.current;
+    cancelHold(elapsed < 280);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.repeat) return;
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      beginHold();
+    }
+  };
+
+  const handleKeyUp = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (!completedRef.current && holding) {
+        const elapsed = performance.now() - startTimeRef.current;
+        cancelHold(elapsed < 280);
+      }
+    }
+  };
+
+  const fillGradient =
+    fillTone === 'gold'
+      ? 'bg-gradient-to-r from-[#C9A961]/35 via-[#DFBC75]/55 to-[#F4DDA6]/65'
+      : 'bg-gradient-to-r from-red-700/45 via-red-600/65 to-red-500/75';
+
+  const activeText = loading
+    ? label
+    : confirmed
+      ? confirmedLabel
+      : holding
+        ? holdingLabel
+        : briefTapHint
+          ? 'Segure...'
+          : label;
+
+  return (
+    <button
+      type={type}
+      disabled={disabled || loading}
+      title={title ? `${title} (segure para confirmar)` : 'Segure para confirmar'}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerLeave={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onKeyDown={handleKeyDown}
+      onKeyUp={handleKeyUp}
+      className={cn(
+        'siscom-hold-confirm',
+        className,
+        holding && (fillTone === 'gold' ? '!border-[#F4DDA6]/65' : '!border-red-400/65'),
+        briefTapHint && (fillTone === 'gold' ? '!border-[#E5C17B]/70' : '!border-red-300/70')
+      )}
+      {...rest}
+    >
+      <span
+        ref={fillRef}
+        aria-hidden="true"
+        style={{ transform: 'scaleX(0)', transformOrigin: 'left center' }}
+        className={cn(
+          'pointer-events-none absolute inset-0 rounded-[inherit] will-change-transform',
+          fillGradient
+        )}
+      />
+      <span className="relative z-10 inline-flex items-center justify-center gap-[inherit]">
+        {loading ? (
+          <SiscomSpinner className="w-3.5 h-3.5" />
+        ) : confirmed ? (
+          <Check className="w-3.5 h-3.5 text-[#A7E0BE] shrink-0" />
+        ) : (
+          icon ?? null
+        )}
+        {!iconOnly && label !== undefined && (
+          <span className="inline-grid items-center justify-items-center">
+            <span className="col-start-1 row-start-1 invisible pointer-events-none" aria-hidden="true">
+              {label}
+            </span>
+            <span className="col-start-1 row-start-1">{activeText}</span>
+          </span>
+        )}
+      </span>
+    </button>
   );
 };
 

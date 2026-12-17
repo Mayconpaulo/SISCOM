@@ -15,7 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import type { ActiveScreen } from '../registry';
-import { SPRING_SNAPPY } from '../../shared/motion';
+import { SISCOM_EASE } from '../../shared/motion';
+import { SiscomLoadReveal } from '../../shared/ui';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import { useEfetivo } from './EfetivoContext';
 import {
@@ -53,6 +54,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     records,
     efetivoConfig,
     resolveStatusMeta,
+    loading,
     todayKey,
     isOwnerEditor,
     myMember,
@@ -205,17 +207,18 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
         isTabletPortrait ? '' : 'bottom-4 sm:bottom-5'
       }`}
     >
-      {/* Floating Efetivo Popover */}
+      {/* Floating Efetivo Popover ("Menu que nasce do botão") */}
       <AnimatePresence>
         {popoverOpen && (
           <motion.div
             role="dialog"
             aria-label="Pronto da Seção"
-            initial={{ opacity: 0, y: 14, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.96 }}
-            transition={SPRING_SNAPPY}
-            className="mb-3 w-[calc(100vw-2rem)] sm:w-[416px] metal-elevated rounded-2xl overflow-hidden"
+            initial={{ opacity: 0, scale: 0.78 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.86 }}
+            transition={{ duration: 0.21, ease: SISCOM_EASE }}
+            style={{ transformOrigin: 'bottom right' }}
+            className="mb-3 w-[calc(100vw-2rem)] sm:w-[416px] metal-elevated rounded-2xl overflow-hidden will-change-transform"
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.1] bg-white/[0.04]">
@@ -370,135 +373,137 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                 )}
 
                 {/* Section Personnel Rows for Selected Date */}
-                {members.length === 0 ? (
-                  <div className="rounded-xl border border-white/[0.1] bg-black/25 px-4 py-6 text-center text-xs text-[#98A89F]">
-                    Nenhum militar cadastrado na tabela de efetivo.
-                  </div>
-                ) : (
-                  <ul className="divide-y divide-white/[0.07] rounded-xl border border-white/[0.1] bg-black/25 overflow-hidden max-h-[300px] overflow-y-auto">
-                    {members.map((member) => {
-                      const rec = selectedStatusByMember[member.id];
-                      const recStatuses = getRecordStatuses(rec);
-                      const recMetas = recStatuses.map((s) => resolveStatusMeta(s));
-                      const meta = recMetas[0] ?? null;
-                      const folgaCell = selectedFolgaByMember[member.id];
-                      const editable = canEditMember(member.id);
-                      const isMe = member.id === myMemberId;
-                      const isPeriod = Boolean(rec && rec.startDate !== rec.endDate);
-                      const fullLabel = formatEfetivoMemberLabel(member);
+                <SiscomLoadReveal loading={loading} rows={5} variant="compact">
+                  {members.length === 0 ? (
+                    <div className="rounded-xl border border-white/[0.1] bg-black/25 px-4 py-6 text-center text-xs text-[#98A89F]">
+                      Nenhum militar cadastrado na tabela de efetivo.
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-white/[0.07] rounded-xl border border-white/[0.1] bg-black/25 overflow-hidden max-h-[300px] overflow-y-auto">
+                      {members.map((member) => {
+                        const rec = selectedStatusByMember[member.id];
+                        const recStatuses = getRecordStatuses(rec);
+                        const recMetas = recStatuses.map((s) => resolveStatusMeta(s));
+                        const meta = recMetas[0] ?? null;
+                        const folgaCell = selectedFolgaByMember[member.id];
+                        const editable = canEditMember(member.id);
+                        const isMe = member.id === myMemberId;
+                        const isPeriod = Boolean(rec && rec.startDate !== rec.endDate);
+                        const fullLabel = formatEfetivoMemberLabel(member);
 
-                      return (
-                        <li key={member.id}>
-                          <div
-                            onClick={
-                              editable ? (e) => handleClickMemberRow(member, e.currentTarget) : undefined
-                            }
-                            role={editable ? 'button' : undefined}
-                            tabIndex={editable ? 0 : undefined}
-                            onKeyDown={
-                              editable
-                                ? (e) => {
-                                    if (e.key === 'Enter' || e.key === ' ') {
-                                      e.preventDefault();
-                                      handleClickMemberRow(member, e.currentTarget);
+                        return (
+                          <li key={member.id}>
+                            <div
+                              onClick={
+                                editable ? (e) => handleClickMemberRow(member, e.currentTarget) : undefined
+                              }
+                              role={editable ? 'button' : undefined}
+                              tabIndex={editable ? 0 : undefined}
+                              onKeyDown={
+                                editable
+                                  ? (e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        handleClickMemberRow(member, e.currentTarget);
+                                      }
                                     }
-                                  }
-                                : undefined
-                            }
-                            className={`px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
-                              editable
-                                ? 'hover:bg-white/[0.05] cursor-pointer'
-                                : 'cursor-default'
-                            }`}
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span
-                                  className={`w-2 h-2 rounded-full shrink-0 ${
-                                    meta ? meta.dotClass : 'bg-white/25'
-                                  }`}
-                                />
-                                {member.rank && (
-                                  <span className="text-[11px] font-semibold text-[#DFBC75] shrink-0">
-                                    {member.rank}
+                                  : undefined
+                              }
+                              className={`px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                                editable
+                                  ? 'hover:bg-white/[0.05] cursor-pointer'
+                                  : 'cursor-default'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${
+                                      meta ? meta.dotClass : 'bg-white/25'
+                                    }`}
+                                  />
+                                  {member.rank && (
+                                    <span className="text-[11px] font-semibold text-[#DFBC75] shrink-0">
+                                      {member.rank}
+                                    </span>
+                                  )}
+                                  <span className="text-xs font-semibold text-[#EDF3EF] truncate">
+                                    {member.name}
                                   </span>
-                                )}
-                                <span className="text-xs font-semibold text-[#EDF3EF] truncate">
-                                  {member.name}
-                                </span>
-                                {isMe && (
-                                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-white/[0.08] text-[#B7C8BF] shrink-0">
-                                    Você
-                                  </span>
-                                )}
-                              </div>
-
-                              {rec && (rec.detail || isPeriod) && (
-                                <div className="mt-0.5 pl-3.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#9EB0A6]">
-                                  {rec.detail && <span className="truncate">{rec.detail}</span>}
-                                  {isPeriod && (
-                                    <span className="inline-flex items-center gap-1 text-[10px] font-mono text-[#DFBC75] shrink-0">
-                                      <CalendarRange className="w-3 h-3" />
-                                      <span>{formatRecordPeriodLabel(rec)}</span>
+                                  {isMe && (
+                                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-white/[0.08] text-[#B7C8BF] shrink-0">
+                                      Você
                                     </span>
                                   )}
                                 </div>
-                              )}
-                            </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {folgaCell && (
-                                <span
-                                  title={
-                                    folgaCell.folgaCount === 0
-                                      ? 'Em Serviço neste dia (folga zerada)'
-                                      : `${folgaCell.folgaCount} dia(s) de folga de serviço`
-                                  }
-                                  className={`inline-flex items-center px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-semibold tabular-nums ${
-                                    folgaCell.folgaCount === 0
-                                      ? 'border-[#D8B46E]/45 bg-[#C9A961]/22 text-[#FFF2CE]'
-                                      : 'border-[#D8B46E]/30 bg-[#C9A961]/12 text-[#F2DFB4]'
-                                  }`}
-                                >
-                                  F:{folgaCell.folgaCount}
-                                </span>
-                              )}
-                              {recMetas.length > 0 ? (
-                                <div className="flex flex-wrap items-center justify-end gap-1 max-w-[175px]">
-                                  {recMetas.map((stMeta, idx) => (
-                                    <span
-                                      key={stMeta.value}
-                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${stMeta.badgeClass}`}
-                                    >
-                                      <span>{stMeta.shortLabel}</span>
-                                      {idx === 0 && rec?.isAutoDerived && (
-                                        <span className="text-[9px] uppercase tracking-wide opacity-80">
-                                          auto
-                                        </span>
-                                      )}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-white/[0.1] bg-white/[0.04] text-[11px] text-[#8FA197]">
-                                  Não informado
-                                </span>
-                              )}
-                              {editable && (
-                                <span
-                                  title={`Alterar condição de ${fullLabel} (hoje, dias anteriores ou próximos)`}
-                                  className="w-6 h-6 rounded-md flex items-center justify-center text-[#98A89F] hover:text-[#E5C17B]"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </span>
-                              )}
+                                {rec && (rec.detail || isPeriod) && (
+                                  <div className="mt-0.5 pl-3.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#9EB0A6]">
+                                    {rec.detail && <span className="truncate">{rec.detail}</span>}
+                                    {isPeriod && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-mono text-[#DFBC75] shrink-0">
+                                        <CalendarRange className="w-3 h-3" />
+                                        <span>{formatRecordPeriodLabel(rec)}</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {folgaCell && (
+                                  <span
+                                    title={
+                                      folgaCell.folgaCount === 0
+                                        ? 'Em Serviço neste dia (folga zerada)'
+                                        : `${folgaCell.folgaCount} dia(s) de folga de serviço`
+                                    }
+                                    className={`inline-flex items-center px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-semibold tabular-nums ${
+                                      folgaCell.folgaCount === 0
+                                        ? 'border-[#D8B46E]/45 bg-[#C9A961]/22 text-[#FFF2CE]'
+                                        : 'border-[#D8B46E]/30 bg-[#C9A961]/12 text-[#F2DFB4]'
+                                    }`}
+                                  >
+                                    F:{folgaCell.folgaCount}
+                                  </span>
+                                )}
+                                {recMetas.length > 0 ? (
+                                  <div className="flex flex-wrap items-center justify-end gap-1 max-w-[175px]">
+                                    {recMetas.map((stMeta, idx) => (
+                                      <span
+                                        key={stMeta.value}
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${stMeta.badgeClass}`}
+                                      >
+                                        <span>{stMeta.shortLabel}</span>
+                                        {idx === 0 && rec?.isAutoDerived && (
+                                          <span className="text-[9px] uppercase tracking-wide opacity-80">
+                                            auto
+                                          </span>
+                                        )}
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-white/[0.1] bg-white/[0.04] text-[11px] text-[#8FA197]">
+                                    Não informado
+                                  </span>
+                                )}
+                                {editable && (
+                                  <span
+                                    title={`Alterar condição de ${fullLabel} (hoje, dias anteriores ou próximos)`}
+                                    className="w-6 h-6 rounded-md flex items-center justify-center text-[#98A89F] hover:text-[#E5C17B]"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </SiscomLoadReveal>
 
                 {/* Standardized 06:30 Daily Notification Row for Active Roster Members */}
                 {myMember && canSelfUpdateOwn && myMember.notifyDaily0630 !== false && (

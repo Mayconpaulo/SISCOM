@@ -53,7 +53,13 @@ import {
   TabletRibbonRow,
   TabletRibbonSegment,
 } from '../../shared/TabletRibbonPrimitives';
-import { SiscomAlert, SiscomRangeSlider, SiscomSegmentedTabs, SiscomSpinner } from '../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomProgressButton,
+  SiscomRangeSlider,
+  SiscomSegmentedTabs,
+  SiscomSpinner,
+} from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
 
 const DEFAULT_PRISMAS: PrismaData[] = [
@@ -1108,58 +1114,56 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
           <div className="pt-4 border-t border-white/8 space-y-2.5">
             <span className="siscom-field-label">Exportar</span>
             <div className="grid grid-cols-2 gap-2">
-              <button
+              <SiscomProgressButton
                 type="button"
-                disabled={exporting !== null}
+                actionKind="pdf"
+                loading={exporting === 'pdf'}
+                disabled={exporting !== null && exporting !== 'pdf'}
                 onClick={handleDownloadPdf}
+                icon={<Download className="w-3.5 h-3.5" />}
+                label="Baixar PDF"
+                loadingLabel="Gerando..."
+                doneLabel="PDF pronto"
                 className="siscom-btn siscom-btn-primary text-xs"
-              >
-                {exporting === 'pdf' ? (
-                  <SiscomSpinner className="w-3.5 h-3.5" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                <span>{exporting === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>
-              </button>
+              />
 
-              <button
+              <SiscomProgressButton
                 type="button"
-                disabled={exporting !== null}
+                actionKind="export"
+                loading={exporting === 'share'}
+                disabled={exporting !== null && exporting !== 'share'}
                 onClick={handleSharePdf}
+                icon={<Share2 className="w-3.5 h-3.5" />}
+                label="Compartilhar"
+                loadingLabel="Abrindo..."
+                doneLabel="Pronto"
                 className="siscom-btn siscom-btn-gold text-xs"
-              >
-                {exporting === 'share' ? (
-                  <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-                ) : (
-                  <Share2 className="w-3.5 h-3.5" />
-                )}
-                <span>{exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}</span>
-              </button>
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <button
+              <SiscomProgressButton
                 type="button"
-                disabled={exporting !== null}
+                actionKind="export"
+                loading={exporting === 'png'}
+                disabled={exporting !== null && exporting !== 'png'}
                 onClick={handleDownloadPng}
+                icon={<ImageIcon className="w-3.5 h-3.5 text-[#83B499]" />}
+                label="PNG"
+                loadingLabel="Gerando..."
+                doneLabel="Pronto"
                 className="siscom-btn siscom-btn-secondary text-xs"
-              >
-                {exporting === 'png' ? (
-                  <SiscomSpinner className="w-3.5 h-3.5" tone="olive" />
-                ) : (
-                  <ImageIcon className="w-3.5 h-3.5 text-[#83B499]" />
-                )}
-                <span>{exporting === 'png' ? 'Gerando...' : 'PNG'}</span>
-              </button>
+              />
 
-              <button
+              <SiscomProgressButton
                 type="button"
+                actionKind="print"
                 onClick={handlePrint}
+                icon={<Printer className="w-3.5 h-3.5 text-[#83B499]" />}
+                label="Imprimir"
+                doneLabel="Imprimindo"
                 className="siscom-btn siscom-btn-secondary text-xs"
-              >
-                <Printer className="w-3.5 h-3.5 text-[#83B499]" />
-                <span>Imprimir</span>
-              </button>
+              />
             </div>
           </div>
 

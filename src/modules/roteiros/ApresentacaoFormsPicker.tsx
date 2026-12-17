@@ -16,6 +16,7 @@ import {
   getGoogleCalendarSession,
   subscribeGoogleCalendarSession,
 } from '../agenda/googleCalendarService';
+import { SiscomLoadReveal } from '../../shared/ui';
 import { ApresentacaoMilitary } from './roteirosTypes';
 import {
   ApresentacaoFormSourceConfig,
@@ -513,15 +514,13 @@ export const ApresentacaoFormsPicker: React.FC<ApresentacaoFormsPickerProps> = (
             </div>
           )}
 
-          {/* Loading initial state */}
-          {loading && submissions.length === 0 && !errorMessage && (
-            <div className="py-5 flex flex-col items-center justify-center gap-1.5 text-[11px] text-[#AFC0B6]">
-              <Loader2 className="w-4 h-4 animate-spin text-[#8AC0A3]" />
-              <span>Buscando inscritos atualizados do formulário...</span>
-            </div>
-          )}
-
-          {/* Loaded submissions picker */}
+          {/* Loading / Loaded submissions picker */}
+          <SiscomLoadReveal
+            loading={loading && submissions.length === 0 && !errorMessage}
+            rows={4}
+            variant="compact"
+            skeletonClassName="py-1"
+          >
           {!loading && submissions.length === 0 && !errorMessage && (
             <div className="py-4 text-center text-[11px] text-[#98A89F]">
               Nenhuma inscrição registrada no formulário até o momento.
@@ -677,6 +676,7 @@ export const ApresentacaoFormsPicker: React.FC<ApresentacaoFormsPickerProps> = (
               </div>
             </div>
           )}
+          </SiscomLoadReveal>
         </>
       )}
     </div>

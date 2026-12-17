@@ -45,7 +45,7 @@ import {
   TabletRibbonGroup,
   TabletRibbonRow,
 } from '../../shared/TabletRibbonPrimitives';
-import { SiscomAlert, SiscomSpinner } from '../../shared/ui';
+import { SiscomAlert, SiscomProgressButton, SiscomSpinner } from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
 
 const PORTRAIT_A4_W_PX = (PORTRAIT_A4_W_MM / 25.4) * 96;
@@ -966,62 +966,65 @@ export const ProntoArmamentoEditor: React.FC<ProntoArmamentoEditorProps> = ({
             <div className="space-y-2">
               <span className="siscom-field-label">Exportar A4 Vertical</span>
               <div className="grid grid-cols-2 gap-2">
-                <button
+                <SiscomProgressButton
                   type="button"
-                  disabled={exporting !== null}
+                  actionKind="pdf"
+                  loading={exporting === 'pdf'}
+                  disabled={exporting !== null && exporting !== 'pdf'}
                   onClick={handleDownloadPdf}
+                  icon={<Download className="w-3.5 h-3.5" />}
+                  label="Baixar PDF"
+                  loadingLabel="Gerando..."
+                  doneLabel="PDF pronto"
                   className="siscom-btn siscom-btn-primary min-h-[42px] text-xs"
-                >
-                  {exporting === 'pdf' ? (
-                    <SiscomSpinner tone="light" className="w-3.5 h-3.5" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5" />
-                  )}
-                  <span>{exporting === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>
-                </button>
-                <button
+                />
+                <SiscomProgressButton
                   type="button"
-                  disabled={exporting !== null}
+                  actionKind="export"
+                  loading={exporting === 'share'}
+                  disabled={exporting !== null && exporting !== 'share'}
                   onClick={handleSharePdf}
+                  icon={<Share2 className="w-3.5 h-3.5" />}
+                  label="Compartilhar"
+                  loadingLabel="Abrindo..."
+                  doneLabel="Pronto"
                   className="siscom-btn siscom-btn-gold min-h-[42px] text-xs"
-                >
-                  {exporting === 'share' ? (
-                    <SiscomSpinner tone="gold" className="w-3.5 h-3.5" />
-                  ) : (
-                    <Share2 className="w-3.5 h-3.5" />
-                  )}
-                  <span>{exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}</span>
-                </button>
+                />
               </div>
 
-              <button
+              <SiscomProgressButton
                 type="button"
-                disabled={exporting !== null}
+                actionKind="export"
+                loading={exporting === 'word'}
+                disabled={exporting !== null && exporting !== 'word'}
                 onClick={handleDownloadWord}
+                icon={<FileText className="w-4 h-4 text-[#83B499]" />}
+                label="Baixar Word (.doc)"
+                loadingLabel="Gerando..."
+                doneLabel="Word pronto"
                 className="siscom-btn siscom-btn-secondary w-full min-h-[40px] text-xs"
-              >
-                <FileText className="w-4 h-4 text-[#83B499]" />
-                <span>Baixar Word (.doc)</span>
-              </button>
+              />
 
-              <button
+              <SiscomProgressButton
                 type="button"
+                actionKind="print"
                 onClick={() => window.print()}
+                icon={<Printer className="w-4 h-4 text-[#83B499]" />}
+                label="Imprimir"
+                doneLabel="Imprimindo"
                 className="siscom-btn siscom-btn-secondary w-full min-h-[40px] text-xs"
-              >
-                <Printer className="w-4 h-4 text-[#83B499]" />
-                <span>Imprimir</span>
-              </button>
+              />
 
-              <button
+              <SiscomProgressButton
                 type="button"
+                actionKind="export"
                 disabled={exporting !== null}
                 onClick={handleDownloadCsv}
+                icon={<FileSpreadsheet className="w-4 h-4 text-[#83B499]" />}
+                label="Exportar CSV"
+                doneLabel="Pronto"
                 className="siscom-btn siscom-btn-secondary w-full min-h-[40px] text-xs"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-[#83B499]" />
-                <span>Exportar CSV</span>
-              </button>
+              />
             </div>
 
             <div className="space-y-3 pt-4 border-t border-white/[0.07]">

@@ -24,7 +24,10 @@ import {
   MaskReveal,
   SiscomActionMenu,
   SiscomAlert,
+  SiscomHoldConfirmButton,
+  SiscomLoadReveal,
   SiscomModal,
+  SiscomProgressButton,
   SiscomPulseButton,
   SiscomRangeSlider,
   SiscomSpinner,
@@ -738,54 +741,53 @@ export function CarometroPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
+            <SiscomProgressButton
               type="button"
-              onClick={() => void handleExportPdf('download')}
-              disabled={exportingPdf || sharingPdf}
+              actionKind="pdf"
+              loading={exportingPdf}
+              disabled={sharingPdf}
+              onClick={() => handleExportPdf('download')}
+              icon={<FileDown className="w-4 h-4 shrink-0" />}
+              label="Exportar PDF"
+              loadingLabel="Gerando PDF..."
+              doneLabel="PDF pronto"
               className="siscom-btn siscom-btn-primary siscom-btn-sm"
-            >
-              {exportingPdf ? (
-                <SiscomSpinner className="w-3.5 h-3.5" />
-              ) : (
-                <FileDown className="w-4 h-4 shrink-0" />
-              )}
-              <span>Exportar PDF</span>
-            </button>
+            />
 
-            <button
+            <SiscomProgressButton
               type="button"
-              onClick={() => void handleExportPdf('share')}
-              disabled={exportingPdf || sharingPdf}
+              actionKind="export"
+              loading={sharingPdf}
+              disabled={exportingPdf}
+              onClick={() => handleExportPdf('share')}
+              icon={<Share2 className="w-4 h-4 shrink-0" />}
+              label="Compartilhar"
+              loadingLabel="Abrindo..."
+              doneLabel="Pronto"
               className="siscom-btn siscom-btn-gold siscom-btn-sm"
-            >
-              {sharingPdf ? (
-                <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-              ) : (
-                <Share2 className="w-4 h-4 shrink-0" />
-              )}
-              <span>{sharingPdf ? 'Abrindo...' : 'Compartilhar'}</span>
-            </button>
+            />
 
-            <button
+            <SiscomProgressButton
               type="button"
+              actionKind="print"
               onClick={handlePrint}
+              icon={<Printer className="w-4 h-4 text-[#DFBC75] shrink-0" />}
+              label="Imprimir"
+              doneLabel="Imprimindo"
               className="siscom-btn siscom-btn-secondary siscom-btn-sm"
-            >
-              <Printer className="w-4 h-4 text-[#DFBC75] shrink-0" />
-              <span>Imprimir</span>
-            </button>
+            />
 
             {confirmReset ? (
               <div className="inline-flex items-center gap-1.5 pl-1">
-                <button
-                  type="button"
-                  onClick={handleResetAllDefaults}
+                <SiscomHoldConfirmButton
+                  onConfirm={handleResetAllDefaults}
                   disabled={resetting}
+                  holdDurationMs={1100}
+                  icon={<RotateCcw className="w-3.5 h-3.5 shrink-0" />}
+                  label={resetting ? 'Restaurando...' : 'Segure p/ restaurar'}
+                  holdingLabel="Solte p/ cancelar"
                   className="siscom-btn siscom-btn-danger siscom-btn-sm"
-                >
-                  {resetting ? <SiscomSpinner className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5 shrink-0" />}
-                  <span>Confirmar padrão</span>
-                </button>
+                />
                 <button
                   type="button"
                   onClick={() => setConfirmReset(false)}
@@ -805,7 +807,9 @@ export function CarometroPage() {
                     label: 'Restaurar padrão original',
                     icon: <RotateCcw className="w-3.5 h-3.5" />,
                     tone: 'danger',
-                    onSelect: () => setConfirmReset(true),
+                    holdToConfirm: true,
+                    holdDurationMs: 1100,
+                    onSelect: () => void handleResetAllDefaults(),
                   },
                 ]}
               />
@@ -829,12 +833,13 @@ export function CarometroPage() {
 
         {/* Institutional Carômetro A4 Sheet (Exact 210×297mm / 794×1123px Canvas) */}
         <div ref={stageContainerRef} className="print-wrapper w-full flex justify-center pb-10 print:pb-0">
-          {isLoading ? (
-            <div className="siscom-card w-full max-w-[794px] min-h-[520px] flex flex-col items-center justify-center gap-3 text-sm text-[#B8C4BD]">
-              <SiscomSpinner className="w-6 h-6" tone="gold" />
-              <span>Carregando Carômetro...</span>
-            </div>
-          ) : (
+          <SiscomLoadReveal
+            loading={isLoading}
+            rows={10}
+            variant="grid"
+            className="w-full flex justify-center"
+            skeletonClassName="siscom-card w-full max-w-[794px] p-5 sm:p-6"
+          >
             <ZoomablePreviewFrame
               zoomScale={1.55}
               className="flex justify-center"
@@ -1086,7 +1091,7 @@ export function CarometroPage() {
               </div>
             </div>
             </ZoomablePreviewFrame>
-          )}
+          </SiscomLoadReveal>
         </div>
       </div>
 
@@ -1127,15 +1132,14 @@ export function CarometroPage() {
                 <span>Enviar nova imagem</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => void handleRestoreSingleEmblem(editingEmblemSide)}
+              <SiscomHoldConfirmButton
+                onConfirm={() => void handleRestoreSingleEmblem(editingEmblemSide)}
                 disabled={uploadingEmblem}
-                className="siscom-btn siscom-btn-secondary w-full text-sm"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Restaurar brasão original</span>
-              </button>
+                icon={<RotateCcw className="w-4 h-4" />}
+                label="Segure para restaurar brasão original"
+                holdingLabel="Restaurando brasão..."
+                className="siscom-btn siscom-btn-danger w-full text-sm"
+              />
             </div>
           </>
         )}
@@ -1327,37 +1331,16 @@ export function CarometroPage() {
               {/* Modal Actions */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                 <div>
-                  {editingEntry.id &&
-                    (confirmDeleteEntry ? (
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={handleDeleteEntryModal}
-                          disabled={savingEntry}
-                          className="siscom-btn siscom-btn-danger !min-h-[44px] sm:!min-h-[38px] !px-3 text-xs"
-                        >
-                          Confirmar exclusão
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteEntry(false)}
-                          disabled={savingEntry}
-                          className="siscom-btn siscom-btn-secondary !min-h-[44px] sm:!min-h-[38px] !px-2.5 text-xs"
-                        >
-                          Não
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteEntry(true)}
-                        disabled={savingEntry}
-                        className="siscom-btn siscom-btn-danger !min-h-[44px] sm:!min-h-[38px] !px-3 text-xs"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Excluir</span>
-                      </button>
-                    ))}
+                  {editingEntry.id && (
+                    <SiscomHoldConfirmButton
+                      onConfirm={handleDeleteEntryModal}
+                      disabled={savingEntry}
+                      icon={<Trash2 className="w-3.5 h-3.5" />}
+                      label="Segure para excluir"
+                      holdingLabel="Excluindo..."
+                      className="siscom-btn siscom-btn-danger !min-h-[44px] sm:!min-h-[38px] !px-3 text-xs"
+                    />
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 ml-auto">

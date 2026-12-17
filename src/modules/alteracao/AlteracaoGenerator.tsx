@@ -89,7 +89,13 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { fadeSlideVariants, UI_TRANSITION } from '../../shared/motion';
-import { SiscomAlert, SiscomSpinner } from '../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomHoldConfirmButton,
+  SiscomProgressButton,
+  SiscomSpinner,
+  useSlidingTabIndicator,
+} from '../../shared/ui';
 
 export interface AlteracaoHeaderData {
   ministerio: string;
@@ -1717,55 +1723,60 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
     });
   };
 
+  const alteracaoModeTabs = useSlidingTabIndicator(
+    alteracaoMode === 'formatar' ? 0 : 1,
+    2
+  );
+
   return (
     <div className="workspace-split-container print-wrapper flex-1 flex flex-col min-h-0 lg:overflow-hidden">
       {/* Mode Switcher: Formatar (existing) vs Gerar de Boletins (new) */}
       <div className="no-print shrink-0 px-3.5 sm:px-6 py-2.5 border-b border-white/[0.08] bg-[#0B120E]/75 backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5">
         <div
+          ref={alteracaoModeTabs.trackRef}
           role="tablist"
           aria-label="Modo do módulo Alterações"
-          className="siscom-tab-track inline-flex items-center gap-1"
+          className="siscom-tab-track relative inline-flex items-center gap-1"
         >
+          {alteracaoModeTabs.ready && (
+            <span
+              aria-hidden="true"
+              style={alteracaoModeTabs.indicatorStyle}
+              className="siscom-tab-lens pointer-events-none absolute rounded-[9px]"
+            />
+          )}
           <button
+            ref={(el) => {
+              alteracaoModeTabs.tabRefs.current[0] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={alteracaoMode === 'formatar'}
             onClick={() => setAlteracaoMode('formatar')}
-            className={`relative inline-flex items-center gap-1.5 min-h-[36px] rounded-[9px] px-3.5 text-xs font-medium transition-colors cursor-pointer ${
+            className={`relative z-10 inline-flex items-center gap-1.5 min-h-[36px] rounded-[9px] px-3.5 text-xs font-medium transition-colors duration-150 cursor-pointer ${
               alteracaoMode === 'formatar'
                 ? 'text-[#FAF3E3]'
                 : 'text-[#A6B3AC] hover:text-[#EDF2EE]'
             }`}
           >
-            {alteracaoMode === 'formatar' && (
-              <motion.span
-                layoutId="alteracao-mode-tab-bg"
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute inset-0 rounded-[9px] bg-gradient-to-b from-[#3E7C5C]/90 to-[#27523C]/95 border border-[#9CD0B4]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_6px_14px_-6px_rgba(0,0,0,0.65)]"
-              />
-            )}
             <FileText className="relative z-10 w-3.5 h-3.5 shrink-0" />
             <span className="relative z-10">Formatar Alteração</span>
           </button>
 
           <button
+            ref={(el) => {
+              alteracaoModeTabs.tabRefs.current[1] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={alteracaoMode === 'gerar'}
             onClick={() => setAlteracaoMode('gerar')}
-            className={`relative inline-flex items-center gap-1.5 min-h-[36px] rounded-[9px] px-3.5 text-xs font-medium transition-colors cursor-pointer ${
+            className={`relative z-10 inline-flex items-center gap-1.5 min-h-[36px] rounded-[9px] px-3.5 text-xs font-medium transition-colors duration-150 cursor-pointer ${
               alteracaoMode === 'gerar'
                 ? 'text-[#FAF3E3]'
                 : 'text-[#A6B3AC] hover:text-[#EDF2EE]'
             }`}
           >
-            {alteracaoMode === 'gerar' && (
-              <motion.span
-                layoutId="alteracao-mode-tab-bg"
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute inset-0 rounded-[9px] bg-gradient-to-b from-[#3E7C5C]/90 to-[#27523C]/95 border border-[#9CD0B4]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_6px_14px_-6px_rgba(0,0,0,0.65)]"
-              />
-            )}
             <FileSearch className="relative z-10 w-3.5 h-3.5 text-[#DFBC75] shrink-0" />
             <span className="relative z-10">Gerar de Boletins</span>
           </button>
@@ -3021,34 +3032,35 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
               <span>+ Folha Nº {String(header.folhaInicial + pagesHtml.length).padStart(2, '0')}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleClearBody}
-              className="siscom-btn siscom-btn-secondary min-h-[40px] px-3 text-xs"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-[#98A89F]" />
-              <span>Limpar</span>
-            </button>
+            <SiscomHoldConfirmButton
+              onConfirm={handleClearBody}
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+              label="Segure p/ limpar"
+              holdingLabel="Limpando..."
+              className="siscom-btn siscom-btn-danger min-h-[40px] px-3 text-xs"
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <button
+            <SiscomProgressButton
               type="button"
+              actionKind="print"
               onClick={() => window.print()}
+              icon={<Printer className="w-4 h-4" />}
+              label="Imprimir / PDF"
+              doneLabel="Imprimindo"
               className="siscom-btn siscom-btn-primary min-h-[42px] px-3 text-xs"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Imprimir / PDF</span>
-            </button>
+            />
 
-            <button
+            <SiscomProgressButton
               type="button"
+              actionKind="export"
               onClick={handleDownloadWordDoc}
+              icon={<FileText className="w-4 h-4 text-[#83B499]" />}
+              label="Word (.doc)"
+              doneLabel="Word pronto"
               className="siscom-btn siscom-btn-secondary min-h-[42px] px-3 text-xs"
-            >
-              <FileText className="w-4 h-4 text-[#83B499]" />
-              <span>Word (.doc)</span>
-            </button>
+            />
           </div>
         </div>
         </div>

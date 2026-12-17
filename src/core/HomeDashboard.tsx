@@ -311,15 +311,19 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             : 'max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-7 pt-2 sm:pt-2.5 lg:pt-3 pb-2 sm:pb-2.5 gap-2 sm:gap-2.5 lg:gap-3'
         }`}
       >
-        {/* Greeting + Modern Command Search */}
+        {/* Greeting + Expandable Command Search ("Busca que abre") */}
         <div
-          className={`shrink-0 flex flex-col ${
+          className={`relative shrink-0 flex ${
             isTabletPortrait
-              ? 'sm:flex-row sm:items-end sm:justify-between gap-2'
-              : 'md:flex-row md:items-end md:justify-between gap-1.5 md:gap-5'
+              ? 'flex-row items-end justify-between gap-2'
+              : 'flex-row items-end justify-between gap-2 md:gap-5'
           }`}
         >
-          <div className="min-w-0 space-y-0.5">
+          <div
+            className={`min-w-0 space-y-0.5 ${
+              isTabletPortrait ? '' : 'pr-14 md:pr-0'
+            }`}
+          >
             {todayLabel && (
               <p
                 className={`${
@@ -344,8 +348,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           <div
             className={
               isTabletPortrait
-                ? 'w-full sm:w-[290px] shrink-0'
-                : 'w-full md:w-[340px] lg:w-[390px] shrink-0'
+                ? 'w-[290px] shrink-0 flex justify-end'
+                : 'max-md:absolute max-md:inset-x-0 max-md:bottom-0 max-md:z-20 max-md:pointer-events-none md:static md:w-[340px] lg:w-[390px] shrink-0 flex justify-end'
             }
           >
             <CommandSearch

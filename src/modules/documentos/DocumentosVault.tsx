@@ -62,6 +62,7 @@ import {
   ElasticScrollContainer,
   SiscomActionMenu,
   SiscomAlert,
+  SiscomProgressButton,
   SiscomSpinner,
 } from '../../shared/ui';
 import { logActivity } from '../../core/audit/activityLogger';
@@ -782,6 +783,7 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
                               icon: <Trash2 className="w-3.5 h-3.5" />,
                               tone: 'danger' as const,
                               dividerBefore: true,
+                              holdToConfirm: true,
                               onSelect: () => handleDeleteDoc(doc.id),
                             },
                           ]
@@ -1447,66 +1449,65 @@ export const DocumentosVault: React.FC<DocumentosVaultProps> = ({ externalDownlo
 
         {/* 4. Exportações */}
         <div className="pt-4 border-t border-white/[0.07] grid grid-cols-2 gap-2.5">
-          <button
+          <SiscomProgressButton
             type="button"
-            disabled={exporting !== null}
+            actionKind="pdf"
+            loading={exporting === 'pdf'}
+            disabled={exporting !== null && exporting !== 'pdf'}
             onClick={handleDownloadPdf}
+            icon={<Download className="w-3.5 h-3.5" />}
+            label="Baixar PDF"
+            loadingLabel="Gerando..."
+            doneLabel="PDF pronto"
             className="siscom-btn siscom-btn-primary min-h-[42px] px-3 text-xs"
-          >
-            {exporting === 'pdf' ? (
-              <SiscomSpinner tone="light" className="w-3.5 h-3.5" />
-            ) : (
-              <Download className="w-3.5 h-3.5" />
-            )}
-            <span>{exporting === 'pdf' ? 'Gerando...' : 'Baixar PDF'}</span>
-          </button>
+          />
 
-          <button
+          <SiscomProgressButton
             type="button"
-            disabled={exporting !== null}
+            actionKind="export"
+            loading={exporting === 'share'}
+            disabled={exporting !== null && exporting !== 'share'}
             onClick={handleSharePdf}
+            icon={<Share2 className="w-3.5 h-3.5" />}
+            label="Compartilhar"
+            loadingLabel="Abrindo..."
+            doneLabel="Pronto"
             className="siscom-btn siscom-btn-gold min-h-[42px] px-3 text-xs"
-          >
-            {exporting === 'share' ? (
-              <SiscomSpinner tone="gold" className="w-3.5 h-3.5" />
-            ) : (
-              <Share2 className="w-3.5 h-3.5" />
-            )}
-            <span>{exporting === 'share' ? 'Abrindo...' : 'Compartilhar'}</span>
-          </button>
+          />
 
-          <button
+          <SiscomProgressButton
             type="button"
-            disabled={exporting !== null}
+            actionKind="export"
+            loading={exporting === 'word'}
+            disabled={exporting !== null && exporting !== 'word'}
             onClick={handleDownloadWord}
+            icon={<FileText className="w-3.5 h-3.5 text-[#83B499]" />}
+            label="Word (.doc)"
+            loadingLabel="Gerando..."
+            doneLabel="Pronto"
             className="siscom-btn siscom-btn-secondary min-h-[42px] px-3 text-xs"
-          >
-            {exporting === 'word' ? (
-              <SiscomSpinner tone="olive" className="w-3.5 h-3.5" />
-            ) : (
-              <FileText className="w-3.5 h-3.5 text-[#83B499]" />
-            )}
-            <span>Word (.doc)</span>
-          </button>
+          />
 
-          <button
+          <SiscomProgressButton
             type="button"
+            actionKind="print"
             onClick={() => window.print()}
+            icon={<Printer className="w-3.5 h-3.5 text-[#83B499]" />}
+            label="Imprimir"
+            doneLabel="Imprimindo"
             className="siscom-btn siscom-btn-secondary min-h-[42px] px-3 text-xs"
-          >
-            <Printer className="w-3.5 h-3.5 text-[#83B499]" />
-            <span>Imprimir</span>
-          </button>
+          />
 
-          <button
+          <SiscomProgressButton
             type="button"
+            actionKind="export"
             disabled={exporting !== null}
             onClick={handleDownloadCsv}
+            icon={<FileSpreadsheet className="w-3.5 h-3.5 text-[#83B499]" />}
+            label="CSV"
+            doneLabel="Pronto"
             className="siscom-btn siscom-btn-secondary min-h-[42px] px-3 text-xs"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#83B499]" />
-            <span>CSV</span>
-          </button>
+          />
         </div>
 
         <AnimatePresence>

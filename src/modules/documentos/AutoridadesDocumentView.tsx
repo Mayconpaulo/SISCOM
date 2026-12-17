@@ -21,9 +21,12 @@ import {
   SiscomActionMenu,
   SiscomAlert,
   SiscomCopyButton,
+  SiscomHoldConfirmButton,
+  SiscomLoadReveal,
   SiscomModal,
+  SiscomProgressButton,
   SiscomPulseButton,
-  SiscomSpinner,
+  SiscomSegmentedTabs,
   useSavePulse,
 } from '../../shared/ui';
 import { fadeSlideVariants, UI_TRANSITION } from '../../shared/motion';
@@ -156,6 +159,8 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
       unsubEntries();
     };
   }, [firebaseUser]);
+
+  const loadingAutoridades = Boolean(firebaseUser) && cloudEntries === null && !loadError;
 
   const isCloudInitialized = Boolean(
     cloudConfig?.initialized || (cloudEntries && cloudEntries.length > 0)
@@ -634,33 +639,31 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
 
                 {!confirmReset ? (
                   <>
-                    <button
+                    <SiscomProgressButton
                       type="button"
-                      disabled={exportingPdf || sharingPdf}
-                      onClick={() => void handleExportPdf('download')}
+                      actionKind="pdf"
+                      loading={exportingPdf}
+                      disabled={sharingPdf}
+                      onClick={() => handleExportPdf('download')}
+                      icon={<Download className="w-3.5 h-3.5 text-[#83B499] shrink-0" />}
+                      label="PDF"
+                      loadingLabel="Gerando..."
+                      doneLabel="PDF pronto"
                       className="siscom-btn siscom-btn-secondary text-xs justify-center whitespace-nowrap"
-                    >
-                      {exportingPdf ? (
-                        <SiscomSpinner tone="olive" className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <Download className="w-3.5 h-3.5 text-[#83B499] shrink-0" />
-                      )}
-                      <span>{exportingPdf ? 'Gerando...' : 'PDF'}</span>
-                    </button>
+                    />
 
-                    <button
+                    <SiscomProgressButton
                       type="button"
-                      disabled={exportingPdf || sharingPdf}
-                      onClick={() => void handleExportPdf('share')}
+                      actionKind="export"
+                      loading={sharingPdf}
+                      disabled={exportingPdf}
+                      onClick={() => handleExportPdf('share')}
+                      icon={<Share2 className="w-3.5 h-3.5 shrink-0" />}
+                      label="Compartilhar"
+                      loadingLabel="Abrindo..."
+                      doneLabel="Pronto"
                       className="siscom-btn siscom-btn-gold text-xs justify-center whitespace-nowrap"
-                    >
-                      {sharingPdf ? (
-                        <SiscomSpinner tone="gold" className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <Share2 className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span>{sharingPdf ? 'Abrindo...' : 'Compartilhar'}</span>
-                    </button>
+                    />
 
                     <SiscomActionMenu
                       ariaLabel="Mais opções da lista de Autoridades"
@@ -683,7 +686,9 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                           icon: <RotateCcw className="w-3.5 h-3.5" />,
                           tone: 'danger',
                           dividerBefore: true,
-                          onSelect: () => setConfirmReset(true),
+                          holdToConfirm: true,
+                          holdDurationMs: 1100,
+                          onSelect: () => void handleResetDefaults(),
                         },
                       ]}
                     />
@@ -694,14 +699,14 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                       Restaurar 96 originais?
                     </span>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
+                      <SiscomHoldConfirmButton
+                        onConfirm={() => void handleResetDefaults()}
                         disabled={resetting}
-                        onClick={() => void handleResetDefaults()}
-                        className="min-h-[34px] px-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer disabled:opacity-60"
-                      >
-                        {resetting ? 'Restaurando...' : 'Confirmar'}
-                      </button>
+                        holdDurationMs={1100}
+                        label={resetting ? 'Restaurando...' : 'Segure p/ restaurar'}
+                        holdingLabel="Solte p/ cancelar"
+                        className="siscom-btn siscom-btn-danger !min-h-[34px] !px-2.5 text-[11px]"
+                      />
                       <button
                         type="button"
                         disabled={resetting}
@@ -745,28 +750,19 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                 )}
               </div>
 
-              <div className="lg:col-span-3 min-w-0 grid grid-cols-4 gap-1 p-1 rounded-lg bg-black/30 border border-white/[0.08]">
-                {(
-                  [
-                    ['all', 'Todos'],
-                    ['name', 'Nome'],
-                    ['role', 'Função'],
-                    ['rank', 'Posto'],
-                  ] as const
-                ).map(([scopeKey, label]) => (
-                  <button
-                    key={scopeKey}
-                    type="button"
-                    onClick={() => setSearchScope(scopeKey)}
-                    className={`min-h-[34px] px-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap truncate text-center cursor-pointer ${
-                      searchScope === scopeKey
-                        ? 'bg-[#2D5A43] text-[#F4F8F5]'
-                        : 'text-[#98A89F] hover:text-[#E8EEEA]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <div className="lg:col-span-3 min-w-0">
+                <SiscomSegmentedTabs
+                  layoutId="autoridades-search-scope"
+                  ariaLabel="Escopo da busca de autoridades"
+                  value={searchScope}
+                  onChange={setSearchScope}
+                  options={[
+                    { value: 'all', label: 'Todos' },
+                    { value: 'name', label: 'Nome' },
+                    { value: 'role', label: 'Função' },
+                    { value: 'rank', label: 'Posto' },
+                  ]}
+                />
               </div>
 
               <div className="lg:col-span-3 min-w-0">
@@ -838,6 +834,12 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
           </AnimatePresence>
 
           {/* Directory Table / Empty State */}
+          <SiscomLoadReveal
+            loading={loadingAutoridades}
+            rows={7}
+            variant="table"
+            skeletonClassName="metal-surface rounded-xl p-4 sm:p-5"
+          >
           {groupedEntries.length === 0 ? (
             <div className="metal-surface rounded-xl p-8 sm:p-10 text-center space-y-3">
               <p className="font-display text-base font-medium text-[#E8EEEA]">
@@ -1016,6 +1018,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
               ))}
             </div>
           )}
+          </SiscomLoadReveal>
         </motion.main>
       </ElasticScrollContainer>
 
@@ -1029,33 +1032,31 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
           <Plus className="w-4 h-4 shrink-0" />
           <span>Adicionar autoridade</span>
         </button>
-        <button
+        <SiscomProgressButton
           type="button"
-          disabled={exportingPdf || sharingPdf}
-          onClick={() => void handleExportPdf('download')}
+          actionKind="pdf"
+          loading={exportingPdf}
+          disabled={sharingPdf}
+          onClick={() => handleExportPdf('download')}
+          icon={<Download className="w-4 h-4 text-[#83B499] shrink-0" />}
+          label="PDF"
+          loadingLabel="PDF..."
+          doneLabel="Pronto"
           className="siscom-btn siscom-btn-secondary shrink-0 text-xs"
-        >
-          {exportingPdf ? (
-            <SiscomSpinner tone="olive" className="w-4 h-4 shrink-0" />
-          ) : (
-            <Download className="w-4 h-4 text-[#83B499] shrink-0" />
-          )}
-          <span>PDF</span>
-        </button>
-        <button
+        />
+        <SiscomProgressButton
           type="button"
-          disabled={exportingPdf || sharingPdf}
-          onClick={() => void handleExportPdf('share')}
+          actionKind="export"
+          loading={sharingPdf}
+          disabled={exportingPdf}
+          onClick={() => handleExportPdf('share')}
           aria-label="Compartilhar PDF"
+          icon={<Share2 className="w-4 h-4 shrink-0" />}
+          label="Compartilhar"
+          loadingLabel="Abrindo..."
+          doneLabel="Pronto"
           className="siscom-btn siscom-btn-gold shrink-0 text-xs"
-        >
-          {sharingPdf ? (
-            <SiscomSpinner tone="gold" className="w-4 h-4 shrink-0" />
-          ) : (
-            <Share2 className="w-4 h-4 shrink-0" />
-          )}
-          <span>Compartilhar</span>
-        </button>
+        />
       </div>
 
       {/* ==================== CLEAN A4 PRINT SHEET ==================== */}
@@ -1234,37 +1235,15 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
 
             <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
               <div>
-                {editingDraft.id && !confirmDeleteInModal && (
-                  <button
-                    type="button"
+                {editingDraft.id && (
+                  <SiscomHoldConfirmButton
                     disabled={savingEntry}
-                    onClick={() => setConfirmDeleteInModal(true)}
+                    onConfirm={() => void handleDeleteEntry()}
+                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                    label="Segure para excluir"
+                    holdingLabel="Excluindo..."
                     className="siscom-btn siscom-btn-danger text-xs"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Excluir</span>
-                  </button>
-                )}
-                {editingDraft.id && confirmDeleteInModal && (
-                  <div className="inline-flex items-center gap-1.5 bg-red-950/60 border border-red-400/35 rounded-lg px-2.5 py-1">
-                    <span className="text-[11px] text-red-100">Excluir?</span>
-                    <button
-                      type="button"
-                      disabled={savingEntry}
-                      onClick={() => void handleDeleteEntry()}
-                      className="min-h-[34px] px-2.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[11px] font-medium cursor-pointer"
-                    >
-                      Sim
-                    </button>
-                    <button
-                      type="button"
-                      disabled={savingEntry}
-                      onClick={() => setConfirmDeleteInModal(false)}
-                      className="min-h-[34px] px-2 rounded-md text-red-200 hover:bg-white/10 text-[11px] cursor-pointer"
-                    >
-                      Não
-                    </button>
-                  </div>
+                  />
                 )}
               </div>
 

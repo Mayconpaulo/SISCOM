@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
+import { useSlidingTabIndicator } from './ui';
 
 export const TabletRibbonRow: React.FC<{
   children: React.ReactNode;
@@ -147,24 +148,44 @@ export function TabletRibbonSegment<T extends string>({
   onChange: (next: T) => void;
   ariaLabel: string;
 }) {
+  const activeIndex = Math.max(
+    0,
+    options.findIndex((o) => o.value === value)
+  );
+  const { trackRef, tabRefs, indicatorStyle, ready } = useSlidingTabIndicator(
+    activeIndex,
+    options.length
+  );
+
   return (
     <div
+      ref={trackRef}
       role="tablist"
       aria-label={ariaLabel}
-      className="siscom-tab-track inline-flex items-center p-1 rounded-xl gap-1 shrink-0"
+      className="siscom-tab-track relative inline-flex items-center p-1 rounded-xl gap-1 shrink-0"
     >
-      {options.map((opt) => {
+      {ready && (
+        <span
+          aria-hidden="true"
+          style={indicatorStyle}
+          className="siscom-tab-lens pointer-events-none absolute rounded-lg"
+        />
+      )}
+      {options.map((opt, idx) => {
         const isActive = opt.value === value;
         return (
           <button
             key={opt.value}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(opt.value)}
-            className={`min-h-[36px] px-3 rounded-lg inline-flex items-center justify-center gap-1.5 text-[13px] font-medium whitespace-nowrap cursor-pointer transition-all ${
+            className={`relative z-10 min-h-[36px] px-3 rounded-lg inline-flex items-center justify-center gap-1.5 text-[13px] font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 ${
               isActive
-                ? 'siscom-apple-glass-selected text-white'
+                ? 'text-white'
                 : 'text-[#A2B1A8] hover:text-[#EEF3F0]'
             }`}
           >

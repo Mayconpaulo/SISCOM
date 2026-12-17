@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import { SISCOM_EASE } from '../../shared/motion';
-import { ElasticScrollContainer } from '../../shared/ui';
+import { ElasticScrollContainer, SiscomLoadReveal } from '../../shared/ui';
 import { subscribeAgendaEvents } from './agendaStore';
 import {
   type AgendaEvent,
@@ -283,16 +283,28 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
           spacious ? '' : 'overflow-y-auto'
         }`}
       >
-        {loading ? (
-          <div
-            className="flex items-center gap-3 py-1"
-            aria-busy="true"
-            aria-label="Carregando prévia da agenda"
-          >
-            <div className="h-3 w-12 rounded bg-white/[0.06] animate-pulse shrink-0" />
-            <div className="h-3 flex-1 max-w-[240px] rounded bg-white/[0.05] animate-pulse" />
-          </div>
-        ) : hasError ? (
+        <SiscomLoadReveal
+          loading={loading}
+          skeleton={
+            <div
+              className="space-y-2 py-1"
+              aria-busy="true"
+              aria-label="Carregando prévia da agenda"
+            >
+              <div className="flex items-center gap-3">
+                <div className="h-3 w-12 rounded siscom-shimmer shrink-0" />
+                <div className="h-3 flex-1 max-w-[240px] rounded siscom-shimmer" />
+              </div>
+              {spacious && (
+                <div className="flex items-center gap-3">
+                  <div className="h-3 w-14 rounded siscom-shimmer shrink-0" />
+                  <div className="h-3 flex-1 max-w-[190px] rounded siscom-shimmer" />
+                </div>
+              )}
+            </div>
+          }
+        >
+        {hasError ? (
           <p className={spacious ? 'text-sm text-[#B8B3A6]' : 'text-xs text-[#B8B3A6]'}>
             Não foi possível carregar a prévia da agenda.
           </p>
@@ -397,6 +409,7 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
             {preview.extraCount === 1 ? 'atividade hoje' : 'atividades hoje'}
           </p>
         )}
+        </SiscomLoadReveal>
       </ElasticScrollContainer>
     </motion.section>
   );

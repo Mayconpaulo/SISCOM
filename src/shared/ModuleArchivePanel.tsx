@@ -37,6 +37,8 @@ import {
   SiscomActionMenu,
   SiscomAlert,
   SiscomEmptyState,
+  SiscomHoldConfirmButton,
+  SiscomLoadReveal,
   SiscomPulseButton,
   SiscomSectionHeader,
   useSavePulse,
@@ -112,11 +114,14 @@ export function ModuleArchivePanel<TPayload>({
   const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string | null>(null);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadingArchive, setLoadingArchive] = useState(Boolean(uid));
 
   useEffect(() => {
+    setLoadingArchive(Boolean(uid));
     return subscribeModuleArchive<TPayload>(moduleKind, uid, (snap) => {
       setFolders(snap.folders);
       setDocs(snap.docs);
+      setLoadingArchive(false);
     });
   }, [moduleKind, uid]);
 
@@ -683,6 +688,7 @@ export function ModuleArchivePanel<TPayload>({
         )}
 
         {/* Folders list */}
+        <SiscomLoadReveal loading={loadingArchive} rows={4} variant="compact">
         <ElasticScrollContainer className="space-y-1.5 max-h-[340px] overflow-y-auto pr-0.5">
           {visibleFolders.map((folder) => {
             const counts = countItemsInFolder(folder.id);
@@ -752,11 +758,8 @@ export function ModuleArchivePanel<TPayload>({
                         icon: <Trash2 className="w-3.5 h-3.5" />,
                         tone: 'danger',
                         dividerBefore: true,
-                        onSelect: () => {
-                          setConfirmDeleteFolderId(folder.id);
-                          setRenamingFolderId(null);
-                          setMovingFolderId(null);
-                        },
+                        holdToConfirm: true,
+                        onSelect: () => void handleCommitFolderDelete(folder.id),
                       },
                     ]}
                   />
@@ -827,13 +830,12 @@ export function ModuleArchivePanel<TPayload>({
                       Excluir pasta "{folder.name}" e todo o conteúdo dentro dela?
                     </p>
                     <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleCommitFolderDelete(folder.id)}
+                      <SiscomHoldConfirmButton
+                        onConfirm={() => void handleCommitFolderDelete(folder.id)}
+                        label="Segure p/ excluir"
+                        holdingLabel="Solte p/ cancelar"
                         className="siscom-btn-danger siscom-btn-sm"
-                      >
-                        Excluir
-                      </button>
+                      />
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteFolderId(null)}
@@ -931,11 +933,8 @@ export function ModuleArchivePanel<TPayload>({
                         icon: <Trash2 className="w-3.5 h-3.5" />,
                         tone: 'danger',
                         dividerBefore: true,
-                        onSelect: () => {
-                          setConfirmDeleteDocId(item.id);
-                          setRenamingDocId(null);
-                          setMovingDocId(null);
-                        },
+                        holdToConfirm: true,
+                        onSelect: () => void handleCommitDocDelete(item.id),
                       },
                     ]}
                   />
@@ -1006,13 +1005,12 @@ export function ModuleArchivePanel<TPayload>({
                       Excluir "{item.title}" permanentemente?
                     </p>
                     <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleCommitDocDelete(item.id)}
+                      <SiscomHoldConfirmButton
+                        onConfirm={() => void handleCommitDocDelete(item.id)}
+                        label="Segure p/ excluir"
+                        holdingLabel="Solte p/ cancelar"
                         className="siscom-btn-danger siscom-btn-sm"
-                      >
-                        Excluir
-                      </button>
+                      />
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteDocId(null)}
@@ -1044,6 +1042,7 @@ export function ModuleArchivePanel<TPayload>({
             />
           )}
         </ElasticScrollContainer>
+        </SiscomLoadReveal>
       </div>
     </div>
   );

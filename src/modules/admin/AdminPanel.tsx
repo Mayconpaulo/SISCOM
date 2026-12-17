@@ -56,8 +56,9 @@ import {
   ElasticScrollContainer,
   SiscomActionMenu,
   SiscomAlert,
+  SiscomElasticSwitch,
   SiscomEmptyState,
-  SiscomListSkeleton,
+  SiscomLoadReveal,
   SiscomPulseButton,
   SiscomSectionHeader,
   SiscomSegmentedTabs,
@@ -506,21 +507,25 @@ export function AdminPanel() {
         <div className="flex flex-wrap gap-x-4 gap-y-2">
           {ALL_MODULE_KEYS.map((mod) => {
             const field = MODULE_PERM_FIELD[mod];
+            const checked = Boolean(newPerms[field]);
             return (
-              <label
+              <div
                 key={mod}
+                onClick={() =>
+                  setNewPerms((prev) => ({ ...prev, [field]: !checked }))
+                }
                 className="min-h-[34px] inline-flex items-center gap-2 text-xs text-[#E4EAE6] cursor-pointer select-none"
               >
-                <input
-                  type="checkbox"
-                  checked={Boolean(newPerms[field])}
-                  onChange={(e) =>
-                    setNewPerms((prev) => ({ ...prev, [field]: e.target.checked }))
+                <SiscomElasticSwitch
+                  size="sm"
+                  checked={checked}
+                  onChange={(next) =>
+                    setNewPerms((prev) => ({ ...prev, [field]: next }))
                   }
-                  className="h-4 w-4 accent-[#2D5A43] cursor-pointer"
+                  ariaLabel={`Liberar ${MODULE_LABELS[mod]}`}
                 />
                 <span>{MODULE_LABELS[mod]}</span>
-              </label>
+              </div>
             );
           })}
         </div>
@@ -743,6 +748,7 @@ export function AdminPanel() {
                             icon: <Trash2 className="w-3.5 h-3.5" />,
                             tone: 'danger',
                             dividerBefore: true,
+                            holdToConfirm: true,
                             onSelect: () => void handleDeleteUser(u),
                           },
                         ]}
@@ -779,18 +785,19 @@ export function AdminPanel() {
                             ? pendingPerms[permKey]
                             : resolveModulePermissionFlag(u, mod);
                         return (
-                          <label
+                          <div
                             key={mod}
-                            className="min-h-[44px] px-2.5 rounded-lg bg-white/[0.025] border border-white/[0.06] inline-flex items-center gap-2 text-xs text-[#E4EAE6] cursor-pointer select-none"
+                            onClick={() => handleTogglePerm(u, mod, !checked)}
+                            className="min-h-[44px] px-2.5 rounded-lg bg-white/[0.025] border border-white/[0.06] inline-flex items-center justify-between gap-2 text-xs text-[#E4EAE6] cursor-pointer select-none"
                           >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) => handleTogglePerm(u, mod, e.target.checked)}
-                              className="h-4 w-4 accent-[#2D5A43] cursor-pointer shrink-0"
-                            />
                             <span className="truncate">{MODULE_LABELS[mod]}</span>
-                          </label>
+                            <SiscomElasticSwitch
+                              size="sm"
+                              checked={checked}
+                              onChange={(next) => handleTogglePerm(u, mod, next)}
+                              ariaLabel={`${MODULE_LABELS[mod]} para ${u.username}`}
+                            />
+                          </div>
                         );
                       })}
                     </div>
@@ -841,16 +848,16 @@ export function AdminPanel() {
                       </td>
 
                       <td className="py-2 px-2 text-center">
-                        <label className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center cursor-pointer">
-                          <input
-                            type="checkbox"
+                        <div className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center">
+                          <SiscomElasticSwitch
+                            size="sm"
+                            tone="gold"
                             checked={isActive}
                             disabled={isSelf}
-                            aria-label={`Ativo para ${u.username}`}
-                            onChange={() => handleToggleActive(u)}
-                            className="h-4 w-4 accent-[#C29B56] cursor-pointer disabled:opacity-40"
+                            ariaLabel={`Ativo para ${u.username}`}
+                            onChange={() => void handleToggleActive(u)}
                           />
-                        </label>
+                        </div>
                       </td>
 
                       {ALL_MODULE_KEYS.map((mod) => {
@@ -861,15 +868,14 @@ export function AdminPanel() {
                             : resolveModulePermissionFlag(u, mod);
                         return (
                           <td key={mod} className="py-2 px-2 text-center">
-                            <label className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center cursor-pointer">
-                              <input
-                                type="checkbox"
+                            <div className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center">
+                              <SiscomElasticSwitch
+                                size="sm"
                                 checked={checked}
-                                aria-label={`${MODULE_LABELS[mod]} para ${u.username}`}
-                                onChange={(e) => handleTogglePerm(u, mod, e.target.checked)}
-                                className="h-4 w-4 accent-[#2D5A43] cursor-pointer"
+                                ariaLabel={`${MODULE_LABELS[mod]} para ${u.username}`}
+                                onChange={(next) => handleTogglePerm(u, mod, next)}
                               />
-                            </label>
+                            </div>
                           </td>
                         );
                       })}
@@ -891,6 +897,7 @@ export function AdminPanel() {
                                 icon: <Trash2 className="w-3.5 h-3.5" />,
                                 tone: 'danger',
                                 dividerBefore: true,
+                                holdToConfirm: true,
                                 onSelect: () => void handleDeleteUser(u),
                               },
                             ]}
@@ -970,24 +977,23 @@ export function AdminPanel() {
 
             {logsError && <SiscomAlert tone="error">{logsError}</SiscomAlert>}
 
-            {loadingLogs ? (
-              <SiscomListSkeleton rows={6} variant="row" />
-            ) : filteredLogs.length === 0 ? (
-              <SiscomEmptyState
-                icon={<History className="w-4 h-4" />}
-                title="Nenhuma ação encontrada"
-                description="Ajuste os filtros de conta, módulo ou pesquisa para visualizar outros registros."
-              />
-            ) : (
-              <ElasticScrollContainer
-                className="max-h-[60vh] overflow-y-auto pr-1"
-                innerClassName="divide-y divide-white/[0.07]"
-              >
-                {filteredLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="py-3 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-4"
-                  >
+            <SiscomLoadReveal loading={loadingLogs} rows={6} variant="row">
+              {filteredLogs.length === 0 ? (
+                <SiscomEmptyState
+                  icon={<History className="w-4 h-4" />}
+                  title="Nenhuma ação encontrada"
+                  description="Ajuste os filtros de conta, módulo ou pesquisa para visualizar outros registros."
+                />
+              ) : (
+                <ElasticScrollContainer
+                  className="max-h-[60vh] overflow-y-auto pr-1"
+                  innerClassName="divide-y divide-white/[0.07]"
+                >
+                  {filteredLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="py-3 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-4"
+                    >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-semibold text-[#E4EAE6]">
@@ -1017,10 +1023,11 @@ export function AdminPanel() {
                       <Clock className="w-3 h-3 text-[#83B499]" />
                       <span>{formatActivityTimestamp(log)}</span>
                     </div>
-                  </div>
-                ))}
-              </ElasticScrollContainer>
-            )}
+                    </div>
+                  ))}
+                </ElasticScrollContainer>
+              )}
+            </SiscomLoadReveal>
           </section>
         )}
       </div>

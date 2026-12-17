@@ -69,7 +69,13 @@ import {
   TabletRibbonSegment,
 } from '../../../shared/TabletRibbonPrimitives';
 import { fadeSlideVariants } from '../../../shared/motion';
-import { SiscomAlert, SiscomRangeSlider, SiscomSegmentedTabs, SiscomSpinner } from '../../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomProgressButton,
+  SiscomRangeSlider,
+  SiscomSegmentedTabs,
+  SiscomSpinner,
+} from '../../../shared/ui';
 import { FileDropOverlay, useWindowFileDrop } from '../../../shared/useWindowFileDrop';
 
 const PESAMES_STORAGE_KEY = 'siscom_pesames_state_v1';
@@ -1310,19 +1316,17 @@ export const PesamesCardWorkspace: React.FC<PesamesCardWorkspaceProps> = ({
 
             {/* Export PNG Action */}
             <section className="space-y-2.5 border-t border-white/8 pt-4">
-              <button
+              <SiscomProgressButton
                 type="button"
+                actionKind="export"
+                loading={isExportingPng}
                 onClick={handleDownloadPng}
-                disabled={isExportingPng}
+                icon={<Download className="w-4 h-4" />}
+                label="Baixar PNG (Stories)"
+                loadingLabel="Gerando..."
+                doneLabel="PNG pronto"
                 className="siscom-btn siscom-btn-primary w-full text-sm"
-              >
-                {isExportingPng ? (
-                  <SiscomSpinner className="w-4 h-4" />
-                ) : (
-                  <Download className="w-4 h-4" />
-                )}
-                <span>{isExportingPng ? 'Gerando...' : 'Baixar PNG (Stories)'}</span>
-              </button>
+              />
 
               <AnimatePresence>
                 {errorMsg && (

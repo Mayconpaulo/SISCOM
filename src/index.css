@@ -1479,6 +1479,105 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   }
 }
 
+/* ── SISCOM Interface Animations (Shimmer Skeleton, Progress Button, Hold Confirm) ── */
+
+@keyframes siscom-shimmer-sweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+.siscom-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(235, 224, 200, 0.065);
+}
+
+.siscom-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(235, 224, 200, 0.05) 30%,
+    rgba(235, 224, 200, 0.16) 50%,
+    rgba(235, 224, 200, 0.05) 70%,
+    transparent 100%
+  );
+  animation: siscom-shimmer-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+  will-change: transform;
+}
+
+@keyframes siscom-progress-indeterminate {
+  0% {
+    transform: translate3d(-100%, 0, 0) scaleX(0.45);
+  }
+  55% {
+    transform: translate3d(15%, 0, 0) scaleX(0.75);
+  }
+  100% {
+    transform: translate3d(110%, 0, 0) scaleX(0.45);
+  }
+}
+
+.siscom-btn-progress-sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.siscom-btn-progress-sweep::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(235, 208, 145, 0.14) 50%,
+    transparent 100%
+  );
+  transform-origin: left center;
+  animation: siscom-progress-indeterminate 1.05s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+.siscom-btn-progress-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: 0 0 inherit inherit;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.siscom-btn-progress-bar-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  background: linear-gradient(90deg, rgba(131, 180, 153, 0.78), rgba(235, 208, 145, 0.96));
+  animation: siscom-progress-indeterminate 0.95s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+.siscom-hold-confirm {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1486,5 +1585,12 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .siscom-shimmer::after,
+  .siscom-btn-progress-sweep::before,
+  .siscom-btn-progress-bar-fill {
+    animation: none !important;
+    display: none !important;
   }
 }

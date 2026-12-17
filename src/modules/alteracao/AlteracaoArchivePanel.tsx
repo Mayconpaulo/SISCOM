@@ -15,7 +15,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../../core/auth/AuthContext';
-import { SiscomAlert, SiscomModal, SiscomSpinner } from '../../shared/ui';
+import {
+  SiscomAlert,
+  SiscomHoldConfirmButton,
+  SiscomLoadReveal,
+  SiscomModal,
+  SiscomProgressButton,
+  SiscomSpinner,
+} from '../../shared/ui';
 import {
   AlteracaoArchiveDocRecord,
   AlteracaoFolderRecord,
@@ -716,15 +723,17 @@ export const AlteracaoArchivePanel: React.FC<AlteracaoArchivePanelProps> = ({
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <button
+            <SiscomProgressButton
               type="button"
-              disabled={isBusy}
+              actionKind="save"
+              loading={isBusy}
               onClick={handleQuickSaveActive}
+              icon={<Save className="w-3.5 h-3.5" />}
+              label="Salvar"
+              loadingLabel="Salvando..."
+              doneLabel="Salvo"
               className="siscom-btn siscom-btn-primary min-h-[38px] px-2.5 text-xs"
-            >
-              {isBusy ? <SiscomSpinner className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
-              <span>Salvar</span>
-            </button>
+            />
             <button
               type="button"
               disabled={isBusy}
@@ -828,13 +837,14 @@ export const AlteracaoArchivePanel: React.FC<AlteracaoArchivePanelProps> = ({
       )}
 
       {/* Folder & Document List */}
-      <div className="siscom-liquid-subcard rounded-lg divide-y divide-white/[0.06] max-h-64 overflow-y-auto">
-        {loading ? (
-          <div className="py-5 flex items-center justify-center gap-2 text-xs text-[#98A89F]">
-            <SiscomSpinner tone="gold" className="w-4 h-4" />
-            <span>Sincronizando arquivo...</span>
-          </div>
-        ) : visibleFolders.length === 0 && visibleDocs.length === 0 ? (
+      <div className="siscom-liquid-subcard rounded-lg max-h-64 overflow-y-auto">
+        <SiscomLoadReveal
+          loading={loading}
+          rows={4}
+          variant="compact"
+          skeletonClassName="p-2.5"
+        >
+        {visibleFolders.length === 0 && visibleDocs.length === 0 ? (
           <div className="px-3 py-5 text-center">
             <p className="text-xs text-[#98A89F]">
               {normalizedSearch
@@ -845,7 +855,7 @@ export const AlteracaoArchivePanel: React.FC<AlteracaoArchivePanelProps> = ({
             </p>
           </div>
         ) : (
-          <>
+          <div className="divide-y divide-white/[0.06]">
             {visibleFolders.map((folder) => {
               const subN = folderCounts.subCount.get(folder.id) ?? 0;
               const docN = folderCounts.docCount.get(folder.id) ?? 0;
@@ -989,8 +999,9 @@ export const AlteracaoArchivePanel: React.FC<AlteracaoArchivePanelProps> = ({
                 </div>
               );
             })}
-          </>
+          </div>
         )}
+        </SiscomLoadReveal>
       </div>
 
       {/* Modal: Save / Archive Alteração */}
@@ -1077,14 +1088,17 @@ export const AlteracaoArchivePanel: React.FC<AlteracaoArchivePanelProps> = ({
             >
               Cancelar
             </button>
-            <button
+            <SiscomProgressButton
               type="submit"
-              disabled={isBusy || !saveTitle.trim()}
+              actionKind="save"
+              loading={isBusy}
+              disabled={!saveTitle.trim()}
+              icon={<Save className="w-4 h-4" />}
+              label="Salvar na Conta"
+              loadingLabel="Salvando..."
+              doneLabel="Salvo"
               className="siscom-btn siscom-btn-primary min-h-[40px] px-4 text-xs"
-            >
-              {isBusy ? <SiscomSpinner className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-              <span>Salvar na Conta</span>
-            </button>
+            />
           </div>
         </form>
       </SiscomModal>
@@ -1181,28 +1195,38 @@ export const AlteracaoArchivePanel: React.FC<AlteracaoArchivePanelProps> = ({
               >
                 Cancelar
               </button>
-              <button
-                type="submit"
-                disabled={
-                  isBusy ||
-                  ((folderModal.mode === 'create' || folderModal.mode === 'rename') &&
-                    !folderNameInput.trim())
-                }
-                className={`siscom-btn min-h-[40px] px-4 text-xs ${
-                  folderModal.mode === 'delete' ? 'siscom-btn-danger' : 'siscom-btn-primary'
-                }`}
-              >
-                {isBusy && <SiscomSpinner className="w-4 h-4" />}
-                <span>
-                  {folderModal.mode === 'create'
-                    ? 'Criar Pasta'
-                    : folderModal.mode === 'rename'
-                      ? 'Salvar Nome'
-                      : folderModal.mode === 'move'
-                        ? 'Mover'
-                        : 'Excluir'}
-                </span>
-              </button>
+              {folderModal.mode === 'delete' ? (
+                <SiscomHoldConfirmButton
+                  disabled={isBusy}
+                  onConfirm={() => {
+                    const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
+                    void handleConfirmFolderModal(fakeEvent);
+                  }}
+                  icon={<Trash2 className="w-4 h-4" />}
+                  label={isBusy ? 'Excluindo...' : 'Segure para excluir'}
+                  holdingLabel="Solte para cancelar"
+                  className="siscom-btn siscom-btn-danger min-h-[40px] px-4 text-xs"
+                />
+              ) : (
+                <button
+                  type="submit"
+                  disabled={
+                    isBusy ||
+                    ((folderModal.mode === 'create' || folderModal.mode === 'rename') &&
+                      !folderNameInput.trim())
+                  }
+                  className="siscom-btn siscom-btn-primary min-h-[40px] px-4 text-xs"
+                >
+                  {isBusy && <SiscomSpinner className="w-4 h-4" />}
+                  <span>
+                    {folderModal.mode === 'create'
+                      ? 'Criar Pasta'
+                      : folderModal.mode === 'rename'
+                        ? 'Salvar Nome'
+                        : 'Mover'}
+                  </span>
+                </button>
+              )}
             </div>
           </form>
         )}
@@ -1273,22 +1297,30 @@ export const AlteracaoArchivePanel: React.FC<AlteracaoArchivePanelProps> = ({
               >
                 Cancelar
               </button>
-              <button
-                type="submit"
-                disabled={isBusy || (docModal.mode === 'rename' && !docTitleInput.trim())}
-                className={`siscom-btn min-h-[40px] px-4 text-xs ${
-                  docModal.mode === 'delete' ? 'siscom-btn-danger' : 'siscom-btn-primary'
-                }`}
-              >
-                {isBusy && <SiscomSpinner className="w-4 h-4" />}
-                <span>
-                  {docModal.mode === 'rename'
-                    ? 'Salvar Título'
-                    : docModal.mode === 'move'
-                      ? 'Mover'
-                      : 'Excluir'}
-                </span>
-              </button>
+              {docModal.mode === 'delete' ? (
+                <SiscomHoldConfirmButton
+                  disabled={isBusy}
+                  onConfirm={() => {
+                    const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
+                    void handleConfirmDocModal(fakeEvent);
+                  }}
+                  icon={<Trash2 className="w-4 h-4" />}
+                  label={isBusy ? 'Excluindo...' : 'Segure para excluir'}
+                  holdingLabel="Solte para cancelar"
+                  className="siscom-btn siscom-btn-danger min-h-[40px] px-4 text-xs"
+                />
+              ) : (
+                <button
+                  type="submit"
+                  disabled={isBusy || (docModal.mode === 'rename' && !docTitleInput.trim())}
+                  className="siscom-btn siscom-btn-primary min-h-[40px] px-4 text-xs"
+                >
+                  {isBusy && <SiscomSpinner className="w-4 h-4" />}
+                  <span>
+                    {docModal.mode === 'rename' ? 'Salvar Título' : 'Mover'}
+                  </span>
+                </button>
+              )}
             </div>
           </form>
         )}

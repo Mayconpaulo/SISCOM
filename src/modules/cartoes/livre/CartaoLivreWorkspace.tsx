@@ -42,7 +42,9 @@ import {
 } from '../../../shared/WorkspaceSplitLayout';
 import {
   SiscomAlert,
+  SiscomHoldConfirmButton,
   SiscomModal,
+  SiscomProgressButton,
   SiscomRangeSlider,
   SiscomSegmentedTabs,
   SiscomSpinner,
@@ -2235,71 +2237,66 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
               <span className="siscom-field-label">Exportar</span>
 
               <div className="grid grid-cols-2 gap-2">
-                <button
+                <SiscomProgressButton
                   type="button"
+                  actionKind="pdf"
+                  loading={isExportingPdf}
+                  disabled={isSharingPdf}
                   onClick={handleDownloadPdf}
-                  disabled={isExportingPdf || isSharingPdf}
+                  icon={<Download className="w-3.5 h-3.5" />}
+                  label="Baixar PDF"
+                  loadingLabel="Gerando..."
+                  doneLabel="PDF pronto"
                   className="siscom-btn siscom-btn-primary min-h-[42px] text-xs cursor-pointer"
-                >
-                  {isExportingPdf ? (
-                    <SiscomSpinner className="w-3.5 h-3.5" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5" />
-                  )}
-                  <span>{isExportingPdf ? 'Gerando...' : 'Baixar PDF'}</span>
-                </button>
-                <button
+                />
+                <SiscomProgressButton
                   type="button"
+                  actionKind="export"
+                  loading={isSharingPdf}
+                  disabled={isExportingPdf}
                   onClick={handleSharePdf}
-                  disabled={isExportingPdf || isSharingPdf}
+                  icon={<Share2 className="w-3.5 h-3.5" />}
+                  label="Compartilhar"
+                  loadingLabel="Abrindo..."
+                  doneLabel="Pronto"
                   className="siscom-btn siscom-btn-gold min-h-[42px] text-xs cursor-pointer"
-                >
-                  {isSharingPdf ? (
-                    <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-                  ) : (
-                    <Share2 className="w-3.5 h-3.5" />
-                  )}
-                  <span>{isSharingPdf ? 'Abrindo...' : 'Compartilhar'}</span>
-                </button>
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <button
+                <SiscomProgressButton
                   type="button"
+                  actionKind="export"
+                  loading={isExportingA4Png}
                   onClick={handleDownloadA4Png}
-                  disabled={isExportingA4Png}
+                  icon={<ImageIcon className="w-3.5 h-3.5" />}
+                  label="PNG Folha"
+                  loadingLabel="Gerando..."
+                  doneLabel="Pronto"
                   className="siscom-btn-secondary min-h-[38px] text-xs cursor-pointer"
-                >
-                  {isExportingA4Png ? (
-                    <SiscomSpinner className="w-3.5 h-3.5" tone="olive" />
-                  ) : (
-                    <ImageIcon className="w-3.5 h-3.5" />
-                  )}
-                  <span>PNG Folha</span>
-                </button>
-                <button
+                />
+                <SiscomProgressButton
                   type="button"
+                  actionKind="export"
+                  loading={isExportingSinglePng}
                   onClick={handleDownloadSinglePng}
-                  disabled={isExportingSinglePng}
+                  icon={<ImageIcon className="w-3.5 h-3.5" />}
+                  label="PNG Cartão"
+                  loadingLabel="Gerando..."
+                  doneLabel="Pronto"
                   className="siscom-btn-secondary min-h-[38px] text-xs cursor-pointer"
-                >
-                  {isExportingSinglePng ? (
-                    <SiscomSpinner className="w-3.5 h-3.5" tone="olive" />
-                  ) : (
-                    <ImageIcon className="w-3.5 h-3.5" />
-                  )}
-                  <span>PNG Cartão</span>
-                </button>
+                />
               </div>
 
-              <button
+              <SiscomProgressButton
                 type="button"
+                actionKind="print"
                 onClick={() => window.print()}
+                icon={<Printer className="w-3.5 h-3.5" />}
+                label="Imprimir Folha A4"
+                doneLabel="Imprimindo"
                 className="siscom-btn-secondary w-full min-h-[38px] text-xs cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Imprimir Folha A4</span>
-              </button>
+              />
             </section>
 
             <AnimatePresence>
@@ -2445,19 +2442,14 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             >
               Cancelar
             </button>
-            <button
-              type="button"
+            <SiscomHoldConfirmButton
               disabled={isDeletingTemplate}
-              onClick={handleConfirmDeleteTemplate}
-              className="min-h-[38px] px-4 rounded-xl bg-red-700 hover:bg-red-600 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              {isDeletingTemplate ? (
-                <SiscomSpinner className="w-3.5 h-3.5" />
-              ) : (
-                <Trash2 className="w-3.5 h-3.5" />
-              )}
-              <span>Excluir</span>
-            </button>
+              onConfirm={handleConfirmDeleteTemplate}
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+              label={isDeletingTemplate ? 'Excluindo...' : 'Segure para excluir'}
+              holdingLabel="Solte para cancelar"
+              className="siscom-btn siscom-btn-danger min-h-[38px] px-4 text-xs"
+            />
           </div>
         </div>
       </SiscomModal>

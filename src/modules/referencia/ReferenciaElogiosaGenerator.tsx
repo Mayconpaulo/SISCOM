@@ -59,6 +59,7 @@ import {
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import {
   SiscomAlert,
+  SiscomProgressButton,
   SiscomRangeSlider,
   SiscomSectionHeader,
   SiscomSegmentedTabs,
@@ -3627,23 +3628,26 @@ export function ReferenciaElogiosaGenerator() {
 
       {/* Export Bar */}
       <div className="pt-2 border-t border-white/[0.09] grid grid-cols-2 gap-2">
-        <button
+        <SiscomProgressButton
           type="button"
+          actionKind="print"
           onClick={handlePrint}
+          icon={<Printer className="w-3.5 h-3.5" />}
+          label="Imprimir / PDF"
+          doneLabel="Imprimindo"
           className="siscom-btn siscom-btn-primary text-xs px-2.5"
-        >
-          <Printer className="w-3.5 h-3.5" />
-          <span>Imprimir / PDF</span>
-        </button>
-        <button
+        />
+        <SiscomProgressButton
           type="button"
+          actionKind="export"
+          loading={exportingWord}
           onClick={handleExportWord}
-          disabled={exportingWord}
+          icon={<FileDown className="w-3.5 h-3.5" />}
+          label="Word (.doc)"
+          loadingLabel="Gerando..."
+          doneLabel="Word pronto"
           className="siscom-btn siscom-btn-secondary text-xs px-2.5"
-        >
-          {exportingWord ? <SiscomSpinner className="w-3.5 h-3.5" /> : <FileDown className="w-3.5 h-3.5" />}
-          <span>Word (.doc)</span>
-        </button>
+        />
       </div>
 
       {notice && (

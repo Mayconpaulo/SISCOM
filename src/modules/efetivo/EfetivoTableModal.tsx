@@ -22,7 +22,15 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../core/auth/AuthContext';
-import { SiscomModal, SiscomSpinner } from '../../shared/ui';
+import {
+  SiscomElasticSwitch,
+  SiscomHoldConfirmButton,
+  SiscomLoadReveal,
+  SiscomModal,
+  SiscomProgressButton,
+  SiscomSegmentedTabs,
+  SiscomSpinner,
+} from '../../shared/ui';
 import { useEfetivo } from './EfetivoContext';
 import {
   EfetivoOriginPopup,
@@ -87,6 +95,7 @@ export const EfetivoTableModal: React.FC = () => {
     activeStatuses,
     hiddenBuiltInStatuses,
     resolveStatusMeta,
+    loading,
     todayKey,
     isEfetivoAdmin,
     isOwnerEditor,
@@ -577,29 +586,19 @@ export const EfetivoTableModal: React.FC = () => {
       <div className="space-y-4">
         {/* Controls Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Range mode switcher */}
-          <div className="inline-flex items-center rounded-xl border border-white/[0.1] bg-[#0A110D] p-1 gap-1">
-            {(
-              [
-                { id: 'week', label: 'Semana' },
-                { id: 'fortnight', label: '15 dias' },
-                { id: 'month', label: 'Mês' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setRangeMode(opt.id)}
-                className={`min-h-[32px] px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                  rangeMode === opt.id
-                    ? 'bg-[#C9A961]/22 text-[#F6E6BF] border border-[#D8B46E]/50'
-                    : 'text-[#9EB0A6] hover:text-[#E8EFEA]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          {/* Range mode switcher ("Aba deslizante") */}
+          <SiscomSegmentedTabs<RangeMode>
+            layoutId="efetivo-range-mode"
+            size="sm"
+            ariaLabel="Intervalo do mapa de efetivo"
+            value={rangeMode}
+            onChange={setRangeMode}
+            options={[
+              { value: 'week', label: 'Semana' },
+              { value: 'fortnight', label: '15 dias' },
+              { value: 'month', label: 'Mês' },
+            ]}
+          />
 
           {/* Date Navigation */}
           <div className="flex items-center gap-1.5">
@@ -755,51 +754,22 @@ export const EfetivoTableModal: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2">
-                {/* Management Sub-Tabs */}
-                <div className="inline-flex items-center rounded-lg border border-white/[0.1] bg-[#0A110D] p-0.5 gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManageTab('roster');
-                      setManageError(null);
-                    }}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                      manageTab === 'roster'
-                        ? 'bg-[#C9A961]/24 text-[#F6E6BF] border border-[#D8B46E]/45'
-                        : 'text-[#9EB0A6] hover:text-white'
-                    }`}
-                  >
-                    Participantes ({members.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManageTab('tags');
-                      setManageError(null);
-                    }}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                      manageTab === 'tags'
-                        ? 'bg-[#C9A961]/24 text-[#F6E6BF] border border-[#D8B46E]/45'
-                        : 'text-[#9EB0A6] hover:text-white'
-                    }`}
-                  >
-                    Etiquetas ({activeStatuses.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManageTab('permissions');
-                      setManageError(null);
-                    }}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                      manageTab === 'permissions'
-                        ? 'bg-[#C9A961]/24 text-[#F6E6BF] border border-[#D8B46E]/45'
-                        : 'text-[#9EB0A6] hover:text-white'
-                    }`}
-                  >
-                    Quem pode mudar
-                  </button>
-                </div>
+                {/* Management Sub-Tabs ("Aba deslizante") */}
+                <SiscomSegmentedTabs<ManageTab>
+                  layoutId="efetivo-manage-tabs"
+                  size="sm"
+                  ariaLabel="Gerenciamento do Pronto da Seção"
+                  value={manageTab}
+                  onChange={(next) => {
+                    setManageTab(next);
+                    setManageError(null);
+                  }}
+                  options={[
+                    { value: 'roster', label: `Participantes (${members.length})` },
+                    { value: 'tags', label: `Etiquetas (${activeStatuses.length})` },
+                    { value: 'permissions', label: 'Quem pode mudar' },
+                  ]}
+                />
 
                 <button
                   type="button"
@@ -907,25 +877,33 @@ export const EfetivoTableModal: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-4 pt-0.5 text-[11px] text-[#B7C8BF]">
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
+                  <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-[#B7C8BF]">
+                    <div
+                      onClick={() => setNewNotify0630((v) => !v)}
+                      className="inline-flex items-center gap-2 cursor-pointer select-none"
+                    >
+                      <SiscomElasticSwitch
+                        size="sm"
+                        tone="emerald"
                         checked={newNotify0630}
-                        onChange={(e) => setNewNotify0630(e.target.checked)}
-                        className="accent-[#C9A961] rounded"
+                        onChange={setNewNotify0630}
+                        ariaLabel="Receber alerta 06:30 (seg–sex)"
                       />
                       <span>Receber alerta 06:30 (seg–sex)</span>
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
+                    </div>
+                    <div
+                      onClick={() => setNewCanSelfEdit((v) => !v)}
+                      className="inline-flex items-center gap-2 cursor-pointer select-none"
+                    >
+                      <SiscomElasticSwitch
+                        size="sm"
+                        tone="gold"
                         checked={newCanSelfEdit}
-                        onChange={(e) => setNewCanSelfEdit(e.target.checked)}
-                        className="accent-[#C9A961] rounded"
+                        onChange={setNewCanSelfEdit}
+                        ariaLabel="Pode alterar o próprio pronto"
                       />
                       <span>Pode alterar o próprio pronto</span>
-                    </label>
+                    </div>
                   </div>
 
                   <datalist id="efetivo-rank-suggestions">
@@ -990,14 +968,13 @@ export const EfetivoTableModal: React.FC = () => {
 
                               {confirmingRemove ? (
                                 <div className="inline-flex items-center gap-1 ml-1">
-                                  <button
-                                    type="button"
+                                  <SiscomHoldConfirmButton
                                     disabled={isBusy}
-                                    onClick={() => void handleRemoveMember(m)}
+                                    onConfirm={() => void handleRemoveMember(m)}
+                                    label="Confirmar"
+                                    holdingLabel="Retirando..."
                                     className="px-2 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-[10px] font-semibold text-rose-100 hover:bg-rose-500/35 cursor-pointer"
-                                  >
-                                    Confirmar
-                                  </button>
+                                  />
                                   <button
                                     type="button"
                                     onClick={() => setConfirmRemoveId(null)}
@@ -1007,15 +984,15 @@ export const EfetivoTableModal: React.FC = () => {
                                   </button>
                                 </div>
                               ) : (
-                                <button
-                                  type="button"
+                                <SiscomHoldConfirmButton
                                   disabled={isBusy}
-                                  onClick={() => setConfirmRemoveId(m.id)}
+                                  iconOnly
+                                  icon={<Trash2 className="w-3.5 h-3.5" />}
+                                  onConfirm={() => void handleRemoveMember(m)}
                                   title={`Retirar ${formatEfetivoMemberLabel(m)} da tabela`}
-                                  className="w-6 h-6 rounded-md flex items-center justify-center text-[#98A89F] hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                  aria-label={`Retirar ${formatEfetivoMemberLabel(m)} da tabela (segure)`}
+                                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[#98A89F] hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer"
+                                />
                               )}
                             </div>
                           </div>
@@ -1080,63 +1057,70 @@ export const EfetivoTableModal: React.FC = () => {
                             )}
 
                             {isDirty && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
+                              <SiscomProgressButton
+                                actionKind="save"
+                                loading={isBusy}
                                 onClick={() => void handleSaveMemberRow(m)}
+                                icon={<Check className="w-3.5 h-3.5" />}
+                                label="Salvar"
+                                loadingLabel="Salvando..."
+                                confirmedLabel="Salvo"
                                 className="siscom-btn siscom-btn-primary !min-h-[32px] !px-2.5 text-xs shrink-0"
-                              >
-                                {isBusy ? (
-                                  <SiscomSpinner className="w-3.5 h-3.5" />
-                                ) : (
-                                  <Check className="w-3.5 h-3.5" />
-                                )}
-                                <span>Salvar</span>
-                              </button>
+                              />
                             )}
                           </div>
 
-                          {/* Instant Per-Member Controls (06:30 Alert & Self-Edit Permission) */}
-                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.06]">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleToggleMemberFlag(m, 'notifyDaily0630')}
+                          {/* Instant Per-Member Controls (06:30 Alert & Self-Edit Permission — Interruptor Elástico) */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-white/[0.06]">
+                            <div
+                              onClick={() => {
+                                if (!isBusy) void handleToggleMemberFlag(m, 'notifyDaily0630');
+                              }}
                               title="Ligar ou desligar o alerta às 06:30 (seg–sex, exceto feriados)"
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
-                                notifyOn
-                                  ? 'bg-[#2D5A43]/28 border-[#83B499]/35 text-[#A7D7BC]'
-                                  : 'bg-white/[0.03] border-white/[0.1] text-[#84968C]'
-                              }`}
+                              className="inline-flex items-center gap-2 text-[10.5px] font-medium text-[#BFD0C6] cursor-pointer select-none"
                             >
-                              {notifyOn ? (
-                                <BellRing className="w-3 h-3" />
-                              ) : (
-                                <BellOff className="w-3 h-3" />
-                              )}
-                              <span>{notifyOn ? 'Alerta 06:30: ON' : 'Alerta 06:30: OFF'}</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleToggleMemberFlag(m, 'canSelfEdit')}
-                              title="Controla se este militar pode atualizar o próprio pronto ou se apenas gestores alteram"
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
-                                selfEditOn
-                                  ? 'bg-[#C9A961]/18 border-[#D8B46E]/40 text-[#F4E3B8]'
-                                  : 'bg-rose-500/14 border-rose-400/35 text-rose-200'
-                              }`}
-                            >
-                              {selfEditOn ? (
-                                <Unlock className="w-3 h-3" />
-                              ) : (
-                                <Lock className="w-3 h-3" />
-                              )}
-                              <span>
-                                {selfEditOn ? 'Edita o próprio: SIM' : 'Somente gestores'}
+                              <SiscomElasticSwitch
+                                size="sm"
+                                tone="emerald"
+                                disabled={isBusy}
+                                checked={notifyOn}
+                                onChange={() => void handleToggleMemberFlag(m, 'notifyDaily0630')}
+                                ariaLabel={`Alerta 06:30 para ${m.name}`}
+                              />
+                              <span className="inline-flex items-center gap-1">
+                                {notifyOn ? (
+                                  <BellRing className="w-3 h-3 text-[#83B499]" />
+                                ) : (
+                                  <BellOff className="w-3 h-3 text-[#84968C]" />
+                                )}
+                                <span>Alerta 06:30</span>
                               </span>
-                            </button>
+                            </div>
+
+                            <div
+                              onClick={() => {
+                                if (!isBusy) void handleToggleMemberFlag(m, 'canSelfEdit');
+                              }}
+                              title="Controla se este militar pode atualizar o próprio pronto ou se apenas gestores alteram"
+                              className="inline-flex items-center gap-2 text-[10.5px] font-medium text-[#DFC896] cursor-pointer select-none"
+                            >
+                              <SiscomElasticSwitch
+                                size="sm"
+                                tone="gold"
+                                disabled={isBusy}
+                                checked={selfEditOn}
+                                onChange={() => void handleToggleMemberFlag(m, 'canSelfEdit')}
+                                ariaLabel={`Edição própria para ${m.name}`}
+                              />
+                              <span className="inline-flex items-center gap-1">
+                                {selfEditOn ? (
+                                  <Unlock className="w-3 h-3 text-[#E5C17B]" />
+                                ) : (
+                                  <Lock className="w-3 h-3 text-rose-300" />
+                                )}
+                                <span>{selfEditOn ? 'Edita próprio' : 'Só gestores'}</span>
+                              </span>
+                            </div>
                           </div>
                         </div>
                       );
@@ -1259,34 +1243,46 @@ export const EfetivoTableModal: React.FC = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#B6C5BC]">
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                          <input
-                            type="checkbox"
+                      <div className="flex flex-wrap items-center gap-3.5 text-[11px] text-[#B6C5BC]">
+                        <div
+                          onClick={() => setNewTagNeedsDetail((v) => !v)}
+                          className="inline-flex items-center gap-1.5 cursor-pointer select-none"
+                        >
+                          <SiscomElasticSwitch
+                            size="sm"
+                            tone="gold"
                             checked={newTagNeedsDetail}
-                            onChange={(e) => setNewTagNeedsDetail(e.target.checked)}
-                            className="accent-[#C9A961]"
+                            onChange={setNewTagNeedsDetail}
+                            ariaLabel="Exigir descrição"
                           />
                           <span>Exigir descrição</span>
-                        </label>
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                          <input
-                            type="checkbox"
+                        </div>
+                        <div
+                          onClick={() => setNewTagNeedsPeriod((v) => !v)}
+                          className="inline-flex items-center gap-1.5 cursor-pointer select-none"
+                        >
+                          <SiscomElasticSwitch
+                            size="sm"
+                            tone="gold"
                             checked={newTagNeedsPeriod}
-                            onChange={(e) => setNewTagNeedsPeriod(e.target.checked)}
-                            className="accent-[#C9A961]"
+                            onChange={setNewTagNeedsPeriod}
+                            ariaLabel="Período de datas"
                           />
                           <span>Período de datas</span>
-                        </label>
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                          <input
-                            type="checkbox"
+                        </div>
+                        <div
+                          onClick={() => setNewTagResetsFolga((v) => !v)}
+                          className="inline-flex items-center gap-1.5 cursor-pointer select-none"
+                        >
+                          <SiscomElasticSwitch
+                            size="sm"
+                            tone="gold"
                             checked={newTagResetsFolga}
-                            onChange={(e) => setNewTagResetsFolga(e.target.checked)}
-                            className="accent-[#C9A961]"
+                            onChange={setNewTagResetsFolga}
+                            ariaLabel="Zera folga"
                           />
                           <span>Zera folga</span>
-                        </label>
+                        </div>
                       </div>
 
                       <button
@@ -1347,24 +1343,20 @@ export const EfetivoTableModal: React.FC = () => {
                           </div>
 
                           {isEfetivoAdmin && (
-                            <button
-                              type="button"
-                              disabled={busy || activeStatuses.length <= 1}
-                              onClick={() => void handleRemoveStatusTag(item.value, item.label)}
+                            <SiscomHoldConfirmButton
+                              loading={busy}
+                              disabled={activeStatuses.length <= 1}
+                              onConfirm={() => void handleRemoveStatusTag(item.value, item.label)}
+                              icon={<Trash2 className="w-3 h-3" />}
+                              label="Remover"
+                              holdingLabel="Removendo..."
                               title={
                                 activeStatuses.length <= 1
                                   ? 'Mantenha ao menos uma etiqueta ativa'
                                   : `Remover etiqueta ${item.label}`
                               }
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-rose-400/30 bg-rose-500/12 text-rose-200 hover:bg-rose-500/22 disabled:opacity-40 text-[10px] font-medium transition-colors cursor-pointer shrink-0"
-                            >
-                              {busy ? (
-                                <SiscomSpinner className="w-3 h-3" />
-                              ) : (
-                                <Trash2 className="w-3 h-3" />
-                              )}
-                              <span>Remover</span>
-                            </button>
+                            />
                           )}
                         </div>
                       );
@@ -1523,23 +1515,24 @@ export const EfetivoTableModal: React.FC = () => {
                           <span className="text-xs font-medium text-[#EDF3EF] truncate">
                             {formatEfetivoMemberLabel(m)}
                           </span>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleToggleMemberFlag(m, 'canSelfEdit')}
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
-                              selfEditOn
-                                ? 'bg-[#C9A961]/18 border-[#D8B46E]/45 text-[#F6E6BF]'
-                                : 'bg-rose-500/15 border-rose-400/40 text-rose-200'
-                            }`}
+                          <div
+                            onClick={() => {
+                              if (!busy) void handleToggleMemberFlag(m, 'canSelfEdit');
+                            }}
+                            className="inline-flex items-center gap-2 text-[10.5px] font-semibold cursor-pointer shrink-0 select-none"
                           >
-                            {selfEditOn ? (
-                              <Unlock className="w-3 h-3" />
-                            ) : (
-                              <Lock className="w-3 h-3" />
-                            )}
-                            <span>{selfEditOn ? 'Edita o próprio' : 'Só gestores'}</span>
-                          </button>
+                            <span className={selfEditOn ? 'text-[#F6E6BF]' : 'text-rose-200'}>
+                              {selfEditOn ? 'Edita o próprio' : 'Só gestores'}
+                            </span>
+                            <SiscomElasticSwitch
+                              size="sm"
+                              tone="gold"
+                              disabled={busy}
+                              checked={selfEditOn}
+                              onChange={() => void handleToggleMemberFlag(m, 'canSelfEdit')}
+                              ariaLabel={`Permissão de edição própria para ${m.name}`}
+                            />
+                          </div>
                         </div>
                       );
                     })}
@@ -1566,8 +1559,9 @@ export const EfetivoTableModal: React.FC = () => {
           </span>
         </div>
 
-        {/* Multi-Day Matrix Table */}
-        <div className="rounded-xl border border-white/[0.12] bg-black/35 backdrop-blur-md overflow-x-auto">
+        {/* Multi-Day Matrix Table ("Carregar e revelar") */}
+        <SiscomLoadReveal loading={loading} rows={6} variant="table">
+          <div className="rounded-xl border border-white/[0.12] bg-black/35 backdrop-blur-md overflow-x-auto">
           <table className="w-full border-collapse text-xs">
             <thead>
               <tr className="border-b border-white/[0.1] bg-white/[0.03]">
@@ -1839,7 +1833,8 @@ export const EfetivoTableModal: React.FC = () => {
               )}
             </tbody>
           </table>
-        </div>
+          </div>
+        </SiscomLoadReveal>
 
         {/* Active Baixado / Férias Periods in visible window */}
         {visiblePeriods.length > 0 && (

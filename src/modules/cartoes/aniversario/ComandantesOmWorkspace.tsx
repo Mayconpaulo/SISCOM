@@ -47,7 +47,9 @@ import {
   SiscomActionMenu,
   SiscomAlert,
   SiscomCopyButton,
-  SiscomListSkeleton,
+  SiscomHoldConfirmButton,
+  SiscomLoadReveal,
+  SiscomProgressButton,
   SiscomPulseButton,
   SiscomRangeSlider,
   SiscomSegmentedTabs,
@@ -966,9 +968,8 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
       </div>
 
       {/* List */}
-      {loadingList ? (
-        <SiscomListSkeleton rows={6} variant="row" />
-      ) : filteredCommanders.length === 0 ? (
+      <SiscomLoadReveal loading={loadingList} rows={6} variant="row">
+      {filteredCommanders.length === 0 ? (
         <div className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center space-y-2">
           <ShieldCheck className="w-6 h-6 text-[#83B499]/70 mx-auto" />
           <p className="text-xs text-[#C6D4CC] font-medium">
@@ -1066,8 +1067,8 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
                           icon: <Trash2 className="w-3.5 h-3.5" />,
                           tone: 'danger',
                           dividerBefore: true,
-                          onSelect: () =>
-                            setConfirmDeleteId((prev) => (prev === cmd.id ? null : cmd.id)),
+                          holdToConfirm: true,
+                          onSelect: () => void handleConfirmDelete(cmd),
                         },
                       ]}
                     />
@@ -1088,15 +1089,13 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
                       >
                         Não
                       </button>
-                      <button
-                        type="button"
+                      <SiscomHoldConfirmButton
                         disabled={isDeletingId === cmd.id}
-                        onClick={() => void handleConfirmDelete(cmd)}
-                        className="px-2.5 py-1 rounded text-[11px] font-semibold bg-red-600 hover:bg-red-500 text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                      >
-                        {isDeletingId === cmd.id && <SiscomSpinner className="w-3 h-3" />}
-                        <span>Excluir</span>
-                      </button>
+                        onConfirm={() => void handleConfirmDelete(cmd)}
+                        label={isDeletingId === cmd.id ? 'Excluindo...' : 'Segure p/ excluir'}
+                        holdingLabel="Solte p/ cancelar"
+                        className="siscom-btn siscom-btn-danger !min-h-[30px] !px-2.5 text-[11px]"
+                      />
                     </div>
                   </div>
                 )}
@@ -1105,6 +1104,7 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
           })}
         </ElasticScrollContainer>
       )}
+      </SiscomLoadReveal>
     </div>
   );
 
@@ -1583,33 +1583,29 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
                 />
               )}
 
-              <button
+              <SiscomProgressButton
                 type="button"
-                disabled={isExportingPng}
-                onClick={() => void handleDownloadPng()}
+                actionKind="export"
+                loading={isExportingPng}
+                onClick={() => handleDownloadPng()}
+                icon={<Download className="w-3.5 h-3.5" />}
+                label="Baixar PNG"
+                loadingLabel="Gerando PNG..."
+                doneLabel="PNG pronto"
                 className="siscom-btn siscom-btn-primary siscom-btn-sm"
-              >
-                {isExportingPng ? (
-                  <SiscomSpinner className="w-3.5 h-3.5" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                <span>Baixar PNG</span>
-              </button>
+              />
 
-              <button
+              <SiscomProgressButton
                 type="button"
-                disabled={isSharing}
-                onClick={() => void handleShareCard()}
+                actionKind="export"
+                loading={isSharing}
+                onClick={() => handleShareCard()}
+                icon={<Share2 className="w-3.5 h-3.5" />}
+                label="Compartilhar"
+                loadingLabel="Preparando..."
+                doneLabel="Pronto"
                 className="siscom-btn siscom-btn-gold siscom-btn-sm"
-              >
-                {isSharing ? (
-                  <SiscomSpinner className="w-3.5 h-3.5" tone="gold" />
-                ) : (
-                  <Share2 className="w-3.5 h-3.5" />
-                )}
-                <span>Compartilhar</span>
-              </button>
+              />
 
               {selectedCommander && (
                 <SiscomActionMenu
@@ -1630,6 +1626,8 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
                             id: 'reset-card',
                             label: 'Restaurar cartão padrão',
                             icon: <RotateCcw className="w-3.5 h-3.5" />,
+                            tone: 'danger' as const,
+                            holdToConfirm: true,
                             disabled: isSavingCard,
                             dividerBefore: true,
                             onSelect: () => void handleResetFullDefaultTemplate(),
@@ -1688,19 +1686,17 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
             className="siscom-btn siscom-btn-gold flex-1 text-xs"
           />
         ) : (
-          <button
+          <SiscomProgressButton
             type="button"
-            disabled={isExportingPng}
-            onClick={() => void handleDownloadPng()}
+            actionKind="export"
+            loading={isExportingPng}
+            onClick={() => handleDownloadPng()}
+            icon={<Download className="w-4 h-4 shrink-0" />}
+            label="Baixar PNG"
+            loadingLabel="Gerando..."
+            doneLabel="Pronto"
             className="siscom-btn siscom-btn-primary flex-1 text-xs"
-          >
-            {isExportingPng ? (
-              <SiscomSpinner className="w-4 h-4" />
-            ) : (
-              <Download className="w-4 h-4 shrink-0" />
-            )}
-            <span>Baixar PNG</span>
-          </button>
+          />
         )}
       </div>
     </>

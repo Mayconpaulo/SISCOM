@@ -17,7 +17,10 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
-import { SiscomSpinner } from '../../shared/ui';
+import {
+  SiscomHoldConfirmButton,
+  SiscomProgressButton,
+} from '../../shared/ui';
 import { useEfetivo } from './EfetivoContext';
 import {
   EfetivoRecord,
@@ -546,19 +549,15 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div className="flex items-center gap-2">
           {onDelete && initialRecord && !isAutoRecord && (
-            <button
-              type="button"
-              disabled={deleting || saving}
-              onClick={() => void handleDeleteClick()}
+            <SiscomHoldConfirmButton
+              disabled={saving}
+              loading={deleting}
+              onConfirm={() => void handleDeleteClick()}
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+              label="Remover"
+              holdingLabel="Removendo..."
               className="siscom-btn siscom-btn-secondary !min-h-[38px] !px-3 text-xs text-red-300 hover:border-red-400/50"
-            >
-              {deleting ? (
-                <SiscomSpinner className="w-3.5 h-3.5" />
-              ) : (
-                <Trash2 className="w-3.5 h-3.5" />
-              )}
-              <span>Remover</span>
-            </button>
+            />
           )}
           {secondaryLabel && onSecondary && (
             <button
@@ -572,14 +571,17 @@ export const EfetivoStatusForm: React.FC<EfetivoStatusFormProps> = ({
           )}
         </div>
 
-        <button
+        <SiscomProgressButton
           type="submit"
-          disabled={saving || deleting}
+          actionKind="save"
+          loading={saving}
+          disabled={deleting}
+          icon={<Check className="w-3.5 h-3.5" />}
+          label={submitLabel}
+          loadingLabel="Salvando..."
+          confirmedLabel="Salvo"
           className="siscom-btn siscom-btn-primary !min-h-[38px] !px-4 text-xs ml-auto"
-        >
-          {saving ? <SiscomSpinner className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
-          <span>{submitLabel}</span>
-        </button>
+        />
       </div>
     </form>
   );
