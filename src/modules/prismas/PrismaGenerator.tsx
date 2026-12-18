@@ -40,7 +40,11 @@ import { RanchoPrismaWorkspace } from './RanchoPrismaWorkspace';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../shared/PinchZoomSheetFrame';
 import { ProportionalDimensionSlider } from '../../shared/ProportionalDimensionSlider';
-import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
+import {
+  deliverPdfBlob,
+  waitForNextPaint,
+  type PdfDeliveryMode,
+} from '../../shared/nativeShare';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -560,6 +564,9 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
     setExporting(delivery === 'share' ? 'share' : 'pdf');
     setNotice(null);
     try {
+      if (delivery === 'download') {
+        await waitForNextPaint();
+      }
       const blob = await generateA4PdfBlob(
         layout.effectiveCount,
         prismas,
@@ -584,8 +591,10 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
           summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF de ${layout.effectiveCount} prisma(s)`,
         });
       }
+      return result;
     } catch {
       setNotice('Erro ao gerar PDF.');
+      return false;
     } finally {
       setExporting(null);
     }
@@ -605,6 +614,7 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
     setExporting('png');
     setNotice(null);
     try {
+      await waitForNextPaint();
       const blob = await generateA4PngBlob(
         layout.effectiveCount,
         prismas,
@@ -623,8 +633,10 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
         action: 'export_png',
         summary: `Exportou PNG de ${layout.effectiveCount} prisma(s)`,
       });
+      return true;
     } catch {
       setNotice('Erro ao gerar PNG.');
+      return false;
     } finally {
       setExporting(null);
     }

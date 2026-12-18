@@ -3,6 +3,28 @@ export type PdfDeliveryMode = 'download' | 'share';
 export type PdfShareResult = 'downloaded' | 'shared' | 'cancelled' | 'fallback-downloaded';
 
 /**
+ * Yields a single animation frame (with a short fallback timer) so React can
+ * paint a button's loading state before synchronous canvas/PDF work blocks the
+ * main thread. Only use for download flows (never before `navigator.share`).
+ */
+export function waitForNextPaint(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const fallback = window.setTimeout(finish, 40);
+    window.requestAnimationFrame(() => {
+      window.clearTimeout(fallback);
+      finish();
+    });
+  });
+}
+
+/**
  * Triggers a standard browser file download from a Blob.
  */
 export function downloadBlobFile(blob: Blob, filename: string): void {

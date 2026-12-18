@@ -73,18 +73,15 @@ export const BlurSwapIcon: React.FC<BlurSwapIconProps> = ({
   const prefersReducedMotion = useReducedMotion();
   return (
     <span className={cn('inline-flex items-center justify-center shrink-0', className)}>
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.span
-          key={String(iconKey)}
-          variants={prefersReducedMotion ? BLUR_ICON_REDUCED_VARIANTS : BLUR_ICON_VARIANTS}
-          initial="initial"
-          animate="animate"
-          exit="exit"
-          className="inline-flex items-center justify-center"
-        >
-          {children}
-        </motion.span>
-      </AnimatePresence>
+      <motion.span
+        key={String(iconKey)}
+        variants={prefersReducedMotion ? BLUR_ICON_REDUCED_VARIANTS : BLUR_ICON_VARIANTS}
+        initial="initial"
+        animate="animate"
+        className="inline-flex items-center justify-center"
+      >
+        {children}
+      </motion.span>
     </span>
   );
 };
@@ -156,7 +153,7 @@ export const SiscomPulseButton: React.FC<SiscomPulseButtonProps> = ({
   const wasLoadingRef = useRef(false);
   const doneTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (loading) {
       wasLoadingRef.current = true;
       setAutoConfirmed(false);
@@ -282,10 +279,11 @@ export const SiscomProgressButton: React.FC<SiscomProgressButtonProps> = ({
   ...rest
 }) => {
   const prefersReducedMotion = useReducedMotion();
+  const isControlled = controlledLoading !== undefined;
   const [internalPhase, setInternalPhase] = useState<'idle' | 'running' | 'done'>('idle');
   const prevControlledLoadingRef = useRef<boolean>(Boolean(controlledLoading));
+  const skipNextDoneRef = useRef<boolean>(false);
   const doneTimerRef = useRef<number | null>(null);
-  const printTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -293,7 +291,6 @@ export const SiscomProgressButton: React.FC<SiscomProgressButtonProps> = ({
     return () => {
       mountedRef.current = false;
       if (doneTimerRef.current !== null) window.clearTimeout(doneTimerRef.current);
-      if (printTimerRef.current !== null) window.clearTimeout(printTimerRef.current);
     };
   }, []);
 
@@ -311,21 +308,28 @@ export const SiscomProgressButton: React.FC<SiscomProgressButtonProps> = ({
     }, doneDurationMs);
   }, [doneDurationMs]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!isControlled) return;
     const isNowLoading = Boolean(controlledLoading);
     if (isNowLoading) {
+      skipNextDoneRef.current = false;
       if (doneTimerRef.current !== null) {
         window.clearTimeout(doneTimerRef.current);
         doneTimerRef.current = null;
       }
-      setInternalPhase('running');
+      setInternalPhase('idle');
     } else if (prevControlledLoadingRef.current && !isNowLoading) {
-      triggerDonePhase();
+      if (skipNextDoneRef.current) {
+        skipNextDoneRef.current = false;
+        setInternalPhase('idle');
+      } else {
+        triggerDonePhase();
+      }
     }
     prevControlledLoadingRef.current = isNowLoading;
-  }, [controlledLoading, triggerDonePhase]);
+  }, [isControlled, controlledLoading, triggerDonePhase]);
 
-  const isRunning = Boolean(controlledLoading) || internalPhase === 'running';
+  const isRunning = isControlled ? Boolean(controlledLoading) : internalPhase === 'running';
   const isDone = !isRunning && (controlledConfirmed || internalPhase === 'done');
 
   const defaultLoadingLabel =
@@ -350,60 +354,39 @@ export const SiscomProgressButton: React.FC<SiscomProgressButtonProps> = ({
     if (disabled || isRunning) return;
     if (!onClick) return;
 
-    if (actionKind === 'print' && controlledLoading === undefined) {
-      setInternalPhase('running');
-      try {
-        const res = onClick(e);
-        if (res && typeof (res as Promise<unknown>).then === 'function') {
-          void (res as Promise<unknown>)
-            .then(() => triggerDonePhase())
-            .catch(() => {
-              if (mountedRef.current) setInternalPhase('idle');
-            });
-          return;
-        }
-      } catch {
-        setInternalPhase('idle');
-        return;
-      }
-      if (printTimerRef.current !== null) window.clearTimeout(printTimerRef.current);
-      printTimerRef.current = window.setTimeout(() => {
-        printTimerRef.current = null;
-        triggerDonePhase();
-      }, 240);
-      return;
-    }
-
+    skipNextDoneRef.current = false;
     let result: unknown;
     try {
       result = onClick(e);
     } catch {
+      skipNextDoneRef.current = true;
+      setInternalPhase('idle');
       return;
     }
 
     if (result && typeof (result as Promise<unknown>).then === 'function') {
-      if (controlledLoading === undefined) {
+      if (!isControlled) {
         setInternalPhase('running');
-        void (result as Promise<unknown>)
-          .then((resolved) => {
-            if (resolved === false) {
-              if (mountedRef.current) setInternalPhase('idle');
-              return;
-            }
-            triggerDonePhase();
-          })
-          .catch(() => {
-            if (mountedRef.current) setInternalPhase('idle');
-          });
       }
-    } else if (controlledLoading === undefined && actionKind !== 'save') {
-      // Sync export action (e.g. Word download) shows brief progress -> done confirmation
-      setInternalPhase('running');
-      if (printTimerRef.current !== null) window.clearTimeout(printTimerRef.current);
-      printTimerRef.current = window.setTimeout(() => {
-        printTimerRef.current = null;
-        triggerDonePhase();
-      }, 220);
+      void (result as Promise<unknown>)
+        .then((resolved) => {
+          if (resolved === false || resolved === 'cancelled') {
+            skipNextDoneRef.current = true;
+            if (mountedRef.current) setInternalPhase('idle');
+            return;
+          }
+          if (!isControlled) {
+            triggerDonePhase();
+          }
+        })
+        .catch(() => {
+          skipNextDoneRef.current = true;
+          if (mountedRef.current) setInternalPhase('idle');
+        });
+    } else if (!isControlled && actionKind !== 'save') {
+      // Synchronous download/print already executed inside onClick:
+      // confirm immediately instead of showing a lagging spinner afterward.
+      triggerDonePhase();
     }
   };
 

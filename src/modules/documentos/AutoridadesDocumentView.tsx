@@ -32,7 +32,11 @@ import {
 } from '../../shared/ui';
 import { useSiscomToast } from '../../shared/UndoToastContext';
 import { fadeSlideVariants, UI_TRANSITION } from '../../shared/motion';
-import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
+import {
+  deliverPdfBlob,
+  waitForNextPaint,
+  type PdfDeliveryMode,
+} from '../../shared/nativeShare';
 import {
   AUTORIDADES_LIMITS,
   AutoridadeConfig,
@@ -41,6 +45,8 @@ import {
   DEFAULT_AUTORIDADES_CONFIG,
   DEFAULT_AUTORIDADES_ENTRIES,
   getCategorySortIndex,
+  inferAutoridadeCategoryFromRank,
+  normalizeKnownAutoridadeCategory,
   normalizeSearchText,
 } from './autoridadesData';
 import {
@@ -59,6 +65,7 @@ interface EntryModalDraft {
   id?: string;
   category: string;
   customCategory: string;
+  categoryManuallyChosen: boolean;
   rank: string;
   name: string;
   role: string;
@@ -191,6 +198,29 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
     });
   }, [cloudEntries, isCloudInitialized]);
 
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of allEntries) {
+      map.set(item.category, (map.get(item.category) || 0) + 1);
+    }
+    return map;
+  }, [allEntries]);
+
+  /** Apenas seções com ao menos 1 registro aparecem nos filtros e na nominata. */
+  const activeCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of allEntries) {
+      const cat = item.category.trim();
+      if (cat) set.add(cat);
+    }
+    return Array.from(set).sort((a, b) => {
+      const diff = getCategorySortIndex(a) - getCategorySortIndex(b);
+      if (diff !== 0) return diff;
+      return a.localeCompare(b, 'pt-BR');
+    });
+  }, [allEntries]);
+
+  /** Seções disponíveis no seletor do formulário (existentes + padrão + seção inferida do posto). */
   const availableCategories = useMemo(() => {
     const set = new Set<string>(DEFAULT_AUTORIDADES_CATEGORIES);
     for (const item of allEntries) {
@@ -203,13 +233,35 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
     });
   }, [allEntries]);
 
-  const categoryCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const item of allEntries) {
-      map.set(item.category, (map.get(item.category) || 0) + 1);
+  useEffect(() => {
+    if (selectedCategory !== 'all' && !categoryCounts.has(selectedCategory)) {
+      setSelectedCategory('all');
     }
-    return map;
-  }, [allEntries]);
+  }, [selectedCategory, categoryCounts]);
+
+  const inferredRankCategory = useMemo(() => {
+    if (!editingDraft?.rank.trim()) return null;
+    return inferAutoridadeCategoryFromRank(editingDraft.rank, {
+      includeSecurityForces: true,
+    });
+  }, [editingDraft?.rank]);
+
+  const modalCategoryOptions = useMemo(() => {
+    const set = new Set<string>(availableCategories);
+    if (inferredRankCategory) set.add(inferredRankCategory);
+    if (
+      editingDraft &&
+      editingDraft.category &&
+      editingDraft.category !== CUSTOM_CATEGORY_SENTINEL
+    ) {
+      set.add(editingDraft.category);
+    }
+    return Array.from(set).sort((a, b) => {
+      const diff = getCategorySortIndex(a) - getCategorySortIndex(b);
+      if (diff !== 0) return diff;
+      return a.localeCompare(b, 'pt-BR');
+    });
+  }, [availableCategories, inferredRankCategory, editingDraft]);
 
   const filteredEntries = useMemo(() => {
     const tokens = normalizeSearchText(searchTerm)
@@ -283,7 +335,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
   const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
     if (groupedEntries.length === 0) {
       setNotice({ tone: 'error', text: 'Nenhuma autoridade encontrada para exportar.' });
-      return;
+      return false;
     }
     if (delivery === 'share') {
       setSharingPdf(true);
@@ -292,6 +344,9 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
     }
     setNotice(null);
     try {
+      if (delivery === 'download') {
+        await waitForNextPaint();
+      }
       const blob = generateAutoridadesPdfBlob({
         title: activeConfig.title,
         subtitle: activeConfig.subtitle,
@@ -322,8 +377,10 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
           summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF de Autoridades (${filteredEntries.length} registros)`,
         });
       }
+      return result;
     } catch {
       setNotice({ tone: 'error', text: 'Erro ao gerar o PDF de Autoridades.' });
+      return false;
     } finally {
       setExportingPdf(false);
       setSharingPdf(false);
@@ -348,6 +405,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
     setEditingDraft({
       category: defaultCat,
       customCategory: '',
+      categoryManuallyChosen: false,
       rank: '',
       name: '',
       role: '',
@@ -363,6 +421,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
       id: entry.id,
       category: isKnown ? entry.category : CUSTOM_CATEGORY_SENTINEL,
       customCategory: isKnown ? '' : entry.category,
+      categoryManuallyChosen: true,
       rank: entry.rank,
       name: entry.name,
       role: entry.role,
@@ -374,10 +433,17 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
     e.preventDefault();
     if (!editingDraft || !actor.uid) return;
 
-    const resolvedCategory =
+    const rawCategory =
       editingDraft.category === CUSTOM_CATEGORY_SENTINEL
         ? editingDraft.customCategory.trim()
+        : !editingDraft.id && !editingDraft.categoryManuallyChosen
+        ? inferAutoridadeCategoryFromRank(editingDraft.rank, {
+            includeSecurityForces: true,
+          }) || editingDraft.category.trim()
         : editingDraft.category.trim();
+
+    const resolvedCategory =
+      (rawCategory && normalizeKnownAutoridadeCategory(rawCategory)) || rawCategory;
 
     if (!resolvedCategory) {
       setNotice({ tone: 'error', text: 'Informe o grupo/categoria da autoridade.' });
@@ -783,7 +849,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                   className="siscom-input w-full min-w-0 max-w-full min-h-[40px] sm:min-h-[42px] px-3 text-xs truncate"
                 >
                   <option value="all">Todas as categorias ({allEntries.length})</option>
-                  {availableCategories.map((cat) => (
+                  {activeCategories.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat} ({categoryCounts.get(cat) || 0})
                     </option>
@@ -792,7 +858,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
               </div>
             </div>
 
-            {availableCategories.length > 1 && (
+            {activeCategories.length > 1 && (
               <HorizontalFadeStrip
                 ariaLabel="Atalho de categorias"
                 fadeFromClass="from-[#101A15]"
@@ -809,7 +875,7 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                 >
                   Todas ({allEntries.length})
                 </button>
-                {availableCategories.map((cat) => {
+                {activeCategories.map((cat) => {
                   const active = selectedCategory === cat;
                   return (
                     <button
@@ -1138,6 +1204,35 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
         {editingDraft && (
           <form onSubmit={handleSaveEntry} className="space-y-4">
             <div className="space-y-1.5">
+              <label htmlFor="aut-rank" className="siscom-field-label">
+                Posto / Graduação / Cargo
+              </label>
+              <input
+                id="aut-rank"
+                type="text"
+                maxLength={AUTORIDADES_LIMITS.RANK_MAX}
+                value={editingDraft.rank}
+                onChange={(e) => {
+                  const nextRank = e.target.value;
+                  setEditingDraft((prev) => {
+                    if (!prev) return null;
+                    if (!prev.id && !prev.categoryManuallyChosen) {
+                      const inferred = inferAutoridadeCategoryFromRank(nextRank, {
+                        includeSecurityForces: true,
+                      });
+                      if (inferred) {
+                        return { ...prev, rank: nextRank, category: inferred };
+                      }
+                    }
+                    return { ...prev, rank: nextRank };
+                  });
+                }}
+                placeholder="Ex.: General de Brigada, Major, Capitão, Coronel PM, Juiz Federal..."
+                className="siscom-input w-full min-h-[42px] px-3 text-sm"
+              />
+            </div>
+
+            <div className="space-y-1.5">
               <label htmlFor="aut-category" className="siscom-field-label">
                 Grupo / Categoria
               </label>
@@ -1146,20 +1241,54 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                 value={editingDraft.category}
                 onChange={(e) =>
                   setEditingDraft((prev) =>
-                    prev ? { ...prev, category: e.target.value } : null
+                    prev
+                      ? {
+                          ...prev,
+                          category: e.target.value,
+                          categoryManuallyChosen: true,
+                        }
+                      : null
                   )
                 }
                 className="siscom-input w-full min-h-[42px] px-3 text-sm"
               >
-                {availableCategories.map((cat) => (
+                {modalCategoryOptions.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
+                    {!categoryCounts.has(cat) ? ' (nova seção)' : ''}
                   </option>
                 ))}
                 <option value={CUSTOM_CATEGORY_SENTINEL}>
                   + Outra categoria personalizada...
                 </option>
               </select>
+              {editingDraft.category !== CUSTOM_CATEGORY_SENTINEL &&
+                !categoryCounts.has(editingDraft.category) && (
+                  <p className="text-[11px] text-[#83B499] leading-snug">
+                    A seção &ldquo;{editingDraft.category}&rdquo; será criada automaticamente na ordem hierárquica ao salvar.
+                  </p>
+                )}
+              {editingDraft.id &&
+                inferredRankCategory &&
+                editingDraft.category !== inferredRankCategory && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingDraft((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              category: inferredRankCategory,
+                              categoryManuallyChosen: true,
+                            }
+                          : null
+                      )
+                    }
+                    className="text-[11px] text-[#E5C17B] hover:text-[#F5DFB0] underline underline-offset-2 cursor-pointer"
+                  >
+                    Mover para a seção do posto ({inferredRankCategory})
+                  </button>
+                )}
             </div>
 
             {editingDraft.category === CUSTOM_CATEGORY_SENTINEL && (
@@ -1178,30 +1307,11 @@ export const AutoridadesDocumentView: React.FC<AutoridadesDocumentViewProps> = (
                       prev ? { ...prev, customCategory: e.target.value } : null
                     )
                   }
-                  placeholder="Ex.: Autoridades Municipais"
+                  placeholder="Ex.: Majores, Capitães, Autoridades Municipais"
                   className="siscom-input w-full min-h-[42px] px-3 text-sm"
                 />
               </div>
             )}
-
-            <div className="space-y-1.5">
-              <label htmlFor="aut-rank" className="siscom-field-label">
-                Posto / Graduação / Cargo
-              </label>
-              <input
-                id="aut-rank"
-                type="text"
-                maxLength={AUTORIDADES_LIMITS.RANK_MAX}
-                value={editingDraft.rank}
-                onChange={(e) =>
-                  setEditingDraft((prev) =>
-                    prev ? { ...prev, rank: e.target.value } : null
-                  )
-                }
-                placeholder="Ex.: General de Brigada, Coronel PM, Juiz Federal, Delegado..."
-                className="siscom-input w-full min-h-[42px] px-3 text-sm"
-              />
-            </div>
 
             <div className="space-y-1.5">
               <label htmlFor="aut-name" className="siscom-field-label">

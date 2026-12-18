@@ -51,7 +51,11 @@ import {
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../shared/PinchZoomSheetFrame';
 import { ProportionalDimensionSlider } from '../../shared/ProportionalDimensionSlider';
-import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
+import {
+  deliverPdfBlob,
+  waitForNextPaint,
+  type PdfDeliveryMode,
+} from '../../shared/nativeShare';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -516,6 +520,9 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
     setExporting(delivery === 'share' ? 'share' : 'pdf');
     setNotice(null);
     try {
+      if (delivery === 'download') {
+        await waitForNextPaint();
+      }
       const blob = await generateRanchoPdfBlob(config);
       const filename = `prismas-rancho-${config.items.length}x.pdf`;
       const result = await deliverPdfBlob(
@@ -534,8 +541,10 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
           summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF de ${config.items.length} prisma(s) de rancho`,
         });
       }
+      return result;
     } catch {
       setNotice('Erro ao gerar PDF.');
+      return false;
     } finally {
       setExporting(null);
     }
@@ -555,6 +564,7 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
     setExporting('png');
     setNotice(null);
     try {
+      await waitForNextPaint();
       const blob = await generateRanchoPngBlob(config, activePage);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -567,8 +577,10 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
         action: 'export_png',
         summary: `Exportou PNG de prismas de rancho (folha ${activePage + 1})`,
       });
+      return true;
     } catch {
       setNotice('Erro ao gerar PNG.');
+      return false;
     } finally {
       setExporting(null);
     }

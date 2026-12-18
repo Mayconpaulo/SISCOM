@@ -25,7 +25,11 @@ import {
   X,
 } from 'lucide-react';
 import { PinchZoomSheetFrame } from '../../shared/PinchZoomSheetFrame';
-import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
+import {
+  deliverPdfBlob,
+  waitForNextPaint,
+  type PdfDeliveryMode,
+} from '../../shared/nativeShare';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -1062,10 +1066,13 @@ export const RelatorioGenerator: React.FC = () => {
   };
 
   const handleExportPdf = async (delivery: PdfDeliveryMode = 'download') => {
-    if (!activeDoc) return;
+    if (!activeDoc) return false;
     setExporting(delivery === 'share' ? 'share' : 'pdf');
     setNotice(null);
     try {
+      if (delivery === 'download') {
+        await waitForNextPaint();
+      }
       const blob = await generateRelatorioPdfBlob(activeDoc, providenciaCatalog);
       const slug =
         activeDoc.periodoCabecalho
@@ -1090,8 +1097,10 @@ export const RelatorioGenerator: React.FC = () => {
           detail: `${activeDoc.diversosEventos.length} atividade(s)`,
         });
       }
+      return result;
     } catch {
       setNotice('Erro ao gerar PDF.');
+      return false;
     } finally {
       setExporting(null);
     }
@@ -1101,10 +1110,11 @@ export const RelatorioGenerator: React.FC = () => {
   const handleSharePdf = () => handleExportPdf('share');
 
   const handleDownloadWord = async () => {
-    if (!activeDoc) return;
+    if (!activeDoc) return false;
     setExporting('word');
     setNotice(null);
     try {
+      await waitForNextPaint();
       const blob = await generateRelatorioWordBlob(activeDoc, providenciaCatalog);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1123,8 +1133,10 @@ export const RelatorioGenerator: React.FC = () => {
         summary: `Exportou Word do relatório: ${activeDoc.title}`,
         detail: `${activeDoc.diversosEventos.length} atividade(s)`,
       });
+      return true;
     } catch {
       setNotice('Erro ao gerar .doc.');
+      return false;
     } finally {
       setExporting(null);
     }

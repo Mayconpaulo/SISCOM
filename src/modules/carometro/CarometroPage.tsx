@@ -646,8 +646,10 @@ export function CarometroPage() {
       if (result === 'fallback-downloaded') {
         showOk('PDF baixado (compartilhamento nativo indisponível neste navegador).');
       }
+      return result;
     } catch (err) {
       showError(err, 'Não foi possível gerar o PDF. Use a opção Imprimir.');
+      return false;
     } finally {
       setCleanPreview(prevClean);
       setExportingPdf(false);

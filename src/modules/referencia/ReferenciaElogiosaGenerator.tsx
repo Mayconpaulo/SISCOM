@@ -803,7 +803,7 @@ const ReferenciaCanvasArea: React.FC<CanvasAreaProps> = ({
       const baseFit = Math.min(fitW, fitH);
       return Math.max(0.32, Math.min(1.85, baseFit * userFactor));
     }
-    const availableW = Math.max(280, viewportWidth - 24);
+    const availableW = Math.max(280, viewportWidth - 6);
     const fitToContainer = Math.min(1, availableW / A4_WIDTH_PX);
     return Math.max(0.32, Math.min(1.6, fitToContainer * userFactor));
   }, [isTabletPortrait, tabletBounds, viewportWidth, zoomPct]);

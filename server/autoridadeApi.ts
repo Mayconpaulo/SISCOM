@@ -112,11 +112,14 @@ import { getFirestoreDb } from './firestoreAdmin.js';
 import { listCommanders, type CommanderRecord } from './commanderApi.js';
 import {
   AUTORIDADES_LIMITS,
-  DEFAULT_AUTORIDADES_CATEGORIES,
   DEFAULT_AUTORIDADES_CONFIG,
   DEFAULT_AUTORIDADES_ENTRIES,
+  HIERARCHICAL_AUTORIDADES_CATEGORIES,
   getCategorySortIndex,
+  inferAutoridadeCategoryFromRank,
+  resolveAutoridadeCategory,
   type AutoridadeEntry,
+  type HierarchicalAutoridadeCategory,
 } from '../src/modules/documentos/autoridadesData.js';
 
 // Re-exportado para as rotas: o erro nasce em firestoreAdmin.ts, quando a
@@ -134,27 +137,16 @@ export type AutoridadeConfidence = 'alta' | 'media' | 'baixa';
 export const AUTORIDADE_CONFIDENCES: AutoridadeConfidence[] = ['alta', 'media', 'baixa'];
 
 /**
- * Rótulos das seções da Nominata de Autoridades, na ordem de exibição: as
- * 7 categorias do Maycon (autoridadesData.ts) + 'Coronéis' e
- * 'Tenentes-Coronéis'. A categoria é o POSTO/graduação (e veterano quando
- * for o caso) — não existe categoria "Comandantes de OM": um comandante
- * de OM entra na seção do posto dele (ver categoriaPorPosto).
+ * Rótulos canônicos das seções hierárquicas da Nominata de Autoridades, na
+ * ordem militar oficial (de Generais de Exército até Soldados, seguidos por
+ * Autoridades Civis, Judiciário e Segurança Pública). Novas seções só aparecem
+ * na lista quando possuem ao menos um registro. Não existe categoria
+ * "Comandantes de OM": cada comandante entra na seção do posto dele.
  */
-export type AutoridadeCategoryLabel =
-  | 'Generais de Exército'
-  | 'Generais de Exército Veteranos'
-  | 'Generais de Divisão'
-  | 'Generais de Divisão Veteranos'
-  | 'Generais de Brigada'
-  | 'Generais de Brigada Veteranos'
-  | 'Autoridades Civis, Judiciário e Segurança Pública'
-  | 'Coronéis'
-  | 'Tenentes-Coronéis';
+export type AutoridadeCategoryLabel = HierarchicalAutoridadeCategory;
 
 export const AUTORIDADE_CATEGORY_LABELS: AutoridadeCategoryLabel[] = [
-  ...DEFAULT_AUTORIDADES_CATEGORIES,
-  'Coronéis',
-  'Tenentes-Coronéis',
+  ...HIERARCHICAL_AUTORIDADES_CATEGORIES,
 ];
 
 /**
@@ -171,38 +163,33 @@ export const AUTORIDADE_ROSTER_CATEGORIES: AutoridadeCategoryLabel[] = [
 ];
 
 export function isRosterCategory(category: string): boolean {
-  return (AUTORIDADE_ROSTER_CATEGORIES as readonly string[]).includes(category);
+  return (
+    (AUTORIDADE_ROSTER_CATEGORIES as readonly string[]).includes(category) ||
+    /\bveteranos\b/i.test(category)
+  );
 }
 
 /**
- * Seção (categoria) de um comandante de OM na lista de autoridades,
- * a partir do posto dele. Correção do Maycon (07/12/2026): não há
- * seção de comandantes de OM — cada um vai para a seção do posto
- * dele. Posto desconhecido → null (o espelho não é criado; a
- * cobertura desse comandante precisa ser resolvida pelo Maycon).
- * Aceita as formas curtas do `om_commanders` ('Gen Ex', 'Gen Div',
- * 'Gen Bda', 'Cel', 'TC') e as formas por extenso.
+ * Seção (categoria) de um militar na lista de autoridades, a partir do posto
+ * ou graduação. Não há seção de comandantes de OM — cada um vai para a seção
+ * do posto dele (criando automaticamente a seção quando ainda não existir).
+ * Aceita formas curtas ('Gen Ex', 'Gen Div', 'Gen Bda', 'Cel', 'TC', 'Maj',
+ * 'Cap', '1º Ten', etc.) e formas por extenso.
  */
 export function categoriaPorPosto(rank: string): AutoridadeCategoryLabel | null {
-  const normalized = normalizeCompareKey(rank);
-  if (/^(gen ex|general de exercito)\b/.test(normalized)) return 'Generais de Exército';
-  if (/^(gen div|general de divisao)\b/.test(normalized)) return 'Generais de Divisão';
-  if (/^(gen bda|general de brigada)\b/.test(normalized)) return 'Generais de Brigada';
-  if (/^(cel|coronel)\b/.test(normalized)) return 'Coronéis';
-  if (/^(tc|tenente coronel)\b/.test(normalized)) return 'Tenentes-Coronéis';
-  return null;
+  return inferAutoridadeCategoryFromRank(rank, { includeSecurityForces: false });
 }
 
 /** Dados de uma autoridade pesquisada em fontes oficiais (entrada da API). */
 export interface AutoridadeResearchInput {
   /** Nome completo (o padrão da lista usa MAIÚSCULAS, como os defaults). */
   name: string;
-  /** Posto, graduação ou cargo (ex.: "General de Exército", "Desembargador"). */
+  /** Posto, graduação ou cargo (ex.: "General de Exército", "Major", "Desembargador"). */
   rank: string;
   /** Cargo/função exercido (ex.: "Comandante de Operações Terrestres"). */
   role: string;
-  /** Rótulo da seção. Aceita o rótulo ou o slug antigo (ex.: 'generais-brigada'). */
-  category: AutoridadeCategoryLabel;
+  /** Rótulo da seção (aceita rótulo, slug, posto ou nova seção válida). */
+  category: string;
   /**
    * Posição por antiguidade dentro da seção. Opcional: quando ausente num
    * item novo, o apply usa maxOrder + 1 (fim da seção, como na tela).
@@ -328,27 +315,14 @@ export function normalizeCompareKey(value: string): string {
 }
 
 /**
- * Normaliza uma categoria informada (rótulo ou slug antigo) para o rótulo
- * da seção. Rótulo desconhecido (categoria personalizada da tela) → null:
- * a API só cria em seções conhecidas.
+ * Normaliza uma categoria informada (rótulo, slug, posto ou nova seção válida)
+ * para o rótulo canônico da seção. Quando `value` estiver vazio e `rank` for
+ * informado, deriva automaticamente a seção hierárquica do posto/graduação.
+ * Rejeita apenas valores vazios, proibidos ("comandantes-om", "Generais"
+ * ambíguo) ou acima do limite de tamanho.
  */
-export function normalizeCategory(value: string): AutoridadeCategoryLabel | null {
-  const key = normalizeCompareKey(value);
-  for (const label of AUTORIDADE_CATEGORY_LABELS) {
-    if (normalizeCompareKey(label) === key) return label;
-  }
-  const legacySlugs: Record<string, AutoridadeCategoryLabel> = {
-    'generais exercito': 'Generais de Exército',
-    'generais exercito veteranos': 'Generais de Exército Veteranos',
-    'generais divisao': 'Generais de Divisão',
-    'generais divisao veteranos': 'Generais de Divisão Veteranos',
-    'generais brigada': 'Generais de Brigada',
-    'generais brigada veteranos': 'Generais de Brigada Veteranos',
-    'coroneis': 'Coronéis',
-    'tenentes coroneis': 'Tenentes-Coronéis',
-    'civis judiciario seguranca': 'Autoridades Civis, Judiciário e Segurança Pública',
-  };
-  return legacySlugs[key] ?? null;
+export function normalizeCategory(value: string, rank?: string): string | null {
+  return resolveAutoridadeCategory(value, rank);
 }
 
 type DuplicateCandidate = {
@@ -478,17 +452,17 @@ export function validateAutoridadeInput(
     };
   }
 
-  const category = normalizeCategory(asTrimmedString(body.category));
-  if (!category) {
-    return {
-      ok: false,
-      error: `Categoria inválida para ${name}: use uma das seções da nominata (${AUTORIDADE_CATEGORY_LABELS.join(', ')}) ou o slug correspondente.`,
-    };
-  }
-
   const rank = asTrimmedString(body.rank);
   if (rank.length > MAX_RANK) {
     return { ok: false, error: `Posto/cargo inválido (máximo ${MAX_RANK} caracteres).` };
+  }
+
+  const category = normalizeCategory(asTrimmedString(body.category), rank);
+  if (!category) {
+    return {
+      ok: false,
+      error: `Categoria inválida para ${name}: informe uma seção válida (1-${AUTORIDADES_LIMITS.CATEGORY_MAX} caracteres) ou um posto/graduação reconhecido.`,
+    };
   }
 
   let order: number | undefined;
@@ -841,11 +815,8 @@ export async function listAutoridades(options?: {
   if (options?.category !== undefined) {
     const filterCategory = options.category;
     const wanted = normalizeCategory(filterCategory);
-    records = records.filter((r) =>
-      wanted !== null
-        ? r.category === wanted
-        : normalizeCompareKey(r.category) === normalizeCompareKey(filterCategory)
-    );
+    const wantedKey = normalizeCompareKey(wanted ?? filterCategory);
+    records = records.filter((r) => normalizeCompareKey(r.category) === wantedKey);
   }
 
   records.sort(compareAutoridadesForDisplay);

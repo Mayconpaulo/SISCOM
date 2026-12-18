@@ -318,13 +318,20 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
     );
   }
 
+  const hasRightSidebar = Boolean(rightSidebar);
+
   return (
-    <main className="workspace-split-container flex-1 w-full flex flex-col lg:flex-row lg:h-full lg:min-h-0 lg:overflow-hidden print-wrapper">
+    <main
+      data-studio-layout={hasRightSidebar ? 'three-col' : 'two-col'}
+      className={`workspace-split-container ${
+        hasRightSidebar ? 'siscom-studio-3col' : 'siscom-studio-2col'
+      } flex-1 w-full flex flex-col lg:flex-row lg:h-full lg:min-h-0 lg:overflow-hidden print-wrapper`}
+    >
       {/* Left Fixed Sidebar (Model & Structure Settings) */}
       <aside
         data-siscom-scrub-panel="true"
         data-siscom-scrub-mode="stacked"
-        className={`no-print w-full ${sidebarWidthClass} shrink-0 p-3.5 sm:p-5 lg:p-4 lg:pb-8 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:border-r lg:border-white/[0.11] siscom-liquid-sidebar`}
+        className={`no-print w-full ${sidebarWidthClass} shrink-0 p-3.5 sm:p-5 lg:pl-2.5 lg:pr-1 lg:py-2 lg:pb-6 lg:h-full lg:overflow-y-auto lg:overscroll-contain siscom-liquid-sidebar siscom-studio-left`}
       >
         {sidebar}
       </aside>
@@ -332,11 +339,11 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
       {/* Center Full-Height Document / Preview Canvas (Nothing Above, Nothing Below) */}
       <section
         data-siscom-scrub-preview="true"
-        className="workspace-split-container flex-1 min-w-0 flex flex-col lg:h-full lg:min-h-0 lg:overflow-hidden print-wrapper order-3 lg:order-2"
+        className="workspace-split-container siscom-studio-center flex-1 min-w-0 flex flex-col lg:h-full lg:min-h-0 lg:overflow-hidden print-wrapper order-3 lg:order-2"
       >
         <div
           ref={setMergedContentRef}
-          className={`workspace-scroll-pane flex-1 min-h-0 lg:overflow-y-auto lg:overscroll-contain px-3.5 sm:px-5 py-4 sm:py-5 pb-24 lg:pb-8 print-wrapper ${contentClassName}`}
+          className={`workspace-scroll-pane flex-1 min-h-0 lg:overflow-y-auto lg:overscroll-contain px-3.5 sm:px-5 py-4 sm:py-5 pb-24 lg:px-1 lg:py-2 lg:pb-6 print-wrapper ${contentClassName}`}
         >
           <TabletCanvasBoundsContext.Provider value={null}>
             {children}
@@ -349,7 +356,7 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
         <aside
           data-siscom-scrub-panel="true"
           data-siscom-scrub-mode="stacked"
-          className={`no-print w-full ${rightSidebarWidthClass} shrink-0 px-3.5 sm:px-5 pb-3.5 sm:pb-5 lg:p-4 lg:pb-24 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:border-l lg:border-white/[0.11] siscom-liquid-sidebar-right order-2 lg:order-3`}
+          className={`no-print w-full ${rightSidebarWidthClass} shrink-0 px-3.5 sm:px-5 pb-3.5 sm:pb-5 lg:pl-1 lg:pr-2.5 lg:py-2 lg:pb-20 lg:h-full lg:overflow-y-auto lg:overscroll-contain siscom-liquid-sidebar-right siscom-studio-right order-2 lg:order-3`}
         >
           {rightSidebar}
         </aside>

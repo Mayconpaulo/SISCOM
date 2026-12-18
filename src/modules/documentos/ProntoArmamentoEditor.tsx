@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
@@ -37,7 +37,11 @@ import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
 } from '../../shared/WorkspaceSplitLayout';
-import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
+import {
+  deliverPdfBlob,
+  waitForNextPaint,
+  type PdfDeliveryMode,
+} from '../../shared/nativeShare';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import {
   TabletRibbonButton,
@@ -75,6 +79,25 @@ const PortraitA4FitStage: React.FC<{
   children: React.ReactNode;
 }> = ({ zoom, padTopMm, padXMm, padBottomMm, fontFamily, children }) => {
   const tabletBounds = useTabletCanvasBounds();
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageWidth, setStageWidth] = useState<number>(0);
+
+  useEffect(() => {
+    if (tabletBounds) return;
+    const el = stageRef.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.clientWidth > 0) setStageWidth(el.clientWidth);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [tabletBounds]);
 
   if (tabletBounds && tabletBounds.width > 0 && tabletBounds.height > 0) {
     const fitScale = Math.max(
@@ -112,20 +135,36 @@ const PortraitA4FitStage: React.FC<{
     );
   }
 
+  const baseFitScale =
+    stageWidth > 0
+      ? Math.min(1, Math.max(0.28, (stageWidth - 4) / PORTRAIT_A4_W_PX))
+      : 1;
+  const effectiveScale = baseFitScale * (zoom / 100);
+  const boxW = Math.round(PORTRAIT_A4_W_PX * effectiveScale);
+  const boxH = Math.round(PORTRAIT_A4_H_PX * effectiveScale);
+
   return (
-    <div className="w-full overflow-x-auto pb-6 flex justify-center print-wrapper">
+    <div
+      ref={stageRef}
+      className="w-full overflow-x-auto pb-6 flex justify-center print-wrapper"
+    >
       <div
-        style={{
-          width: `${PORTRAIT_A4_W_MM}mm`,
-          height: `${PORTRAIT_A4_H_MM}mm`,
-          padding: `${padTopMm}mm ${padXMm}mm ${padBottomMm}mm ${padXMm}mm`,
-          transform: zoom !== 100 ? `scale(${zoom / 100})` : undefined,
-          transformOrigin: 'top center',
-          fontFamily: `"${fontFamily}", "Times New Roman", serif`,
-        }}
-        className="print-a4-portrait bg-white text-black shadow-2xl border border-white/15 box-border flex flex-col shrink-0"
+        style={{ width: `${boxW}px`, height: `${boxH}px` }}
+        className="print-zoom-reset relative overflow-hidden shrink-0"
       >
-        {children}
+        <div
+          style={{
+            width: `${PORTRAIT_A4_W_MM}mm`,
+            height: `${PORTRAIT_A4_H_MM}mm`,
+            padding: `${padTopMm}mm ${padXMm}mm ${padBottomMm}mm ${padXMm}mm`,
+            transform: effectiveScale !== 1 ? `scale(${effectiveScale})` : undefined,
+            transformOrigin: 'top left',
+            fontFamily: `"${fontFamily}", "Times New Roman", serif`,
+          }}
+          className="print-a4-portrait bg-white text-black shadow-2xl border border-white/15 box-border flex flex-col shrink-0"
+        >
+          {children}
+        </div>
       </div>
     </div>
   );
@@ -174,6 +213,9 @@ export const ProntoArmamentoEditor: React.FC<ProntoArmamentoEditorProps> = ({
     setExporting(delivery === 'share' ? 'share' : 'pdf');
     setNotice(null);
     try {
+      if (delivery === 'download') {
+        await waitForNextPaint();
+      }
       const blob = await generateProntoArmamentoPdfBlob(doc);
       const slug =
         doc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48) || 'pronto-armamento';
@@ -189,8 +231,10 @@ export const ProntoArmamentoEditor: React.FC<ProntoArmamentoEditorProps> = ({
           summary: `${delivery === 'share' ? 'Compartilhou' : 'Exportou'} PDF do documento: ${doc.title}`,
         });
       }
+      return result;
     } catch {
       setNotice('Erro ao gerar PDF.');
+      return false;
     } finally {
       setExporting(null);
     }

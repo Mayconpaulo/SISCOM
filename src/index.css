@@ -275,14 +275,55 @@
 }
 
 @media (min-width: 1024px) {
-  .siscom-liquid-sidebar {
-    background: linear-gradient(180deg, rgba(11, 15, 13, 0.66) 0%, rgba(7, 10, 9, 0.74) 100%);
-    box-shadow: inset -1px 0 0 rgba(226, 232, 229, 0.08);
+  .siscom-liquid-sidebar,
+  .siscom-liquid-sidebar-right {
+    background: transparent;
+    box-shadow: none;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(207, 166, 86, 0.22) transparent;
   }
 
-  .siscom-liquid-sidebar-right {
-    background: linear-gradient(180deg, rgba(11, 15, 13, 0.66) 0%, rgba(7, 10, 9, 0.74) 100%);
-    box-shadow: inset 1px 0 0 rgba(226, 232, 229, 0.08);
+  .siscom-liquid-sidebar::-webkit-scrollbar,
+  .siscom-liquid-sidebar-right::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+
+  .siscom-liquid-sidebar::-webkit-scrollbar-thumb,
+  .siscom-liquid-sidebar-right::-webkit-scrollbar-thumb {
+    background: rgba(207, 166, 86, 0.22);
+    border-radius: 9999px;
+  }
+
+  .siscom-liquid-sidebar::-webkit-scrollbar-track,
+  .siscom-liquid-sidebar-right::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  /* Desktop 3-column studio: symmetric wider left & right tool panels, centered & slightly tighter sheet, zero margins between columns */
+  .siscom-studio-3col > .siscom-studio-left,
+  .siscom-studio-3col > .siscom-studio-right {
+    width: clamp(276px, 28vw, 355px) !important;
+  }
+
+  /* Compact vertical rhythm inside wider desktop sidebars to minimize scrolling while keeping >= 40px controls */
+  .siscom-studio-3col > .siscom-studio-left .siscom-liquid-subcard,
+  .siscom-studio-3col > .siscom-studio-right .siscom-liquid-subcard {
+    padding: 0.6875rem 0.8125rem;
+  }
+
+  .siscom-studio-3col > .siscom-studio-left > div.space-y-5 > :not(:first-child),
+  .siscom-studio-3col > .siscom-studio-right > div.space-y-5 > :not(:first-child),
+  .siscom-studio-3col > .siscom-studio-left > div.space-y-4 > :not(:first-child),
+  .siscom-studio-3col > .siscom-studio-right > div.space-y-4 > :not(:first-child) {
+    margin-top: 0.625rem;
+  }
+}
+
+@media (min-width: 1280px) {
+  .siscom-studio-3col > .siscom-studio-left,
+  .siscom-studio-3col > .siscom-studio-right {
+    width: clamp(360px, 30vw, 610px) !important;
   }
 }
 

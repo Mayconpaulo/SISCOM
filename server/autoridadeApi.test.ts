@@ -160,7 +160,46 @@ console.log('validação:');
   check('sourceUrl https aceita', httpsUrl.ok === true);
 
   const badCategory = validateAutoridadeInput(baseInput({ category: 'Generais' as never }));
-  check('categoria inexistente → erro', !badCategory.ok);
+  check('categoria ambígua "Generais" → erro', !badCategory.ok);
+
+  const majorSection = validateAutoridadeInput(
+    baseInput({ rank: 'Major', category: 'Majores' })
+  );
+  check(
+    'nova seção "Majores" aceita',
+    majorSection.ok === true && (majorSection.ok ? majorSection.input.category : '') === 'Majores'
+  );
+
+  const capSlug = validateAutoridadeInput(
+    baseInput({ rank: 'Capitão', category: 'capitaes' })
+  );
+  check(
+    'slug "capitaes" aceito e normalizado para "Capitães"',
+    capSlug.ok === true && (capSlug.ok ? capSlug.input.category : '') === 'Capitães'
+  );
+
+  const autoFromRank = validateAutoridadeInput(
+    baseInput({ rank: '1º Tenente', category: '' })
+  );
+  check(
+    'categoria vazia derivada automaticamente do posto ("1º Tenente" → "Primeiros-Tenentes")',
+    autoFromRank.ok === true &&
+      (autoFromRank.ok ? autoFromRank.input.category : '') === 'Primeiros-Tenentes'
+  );
+
+  const customSection = validateAutoridadeInput(
+    baseInput({ rank: 'Adido Militar', category: 'Adidos Militares' })
+  );
+  check(
+    'seção personalizada válida aceita',
+    customSection.ok === true &&
+      (customSection.ok ? customSection.input.category : '') === 'Adidos Militares'
+  );
+
+  const tooLongCategory = validateAutoridadeInput(
+    baseInput({ category: 'A'.repeat(121) })
+  );
+  check('categoria acima de 120 caracteres → erro', !tooLongCategory.ok);
 
   const badOrder = validateAutoridadeInput(baseInput({ order: 0 }));
   check('order 0 → erro', !badOrder.ok);
@@ -179,7 +218,7 @@ console.log('validação:');
 }
 
 // ---------------------------------------------------------------------------
-// Categorias (rótulos do Maycon + slugs antigos)
+// Categorias (rótulos hierárquicos + slugs + novas seções)
 // ---------------------------------------------------------------------------
 console.log('categorias:');
 {
@@ -192,15 +231,31 @@ console.log('categorias:');
     normalizeCategory('coroneis') === 'Coronéis'
   );
   check(
+    'slug "majores" normaliza para "Majores"',
+    normalizeCategory('majores') === 'Majores'
+  );
+  check(
+    'slug "capitaes" normaliza para "Capitães"',
+    normalizeCategory('capitaes') === 'Capitães'
+  );
+  check(
+    'variante "1º Tenentes" normaliza para "Primeiros-Tenentes"',
+    normalizeCategory('1º Tenentes') === 'Primeiros-Tenentes'
+  );
+  check(
     'slug "civis-judiciario-seguranca" normaliza para o rótulo civil',
     normalizeCategory('civis-judiciario-seguranca') === 'Autoridades Civis, Judiciário e Segurança Pública'
   );
-  check('categoria desconhecida → null', normalizeCategory('Generais') === null);
+  check('categoria ambígua "Generais" → null', normalizeCategory('Generais') === null);
+  check('categoria proibida "comandantes-om" → null', normalizeCategory('comandantes-om') === null);
+  check('nova seção personalizada válida aceita', normalizeCategory('Corpo Diplomático') === 'Corpo Diplomático');
   check(
-    '9 seções conhecidas (7 do Maycon + Coronéis + Tenentes-Coronéis)',
-    AUTORIDADE_CATEGORY_LABELS.length === 9 &&
-      AUTORIDADE_CATEGORY_LABELS.includes('Coronéis') &&
+    'seções hierárquicas incluem Generais, Coronéis, Tenentes-Coronéis, Majores, Capitães e nunca Comandantes de OM',
+    AUTORIDADE_CATEGORY_LABELS.includes('Coronéis') &&
       AUTORIDADE_CATEGORY_LABELS.includes('Tenentes-Coronéis') &&
+      AUTORIDADE_CATEGORY_LABELS.includes('Majores') &&
+      AUTORIDADE_CATEGORY_LABELS.includes('Capitães') &&
+      AUTORIDADE_CATEGORY_LABELS.includes('Primeiros-Tenentes') &&
       !AUTORIDADE_CATEGORY_LABELS.includes('Comandantes de OM' as never)
   );
 }
@@ -287,6 +342,15 @@ console.log('categoriaPorPosto:');
   check("Gen Bda → 'Generais de Brigada'", categoriaPorPosto('Gen Bda') === 'Generais de Brigada');
   check("Cel → 'Coronéis'", categoriaPorPosto('Cel') === 'Coronéis');
   check("TC → 'Tenentes-Coronéis'", categoriaPorPosto('TC') === 'Tenentes-Coronéis');
+  check("Major → 'Majores'", categoriaPorPosto('Major') === 'Majores');
+  check("Maj → 'Majores'", categoriaPorPosto('Maj') === 'Majores');
+  check("Capitão → 'Capitães'", categoriaPorPosto('Capitão') === 'Capitães');
+  check("Cap → 'Capitães'", categoriaPorPosto('Cap') === 'Capitães');
+  check("1º Ten → 'Primeiros-Tenentes'", categoriaPorPosto('1º Ten') === 'Primeiros-Tenentes');
+  check("2º Tenente → 'Segundos-Tenentes'", categoriaPorPosto('2º Tenente') === 'Segundos-Tenentes');
+  check("Subtenente → 'Subtenentes'", categoriaPorPosto('Subtenente') === 'Subtenentes');
+  check("Major-Brigadeiro do Ar → 'Generais de Divisão' (não Majores)", categoriaPorPosto('Major-Brigadeiro do Ar') === 'Generais de Divisão');
+  check("Tenente Brigadeiro do Ar → 'Generais de Exército' (não Tenentes)", categoriaPorPosto('Tenente Brigadeiro do Ar') === 'Generais de Exército');
   check(
     "'General de Brigada' (extenso) → 'Generais de Brigada'",
     categoriaPorPosto('General de Brigada') === 'Generais de Brigada'
@@ -295,7 +359,7 @@ console.log('categoriaPorPosto:');
     "'Tenente-Coronel' (extenso) → 'Tenentes-Coronéis'",
     categoriaPorPosto('Tenente-Coronel') === 'Tenentes-Coronéis'
   );
-  check("posto desconhecido → null (sem espelho)", categoriaPorPosto('Major') === null);
+  check("posto desconhecido → null (sem espelho)", categoriaPorPosto('Assessor Especial') === null);
   check("posto vazio → null", categoriaPorPosto('') === null);
 }
 
@@ -353,6 +417,28 @@ console.log('ordenação:');
     'ordem: categoria, depois order (null por último), depois nome',
     list.map((r) => r.id).join(',') === 'b,c,a,e,d'
   );
+
+  const hierarchyList = [
+    baseRecord({ id: 'civ', name: 'CIVIL', category: 'Autoridades Civis, Judiciário e Segurança Pública', order: 80 }),
+    baseRecord({ id: 'cap', name: 'CAPITAO', category: 'Capitães', order: 99 }),
+    baseRecord({ id: 'gen', name: 'GENERAL', category: 'Generais de Brigada Veteranos', order: 75 }),
+    baseRecord({ id: 'maj', name: 'MAJOR', category: 'Majores', order: 98 }),
+    baseRecord({ id: 'tc', name: 'TEN CEL', category: 'Tenentes-Coronéis', order: 97 }),
+    baseRecord({ id: 'cel', name: 'CORONEL', category: 'Coronéis', order: 96 }),
+    baseRecord({ id: 'ten', name: 'TENENTE', category: 'Primeiros-Tenentes', order: 100 }),
+  ].sort(compareAutoridadesForDisplay);
+  check(
+    'ordem hierárquica: Gen Bda Vet → Coronéis → Tenentes-Coronéis → Majores → Capitães → Primeiros-Tenentes → Civis',
+    hierarchyList.map((r) => r.id).join(',') === 'gen,cel,tc,maj,cap,ten,civ'
+  );
+
+  const defaultsSorted = DEFAULT_AUTORIDADES_ENTRIES.map(toRecordFromDefault).sort(
+    compareAutoridadesForDisplay
+  );
+  check(
+    '96 padrões mantêm ordem e ids 100% inalterados',
+    defaultsSorted.every((rec, idx) => rec.id === DEFAULT_AUTORIDADES_ENTRIES[idx].id)
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -402,9 +488,17 @@ console.log('espelho (mergeOmCommandersIntoAutoridades):');
     tcMirror !== null && tcMirror.category === 'Tenentes-Coronéis'
   );
 
+  const majMirror = toMirroredAutoridadeRecord(
+    baseCommander({ id: 'cmd_teste_4', fullName: 'Beltrano da Silva', rank: 'Major', omName: '1ª Cia Com' })
+  );
   check(
-    'posto sem seção conhecida → sem espelho (null)',
-    toMirroredAutoridadeRecord(baseCommander({ rank: 'Major' })) === null
+    "espelho Major: seção 'Majores'",
+    majMirror !== null && majMirror.category === 'Majores'
+  );
+
+  check(
+    'posto desconhecido → sem espelho (null)',
+    toMirroredAutoridadeRecord(baseCommander({ rank: 'Assessor Especial' })) === null
   );
 
   const merged = mergeOmCommandersIntoAutoridades(

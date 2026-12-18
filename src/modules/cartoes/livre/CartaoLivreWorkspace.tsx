@@ -29,7 +29,11 @@ import { useAuth } from '../../../core/auth/AuthContext';
 import { getSecureVaultItem, setSecureVaultItem } from '../../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../../shared/PinchZoomSheetFrame';
 import { ProportionalDimensionSlider } from '../../../shared/ProportionalDimensionSlider';
-import { deliverPdfBlob, type PdfDeliveryMode } from '../../../shared/nativeShare';
+import {
+  deliverPdfBlob,
+  waitForNextPaint,
+  type PdfDeliveryMode,
+} from '../../../shared/nativeShare';
 import {
   TabletRibbonButton,
   TabletRibbonDivider,
@@ -391,6 +395,9 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
       }
       setStatusNotice(null);
       try {
+        if (delivery === 'download') {
+          await waitForNextPaint();
+        }
         const blob = await generateCartaoLivreA4PdfBlob(effectiveCardConfig);
         const filename = `${getExportBaseName()}-a4.pdf`;
         const result = await deliverPdfBlob(
@@ -405,11 +412,13 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
             text: 'PDF baixado (compartilhamento nativo indisponível neste navegador).',
           });
         }
+        return result;
       } catch (err) {
         setStatusNotice({
           tone: 'error',
           text: err instanceof Error ? err.message : 'Erro ao gerar PDF.',
         });
+        return false;
       } finally {
         setIsExportingPdf(false);
         setIsSharingPdf(false);
@@ -425,13 +434,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
     setIsExportingA4Png(true);
     setStatusNotice(null);
     try {
+      await waitForNextPaint();
       const blob = await generateCartaoLivreA4PngBlob(effectiveCardConfig);
       triggerBlobDownload(blob, `${getExportBaseName()}-a4.png`);
+      return true;
     } catch (err) {
       setStatusNotice({
         tone: 'error',
         text: err instanceof Error ? err.message : 'Erro ao gerar PNG da folha.',
       });
+      return false;
     } finally {
       setIsExportingA4Png(false);
     }
@@ -441,13 +453,16 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
     setIsExportingSinglePng(true);
     setStatusNotice(null);
     try {
+      await waitForNextPaint();
       const blob = await generateCartaoLivreSinglePngBlob(effectiveCardConfig);
       triggerBlobDownload(blob, `${getExportBaseName()}.png`);
+      return true;
     } catch (err) {
       setStatusNotice({
         tone: 'error',
         text: err instanceof Error ? err.message : 'Erro ao gerar PNG do cartão.',
       });
+      return false;
     } finally {
       setIsExportingSinglePng(false);
     }

@@ -27,7 +27,11 @@ import { logActivity } from '../../../core/audit/activityLogger';
 import { getSecureVaultItem, setSecureVaultItem } from '../../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../../shared/PinchZoomSheetFrame';
 import { ProportionalDimensionSlider } from '../../../shared/ProportionalDimensionSlider';
-import { deliverPdfBlob, type PdfDeliveryMode } from '../../../shared/nativeShare';
+import {
+  deliverPdfBlob,
+  waitForNextPaint,
+  type PdfDeliveryMode,
+} from '../../../shared/nativeShare';
 import {
   TabletRibbonButton,
   TabletRibbonDivider,
@@ -1130,6 +1134,9 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
     setPdfDeliveryMode(delivery);
     setPdfProgress({ current: 0, total: totalPages });
     try {
+      if (delivery === 'download') {
+        await waitForNextPaint();
+      }
       const blob = await generatePromocaoMultiPagePdfBlob(config, (current, total) => {
         setPdfProgress({ current, total });
       });
@@ -1152,8 +1159,10 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
           detail: config.includeSignature ? 'Com assinatura digital' : 'Sem assinatura',
         });
       }
+      return result;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar PDF.');
+      return false;
     } finally {
       setPdfProgress(null);
       setPdfDeliveryMode(null);
@@ -1167,6 +1176,7 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
     setErrorMsg(null);
     setIsExportingPng(true);
     try {
+      await waitForNextPaint();
       const blob = await generatePromocaoA4PngBlob(config, activePageCards);
       triggerDownload(blob, `cartoes-promocao-folha-${safePageIndex + 1}-a4.png`);
       void logActivity({
@@ -1174,8 +1184,10 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
         action: 'export_promocao_png_a4',
         summary: `Exportou folha A4 #${safePageIndex + 1} de promoção (PNG)`,
       });
+      return true;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar PNG da folha.');
+      return false;
     } finally {
       setIsExportingPng(false);
     }
@@ -1185,6 +1197,7 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
     setErrorMsg(null);
     setIsExportingSinglePng(true);
     try {
+      await waitForNextPaint();
       const blob = await generatePromocaoSinglePngBlob(config, selectedCard);
       const slug = sanitizeSlug(selectedRecipientInfo.fullText) || 'militar';
       triggerDownload(blob, `cartao-promocao-${slug}.png`);
@@ -1193,18 +1206,21 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
         action: 'export_promocao_png_single',
         summary: `Exportou cartão individual de promoção: ${selectedRecipientInfo.fullText}`,
       });
+      return true;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar PNG individual.');
+      return false;
     } finally {
       setIsExportingSinglePng(false);
     }
   };
 
   const handleDownloadAllZip = async () => {
-    if (config.cards.length === 0) return;
+    if (config.cards.length === 0) return false;
     setErrorMsg(null);
     setZipProgress({ current: 0, total: config.cards.length });
     try {
+      await waitForNextPaint();
       const blob = await generatePromocaoIndividualZipBlob(config, (current, total) => {
         setZipProgress({ current, total });
       });
@@ -1214,8 +1230,10 @@ export const PromocaoCardWorkspace: React.FC<PromocaoCardWorkspaceProps> = ({
         action: 'export_promocao_zip',
         summary: `Exportou ZIP com ${config.cards.length} cartões individuais de promoção`,
       });
+      return true;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao gerar ZIP.');
+      return false;
     } finally {
       setZipProgress(null);
     }

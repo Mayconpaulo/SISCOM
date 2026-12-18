@@ -9,7 +9,6 @@ import {
   type ServerlessResponse,
 } from '../../server/biApiCore.js';
 import {
-  AUTORIDADE_CATEGORY_LABELS,
   isServiceAccountNotConfiguredError,
   listAutoridades,
   normalizeCategory,
@@ -19,10 +18,10 @@ import {
  * GET /api/autoridades[?category=...]
  * Lista as autoridades do SISCOM (coleções do Maycon:
  * `autoridades_config` + `autoridades_entries`), ordenadas por
- * categoria, order e nome — igual à tela. Enquanto o Firestore não foi
- * inicializado, devolve os 96 padrões do código (origem 'defaults').
- * Inclui os espelhos de comandantes de OM (cobertura por posto).
- * O parâmetro category aceita o rótulo da seção ou o slug antigo.
+ * categoria (ordem hierárquica), order e nome — igual à tela. Enquanto o
+ * Firestore não foi inicializado, devolve os 96 padrões do código (origem
+ * 'defaults'). Inclui os espelhos de comandantes de OM (cobertura por posto).
+ * O parâmetro category aceita o rótulo da seção, o slug ou novas seções válidas.
  * Autenticação: cabeçalho X-Siscom-Api-Key (a mesma chave da API de
  * Comandantes — ver server/commanderApiAuth.ts).
  */
@@ -57,7 +56,7 @@ export default async function handler(
     const normalized = normalizeCategory(value);
     if (normalized === null) {
       sendJson(res, 400, {
-        error: `Parâmetro category inválido: use uma das seções (${AUTORIDADE_CATEGORY_LABELS.join(', ')}) ou o slug correspondente.`,
+        error: 'Parâmetro category inválido: informe uma seção válida da nominata ou o slug correspondente.',
       });
       return;
     }

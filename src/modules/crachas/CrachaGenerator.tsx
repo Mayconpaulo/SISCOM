@@ -53,7 +53,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
 import { PinchZoomSheetFrame } from '../../shared/PinchZoomSheetFrame';
 import { ProportionalDimensionSlider } from '../../shared/ProportionalDimensionSlider';
-import { deliverPdfBlob, type PdfDeliveryMode } from '../../shared/nativeShare';
+import {
+  deliverPdfBlob,
+  waitForNextPaint,
+  type PdfDeliveryMode,
+} from '../../shared/nativeShare';
 import {
   WorkspaceSplitLayout,
   type TabletWorkspaceDrawer,
@@ -1177,6 +1181,9 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
     setExporting(delivery === 'share' ? 'share' : 'pdf');
     setNotice(null);
     try {
+      if (delivery === 'download') {
+        await waitForNextPaint();
+      }
       const blob = await generateCrachasPdfBlob(config);
       const filename = `crachas-${config.mode}-${config.perPage}x-${config.sidedness}.pdf`;
       const result = await deliverPdfBlob(
@@ -1196,8 +1203,10 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
           detail: `Modelo: ${config.mode === 'identificacao' ? 'Identificação' : 'RP'}`,
         });
       }
+      return result;
     } catch {
       setNotice('Erro ao gerar PDF.');
+      return false;
     } finally {
       setExporting(null);
     }
@@ -1217,6 +1226,7 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
     setExporting('png');
     setNotice(null);
     try {
+      await waitForNextPaint();
       for (let pageIdx = 0; pageIdx < layout.pages.length; pageIdx++) {
         const blob = await generateCrachaPngBlob(config, pageIdx);
         const url = URL.createObjectURL(blob);
@@ -1233,8 +1243,10 @@ export const CrachaGenerator: React.FC<CrachaGeneratorProps> = ({ externalDownlo
         summary: `Exportou PNG de ${config.perPage} crachá(s)`,
         detail: `Modelo: ${config.mode === 'identificacao' ? 'Identificação' : 'RP'}`,
       });
+      return true;
     } catch {
       setNotice('Erro ao gerar PNG.');
+      return false;
     } finally {
       setExporting(null);
     }

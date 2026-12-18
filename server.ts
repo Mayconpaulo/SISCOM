@@ -697,8 +697,7 @@ async function startServer() {
   app.get('/api/autoridades', verifyCommanderApiKeyMiddleware, async (req, res) => {
     setNoStoreHeaders(res);
     try {
-      const { AUTORIDADE_CATEGORY_LABELS, listAutoridades, isServiceAccountNotConfiguredError, normalizeCategory } =
-        await getAutoridadeApiModule();
+      const { listAutoridades, normalizeCategory } = await getAutoridadeApiModule();
       const rawCategory = req.query.category;
       let category: string | undefined;
       if (rawCategory !== undefined) {
@@ -706,7 +705,7 @@ async function startServer() {
         const normalized = typeof value === 'string' ? normalizeCategory(value) : null;
         if (normalized === null) {
           res.status(400).json({
-            error: `Parâmetro category inválido: use uma das seções (${AUTORIDADE_CATEGORY_LABELS.join(', ')}) ou o slug correspondente.`,
+            error: 'Parâmetro category inválido: informe uma seção válida da nominata ou o slug correspondente.',
           });
           return;
         }

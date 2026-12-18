@@ -407,7 +407,7 @@ export const RoteirosGenerator: React.FC = () => {
         const style = window.getComputedStyle(pane);
         const padX =
           (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-        const inner = Math.max(220, Math.floor(pane.clientWidth - padX - 8));
+        const inner = Math.max(220, Math.floor(pane.clientWidth - padX - 4));
         setStageAvailableWidth((prev) => (Math.abs(prev - inner) <= 1 ? prev : inner));
       } else if (typeof window !== 'undefined') {
         const fallback = Math.max(220, Math.floor(window.innerWidth - 28));
@@ -3899,7 +3899,7 @@ export const RoteirosGenerator: React.FC = () => {
   const activeSheetCount = viewMode === 'comandante' ? commanderPages.length : pages.length;
 
   const leftSidebarContent = (
-    <div className="p-3.5 space-y-3.5">
+    <div className="p-3.5 lg:p-1 space-y-3.5 lg:space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <BookOpen className="w-4 h-4 text-[#D8B870] shrink-0" />
@@ -4411,7 +4411,7 @@ export const RoteirosGenerator: React.FC = () => {
   );
 
   const rightSidebarContent = (
-    <div className="p-3.5">
+    <div className="p-3.5 lg:p-1">
       {viewMode === 'comandante' ? renderCommanderRightPanelBody() : renderStylePanelBody()}
     </div>
   );
