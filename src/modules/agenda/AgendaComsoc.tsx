@@ -13,6 +13,7 @@ import {
   CloudUpload,
   Copy,
   ExternalLink,
+  FileText,
   History,
   Layers,
   Lock,
@@ -62,6 +63,7 @@ import {
   ScopeBadge,
 } from './AgendaEventModal';
 import { AgendaAttachmentPreviewModal } from './AgendaAttachmentPreviewModal';
+import { AgendaEventDetailModal } from './AgendaEventDetailModal';
 import { hasSiscomOnlyAttachments, isSiscomAttachmentUrl } from './agendaAttachments';
 import { AgendaTriageDeck } from './AgendaTriageDeck';
 import {
@@ -317,7 +319,13 @@ export function AgendaComsoc() {
   const [modalError, setModalError] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingGoogleConfirmation | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [viewingEventId, setViewingEventId] = useState<string | null>(null);
   const [previewAttachment, setPreviewAttachment] = useState<GoogleEventAttachment | null>(null);
+
+  const viewingEvent = useMemo(
+    () => (viewingEventId ? events.find((e) => e.id === viewingEventId) ?? null : null),
+    [events, viewingEventId]
+  );
 
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -1332,9 +1340,19 @@ export function AgendaComsoc() {
     return (
       <motion.article
         key={ev.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => setViewingEventId(ev.id)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setViewingEventId(ev.id);
+          }
+        }}
         whileHover={{ y: -1 }}
         transition={{ duration: 0.14 }}
-        className="rounded-xl border border-white/[0.11] bg-[#0E1612]/58 backdrop-blur-md p-3.5 sm:p-4 space-y-2.5 transition-colors hover:border-white/[0.22] shadow-[inset_0_1px_0_rgba(255,250,236,0.1)]"
+        aria-label={`Consultar detalhes de ${ev.title}`}
+        className="rounded-xl border border-white/[0.11] bg-[#0E1612]/58 backdrop-blur-md p-3.5 sm:p-4 space-y-2.5 transition-colors hover:border-[#C9A961]/42 hover:bg-[#121D18]/70 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A961]/60 shadow-[inset_0_1px_0_rgba(255,250,236,0.1)]"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1.5">
@@ -1403,6 +1421,7 @@ export function AgendaComsoc() {
                 href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ev.location)}`}
                 target="_blank"
                 rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
                 className="inline-flex items-center gap-1.5 min-w-0 hover:text-[#E5C17B] transition-colors"
                 title="Abrir endereço no Google Maps"
               >
@@ -1426,6 +1445,7 @@ export function AgendaComsoc() {
                 href={ev.meetLink}
                 target="_blank"
                 rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
                 className="inline-flex items-center gap-1 text-[11.5px] text-[#93B7D8] hover:underline"
               >
                 <Video className="w-3.5 h-3.5" />
@@ -1443,7 +1463,10 @@ export function AgendaComsoc() {
                 <button
                   key={`${att.fileUrl}-${idx}`}
                   type="button"
-                  onClick={() => setPreviewAttachment(att)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPreviewAttachment(att);
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0B100E] px-2.5 py-1 text-[11px] text-[#C6D4CC] hover:border-[#C29B56]/45 hover:text-[#F4E6C4] transition-colors max-w-[230px] cursor-pointer"
                 >
                   <Paperclip className="w-3 h-3 text-[#C8A461] shrink-0" />
@@ -1455,6 +1478,7 @@ export function AgendaComsoc() {
                   href={att.fileUrl}
                   target="_blank"
                   rel="noreferrer"
+                  onClick={(e) => e.stopPropagation()}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0B100E] px-2.5 py-1 text-[11px] text-[#C6D4CC] hover:border-[#C29B56]/45 hover:text-[#F4E6C4] transition-colors max-w-[230px]"
                 >
                   <Paperclip className="w-3 h-3 text-[#C8A461] shrink-0" />
@@ -1465,14 +1489,24 @@ export function AgendaComsoc() {
           </div>
         )}
 
-        {!compact && ev.description && (
-          <p className="text-xs text-[#C6D4CC] whitespace-pre-wrap leading-relaxed border-t border-white/[0.07] pt-2">
-            {ev.description}
-          </p>
+        {ev.description?.trim() && (
+          compact ? (
+            <p className="flex items-start gap-1.5 text-[11.5px] text-[#B6C5BC] border-t border-white/[0.07] pt-2 leading-snug">
+              <FileText className="w-3.5 h-3.5 text-[#DFBC75]/80 shrink-0 mt-0.5" />
+              <span className="line-clamp-2 break-words">{ev.description.trim()}</span>
+            </p>
+          ) : (
+            <p className="text-xs text-[#C6D4CC] whitespace-pre-wrap leading-relaxed border-t border-white/[0.07] pt-2 line-clamp-4">
+              {ev.description}
+            </p>
+          )
         )}
 
         {/* Action footer: clear primary edit + 1-tap copy + discreet secondary/risk menu */}
-        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/[0.07]">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/[0.07]"
+        >
           <span className="text-[11px] text-[#7D8F85] truncate">
             Por {ev.createdByName}
           </span>
@@ -2208,11 +2242,18 @@ export function AgendaComsoc() {
                 const dayEvents = visibleEvents.filter((ev) => eventOverlapsDay(ev, day));
 
                 return (
-                  <button
+                  <div
                     key={key}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedDay(startOfDay(day))}
-                    className={`min-h-[84px] sm:min-h-[108px] p-1.5 sm:p-2 text-left flex flex-col gap-1 transition-colors cursor-pointer ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedDay(startOfDay(day));
+                      }
+                    }}
+                    className={`min-h-[84px] sm:min-h-[108px] p-1.5 sm:p-2 text-left flex flex-col gap-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#DFBC75]/75 ${
                       isSelected
                         ? 'bg-[#213A2D]/58 ring-1 ring-inset ring-[#C9A961]/65'
                         : isCurrentMonth
@@ -2250,14 +2291,21 @@ export function AgendaComsoc() {
                               ? 'bg-[#93B7D8]'
                               : 'bg-[#C8A461]';
                         return (
-                          <div
+                          <button
                             key={ev.id}
-                            className={`px-1.5 py-0.5 rounded text-[10px] leading-tight truncate flex items-center gap-1 ${
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedDay(startOfDay(day));
+                              setViewingEventId(ev.id);
+                            }}
+                            title={`Ver detalhes: ${ev.title}`}
+                            className={`w-full text-left px-1.5 py-0.5 rounded text-[10px] leading-tight truncate flex items-center gap-1 transition-colors cursor-pointer ${
                               scope === 'pending'
-                                ? 'bg-[#2B2210] text-[#F4E6C4] border border-[#E5C17B]/40'
+                                ? 'bg-[#2B2210] text-[#F4E6C4] border border-[#E5C17B]/40 hover:border-[#F4DDA6]/75 hover:bg-[#3A2D15]'
                                 : scope === 'general'
-                                  ? 'bg-[#1A242D] text-[#CDE0F2] border border-[#93B7D8]/25'
-                                  : 'bg-[#19231E] text-[#E4EAE6] border border-white/10'
+                                  ? 'bg-[#1A242D] text-[#CDE0F2] border border-[#93B7D8]/25 hover:border-[#93B7D8]/60 hover:bg-[#233341]'
+                                  : 'bg-[#19231E] text-[#E4EAE6] border border-white/10 hover:border-[#DFBC75]/55 hover:bg-[#22322A]'
                             }`}
                           >
                             <span
@@ -2267,7 +2315,7 @@ export function AgendaComsoc() {
                               style={customColor ? { backgroundColor: customColor } : undefined}
                             />
                             <span className="truncate">{ev.title}</span>
-                          </div>
+                          </button>
                         );
                       })}
                       {dayEvents.length > 3 && (
@@ -2276,7 +2324,7 @@ export function AgendaComsoc() {
                         </div>
                       )}
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -2342,8 +2390,8 @@ export function AgendaComsoc() {
                         <button
                           key={ev.id}
                           type="button"
-                          onClick={() => openEditModal(ev)}
-                          className={`w-full text-left rounded-lg border border-white/[0.12] border-l-[3px] ${defaultBorderClass} bg-black/28 hover:bg-white/[0.06] p-2 space-y-1 hover:border-white/25 cursor-pointer transition-colors`}
+                          onClick={() => setViewingEventId(ev.id)}
+                          className={`w-full text-left rounded-lg border border-white/[0.12] border-l-[3px] ${defaultBorderClass} bg-black/28 hover:bg-white/[0.06] p-2 space-y-1 hover:border-[#C9A961]/45 cursor-pointer transition-colors`}
                           style={customColor ? { borderLeftColor: customColor } : undefined}
                         >
                           <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-[#C8A461]">
@@ -2533,6 +2581,19 @@ export function AgendaComsoc() {
           }
         }}
         onSubmit={(values) => void handleFormSubmit(values)}
+      />
+
+      {/* Event Consultation Detail Card Modal */}
+      <AgendaEventDetailModal
+        event={viewingEvent}
+        linkedCalendarSummary={linkedCalendarSummary}
+        canSyncGoogle={Boolean(isAdmin && googleSession.connected)}
+        onClose={() => setViewingEventId(null)}
+        onEdit={(ev) => openEditModal(ev)}
+        onDelete={(ev) => handleRequestDeleteEvent(ev)}
+        onToggleScope={(ev) => void handleToggleEventScope(ev)}
+        onSyncGoogle={(ev) => handleRequestSyncEvent(ev)}
+        onPreviewAttachment={(att) => setPreviewAttachment(att)}
       />
 
       {/* In-app Photo / PDF Attachment Viewer */}

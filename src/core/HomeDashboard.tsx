@@ -32,11 +32,7 @@ import {
   FeatureModuleDefinition,
   preloadModule,
 } from '../modules/registry';
-import {
-  CREST_LAYOUT_TRANSITION,
-  MODULE_EXPAND_TRANSITION,
-  MODULE_LOCKUP_TRANSITION,
-} from '../shared/motion';
+import { CREST_LAYOUT_TRANSITION } from '../shared/motion';
 import { SiscomAlert } from '../shared/ui';
 import { useTabletPortrait } from '../shared/useTabletPortrait';
 import {
@@ -309,18 +305,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 aria-label="Configurações e Administração"
                 className="relative siscom-btn siscom-btn-gold !min-h-[44px] !w-[44px] sm:!min-h-[38px] sm:!w-[38px] !px-0 shrink-0"
               >
-                <motion.div
-                  layoutId="module-surface-admin"
-                  transition={MODULE_EXPAND_TRANSITION}
-                  className="absolute inset-0 rounded-xl pointer-events-none"
-                />
-                <motion.div
-                  layoutId="module-icon-admin"
-                  transition={MODULE_LOCKUP_TRANSITION}
-                  className="relative z-10 flex items-center justify-center"
-                >
+                <span className="relative z-10 flex items-center justify-center">
                   <Settings className="w-4 h-4" />
-                </motion.div>
+                </span>
               </button>
             )}
 
@@ -444,7 +431,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   onClick={() => onNavigate(latestDraft.card.id)}
                   onMouseEnter={() => preloadModule(latestDraft.card.id)}
                   onFocus={() => preloadModule(latestDraft.card.id)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#FFF2CE] bg-[#C9A961]/22 hover:bg-[#C9A961]/32 border border-[#DFBC75]/45 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold text-[#FFF2CE] bg-[#C9A961]/22 hover:bg-[#C9A961]/32 border border-[#DFBC75]/45 transition-colors cursor-pointer"
                 >
                   <span>Retomar</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -457,7 +444,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   }}
                   title="Dispensar aviso de rascunho"
                   aria-label="Dispensar aviso de rascunho"
-                  className="w-7 h-7 rounded-lg flex items-center justify-center text-[#94A69C] hover:text-[#EEF3EF] hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-[#94A69C] hover:text-[#EEF3EF] hover:bg-white/[0.08] transition-colors cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -530,21 +517,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       : 'flex-1 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 auto-rows-fr gap-2 sm:gap-2.5 lg:gap-3.5'
                   }
                 >
-                  <AnimatePresence mode="popLayout" initial={false}>
+                  <AnimatePresence mode="popLayout">
                     {filteredCards.map((card, idx) => {
                       const isHighlighted = Boolean(normalizedQuery) && idx === highlightedIdx;
-                      const isInternal = !card.externalUrl;
+                      const disableStagger = Boolean(normalizedQuery);
 
                       const cardInner = (
                         <>
-                          {isInternal && (
-                            <motion.div
-                              layoutId={`module-surface-${card.id}`}
-                              transition={MODULE_EXPAND_TRANSITION}
-                              className="absolute inset-0 rounded-xl sm:rounded-2xl pointer-events-none"
-                            />
-                          )}
-
                           {/* Subtle top-right directional affordance */}
                           <span
                             aria-hidden="true"
@@ -561,22 +540,18 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                             )}
                           </span>
 
-                          <motion.div
-                            layoutId={isInternal ? `module-icon-${card.id}` : undefined}
-                            transition={MODULE_LOCKUP_TRANSITION}
+                          <div
                             className={`relative z-10 siscom-icon-vessel shrink-0 flex items-center justify-center text-[#DFBC75] group-hover:text-[#F5D896] ${iconVesselClasses}`}
                           >
                             {card.renderIcon(iconSvgClasses)}
-                          </motion.div>
+                          </div>
 
                           <div className="relative z-10 w-full min-w-0 px-0.5">
-                            <motion.span
-                              layoutId={isInternal ? `module-title-${card.id}` : undefined}
-                              transition={MODULE_LOCKUP_TRANSITION}
+                            <span
                               className={`block font-display font-semibold tracking-[-0.01em] text-[#F2F6F3] group-hover:text-[#FAF0D7] transition-colors duration-150 leading-tight text-center truncate ${titleClasses}`}
                             >
                               {card.title}
-                            </motion.span>
+                            </span>
                           </div>
                         </>
                       );
@@ -587,6 +562,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                             key={card.id}
                             href={card.externalUrl}
                             index={idx}
+                            disableStagger={disableStagger}
                             highlighted={isHighlighted}
                             className={cardClasses}
                           >
@@ -601,6 +577,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           onClick={() => onNavigate(card.id)}
                           onPrefetch={() => preloadModule(card.id)}
                           index={idx}
+                          disableStagger={disableStagger}
                           highlighted={isHighlighted}
                           className={cardClasses}
                         >

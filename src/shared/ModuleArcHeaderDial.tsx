@@ -82,6 +82,29 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
   activeScreenRef.current = activeScreen;
 
   const [renderPos, setRenderPos] = useState<number>(activeIndex);
+  const [detentTick, setDetentTick] = useState<number>(0);
+  const lastSnappedIdxRef = useRef<number>(activeIndex);
+
+  // Magnetic center detent + whisper-light mobile haptic tick when crossing/locking into center
+  const snappedCenterIdx = items.length > 0 ? wrapModulo(Math.round(renderPos), items.length) : 0;
+  useEffect(() => {
+    if (items.length <= 1) return;
+    if (snappedCenterIdx === lastSnappedIdxRef.current) return;
+    lastSnappedIdxRef.current = snappedCenterIdx;
+    setDetentTick((tick) => tick + 1);
+    if (
+      dragActiveRef.current &&
+      !prefersReducedMotion &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.vibrate === 'function'
+    ) {
+      try {
+        navigator.vibrate(6);
+      } catch {
+        // Ignore browsers blocking vibration without gesture
+      }
+    }
+  }, [snappedCenterIdx, items.length, prefersReducedMotion]);
 
   // Measure full header width so x = 0 stays locked to the exact 50% horizontal center of the page
   useEffect(() => {
@@ -308,6 +331,8 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
   const leftAvail = Math.max(80, centerX - leftClip);
   const rightAvail = Math.max(80, centerX - rightClip);
   const maxSideAvail = Math.max(leftAvail, rightAvail);
+  // Use a symmetric reference span for the arc curve so left & right sides have identical drop, tilt, and scale
+  const symmetricCurveSpan = Math.max(110, Math.min(leftAvail, rightAvail));
   const maxVisibleDelta = Math.max(2.2, (maxSideAvail + 70) / slotSpacing);
   const maxEdgeDropY = isMobile ? 11 : 14;
 
@@ -390,19 +415,25 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
           const absDelta = Math.abs(delta);
           const rawX = delta * slotSpacing;
           const sideAvail = rawX < 0 ? leftAvail : rightAvail;
-          const u = Math.max(-1.15, Math.min(1.15, rawX / sideAvail));
-          const absU = Math.min(1, Math.abs(u));
+
+          // Symmetric arc geometry: identical curvature, tilt & scale on left and right of page center
+          const uCurve = Math.max(-1.15, Math.min(1.15, rawX / symmetricCurveSpan));
+          const absUCurve = Math.min(1, Math.abs(uCurve));
+
+          // Local edge fade ratio so items still dissolve smoothly before reaching either side's buttons
+          const absUEdge = Math.min(1, Math.abs(rawX / sideAvail));
 
           // Slight horizontal foreshortening only at the very outer curved tips
-          const x = rawX * (1 - Math.pow(absU, 3) * 0.06);
+          const x = rawX * (1 - Math.pow(absUCurve, 3) * 0.06);
 
           // Near-180° flat arc through the center, curving gently downward at the tips
-          const y = Math.pow(absU, 2.75) * maxEdgeDropY;
-          const tiltDeg = Math.sign(u) * Math.pow(absU, 2.1) * (isMobile ? 8.2 : 7.0);
+          const y = Math.pow(absUCurve, 2.75) * maxEdgeDropY;
+          const tiltDeg = Math.sign(uCurve) * Math.pow(absUCurve, 2.1) * (isMobile ? 8.2 : 7.0);
 
-          const scale = Math.max(0.74, 1 - Math.pow(absU, 1.8) * 0.24);
-          const opacity = Math.max(0.05, 1 - Math.pow(absU, 2.15) * 0.9);
-          const blurPx = absU <= 0.56 ? 0 : Math.min(3.1, ((absU - 0.56) / 0.44) * 3.1);
+          const scale = Math.max(0.74, 1 - Math.pow(absUCurve, 1.8) * 0.24);
+          const opacity = Math.max(0.05, 1 - Math.pow(Math.max(absUCurve * 0.88, absUEdge), 2.15) * 0.9);
+          const fadeU = Math.max(absUCurve * 0.9, absUEdge);
+          const blurPx = fadeU <= 0.56 ? 0 : Math.min(3.1, ((fadeU - 0.56) / 0.44) * 3.1);
           const isCenter = absDelta < 0.42;
           const isOutOfSafeBounds = x < -leftAvail + 12 || x > rightAvail - 12;
 
@@ -431,9 +462,12 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
               }`}
             >
               <span
+                key={isCenter && detentTick > 0 ? `detent-${item.id}-${detentTick}` : `icon-${item.id}`}
                 className={`flex items-center justify-center shrink-0 rounded-xl transition-all duration-150 ${
                   isCenter
-                    ? 'siscom-icon-vessel w-7 h-7 sm:w-8 sm:h-8 text-[#E7C580] shadow-[0_0_16px_-4px_rgba(231,197,128,0.45)]'
+                    ? `siscom-icon-vessel w-7 h-7 sm:w-8 sm:h-8 text-[#E7C580] shadow-[0_0_16px_-4px_rgba(231,197,128,0.45)]${
+                        detentTick > 0 ? ' siscom-arc-detent-active' : ''
+                      }`
                     : 'w-5 h-5 sm:w-6 sm:h-6 text-[#9AB0A3]/85 group-hover:text-[#DFBC75]'
                 }`}
               >

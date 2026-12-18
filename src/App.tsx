@@ -36,7 +36,6 @@ import { EfetivoTableModal } from './modules/efetivo/EfetivoTableModal';
 import {
   CREST_LAYOUT_TRANSITION,
   MODULE_CONTENT_TRANSITION,
-  MODULE_EXPAND_TRANSITION,
   SISCOM_EASE,
 } from './shared/motion';
 import { SiscomLiquidGlassEngine } from './shared/liquidGlass';
@@ -668,15 +667,6 @@ function WorkspaceShell() {
       {/* Persistent Operational Backdrop for all internal module views */}
       {activeScreen !== 'home' && <OperationalBackdrop mode="workspace" />}
 
-      {/* Unified fast expanding translucent surface transition for all module views (~200ms) */}
-      {activeScreen !== 'home' && (
-        <motion.div
-          layoutId={`module-surface-${activeScreen}`}
-          transition={MODULE_EXPAND_TRANSITION}
-          className="no-print fixed inset-0 bg-[#080B09]/25 pointer-events-none z-0"
-        />
-      )}
-
       {/* Modern Glass Top Bar (Module Views) with Page-Centered Near-180° Curved Arc Dial */}
       {activeScreen !== 'home' && (
         <header className="no-print siscom-liquid-bar sticky top-0 z-30 h-[56px] sm:h-[58px] shrink-0 px-2.5 sm:px-5 border-b border-white/[0.09] relative flex items-center justify-between gap-2">
@@ -690,10 +680,11 @@ function WorkspaceShell() {
             <button
               type="button"
               onClick={navigateBackToHome}
-              className="group siscom-btn siscom-btn-secondary !min-h-[40px] sm:!min-h-[38px] !px-2.5 sm:!px-3.5 text-xs sm:text-sm !border-[#C9A961]/26 hover:!border-[#E5C17B]/52"
+              aria-label="Voltar para a tela inicial"
+              className="group siscom-btn siscom-btn-secondary !w-[42px] !h-[42px] !min-h-[42px] !px-0 sm:!w-auto sm:!h-auto sm:!min-h-[38px] sm:!px-3.5 text-xs sm:text-sm !border-[#C9A961]/26 hover:!border-[#E5C17B]/52"
             >
               <ArrowLeft className="w-4 h-4 text-[#DFBC75] shrink-0 transition-transform duration-150 group-hover:-translate-x-0.5" />
-              <span className="hidden xs:inline sm:inline">Voltar</span>
+              <span className="hidden sm:inline">Voltar</span>
             </button>
           </motion.div>
 
@@ -718,7 +709,7 @@ function WorkspaceShell() {
                   onClick={() => handleClearActiveModuleDraft(activeScreen)}
                   title="Começar rascunho limpo neste módulo"
                   aria-label="Começar rascunho limpo"
-                  className="hidden xl:inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-xl siscom-liquid-chip hover:border-[#DFBC75]/45 text-[11px] text-[#9EB0A6] hover:text-[#F4E6C4] transition-colors cursor-pointer"
+                  className="hidden xl:inline-flex items-center gap-1.5 min-h-[38px] px-2.5 rounded-xl siscom-liquid-chip hover:border-[#DFBC75]/45 text-[11px] text-[#9EB0A6] hover:text-[#F4E6C4] transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3 text-[#DFBC75]" />
                   <span>Limpar</span>
@@ -730,7 +721,7 @@ function WorkspaceShell() {
               onClick={() => setShortcutsModalOpen(true)}
               title="Atalhos do teclado (Ctrl+/)"
               aria-label="Ver atalhos do teclado"
-              className="hidden lg:inline-flex items-center justify-center w-[34px] h-[34px] rounded-xl siscom-liquid-chip hover:border-[#DFBC75]/45 text-[#A8B8AF] hover:text-[#F2F6F3] transition-colors cursor-pointer"
+              className="hidden lg:inline-flex items-center justify-center w-[38px] h-[38px] rounded-xl siscom-liquid-chip hover:border-[#DFBC75]/45 text-[#A8B8AF] hover:text-[#F2F6F3] transition-colors cursor-pointer"
             >
               <Keyboard className="w-3.5 h-3.5 text-[#DFBC75]" />
             </button>
@@ -740,7 +731,7 @@ function WorkspaceShell() {
               onClick={() => setQuickPaletteOpen(true)}
               title="Trocar de ferramenta (Ctrl+K)"
               aria-label="Ir para outra ferramenta do SISCOM"
-              className="hidden md:inline-flex items-center gap-2 min-h-[34px] px-2.5 rounded-xl siscom-liquid-chip hover:border-[#DFBC75]/45 text-xs text-[#A8B8AF] hover:text-[#F2F6F3] transition-colors cursor-pointer"
+              className="hidden md:inline-flex items-center gap-2 min-h-[38px] px-3 rounded-xl siscom-liquid-chip hover:border-[#DFBC75]/45 text-xs text-[#A8B8AF] hover:text-[#F2F6F3] transition-colors cursor-pointer"
             >
               <Search className="w-3.5 h-3.5 text-[#DFBC75]" />
               <span>Ferramentas</span>
@@ -769,8 +760,8 @@ function WorkspaceShell() {
       ) : (activeScreen === 'admin' ? account.role === 'admin' : hasModuleAccess(activeScreen)) ? (
         <motion.div
           key={`screen-${activeScreen}`}
-          initial={{ opacity: 0, scale: 0.988, y: 6 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
           transition={MODULE_CONTENT_TRANSITION}
           className={`workspace-split-container relative z-10 flex-1 flex flex-col min-h-0 ${
             isTabletPortrait ? 'overflow-hidden' : 'lg:overflow-hidden'

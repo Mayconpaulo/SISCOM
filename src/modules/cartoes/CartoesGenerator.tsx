@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ErrorBoundary } from '../../core/ErrorBoundary';
 import { useAuth } from '../../core/auth/AuthContext';
 import { getSecureVaultItem, setSecureVaultItem } from '../../core/privacy/privacyVault';
-import { fadeSlideVariants } from '../../shared/motion';
+import { SISCOM_EASE } from '../../shared/motion';
 import { AniversarioCardWorkspace } from './aniversario/AniversarioCardWorkspace';
 import { BoasVindasWorkspace } from './boasVindas/BoasVindasWorkspace';
 import { CartaoLivreWorkspace } from './livre/CartaoLivreWorkspace';
@@ -15,6 +15,13 @@ import type { CartaoModel } from './shared/cartoesAssets';
 import { CartaoModelsProvider } from './shared/CartaoModelsContext';
 
 const STORAGE_KEY = 'siscom_cartoes_state_v1';
+const MODEL_ORDER: readonly CartaoModel[] = [
+  'boas_vindas',
+  'aniversario',
+  'pesames',
+  'promocao',
+  'livre',
+];
 
 function loadInitialSelection(): { model: CartaoModel; activeTemplateId: string | null } {
   try {
@@ -63,9 +70,11 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
   externalDownloadSignal = 0,
 }) => {
   const { account } = useAuth();
+  const prefersReducedMotion = useReducedMotion();
   const initialSelection = useMemo(() => loadInitialSelection(), []);
 
   const [model, setModel] = useState<CartaoModel>(initialSelection.model);
+  const [slideDir, setSlideDir] = useState<1 | -1>(1);
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(
     initialSelection.activeTemplateId
   );
@@ -132,22 +141,41 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
     }
   }, [externalDownloadSignal, model]);
 
-  const selectBuiltinModel = useCallback((nextModel: CartaoModel) => {
-    setModel(nextModel);
-    if (nextModel !== 'livre') {
-      setActiveTemplateId(null);
-    }
+  const updateModelWithDirection = useCallback((nextModel: CartaoModel) => {
+    setModel((prev) => {
+      if (prev !== nextModel) {
+        const prevIdx = MODEL_ORDER.indexOf(prev);
+        const nextIdx = MODEL_ORDER.indexOf(nextModel);
+        if (prevIdx !== -1 && nextIdx !== -1) {
+          setSlideDir(nextIdx > prevIdx ? 1 : -1);
+        }
+      }
+      return nextModel;
+    });
   }, []);
 
-  const selectCustomTemplate = useCallback((templateId: string) => {
-    setModel('livre');
-    setActiveTemplateId(templateId);
-  }, []);
+  const selectBuiltinModel = useCallback(
+    (nextModel: CartaoModel) => {
+      updateModelWithDirection(nextModel);
+      if (nextModel !== 'livre') {
+        setActiveTemplateId(null);
+      }
+    },
+    [updateModelWithDirection]
+  );
+
+  const selectCustomTemplate = useCallback(
+    (templateId: string) => {
+      updateModelWithDirection('livre');
+      setActiveTemplateId(templateId);
+    },
+    [updateModelWithDirection]
+  );
 
   const createNewFreeCard = useCallback(() => {
-    setModel('livre');
+    updateModelWithDirection('livre');
     setActiveTemplateId(null);
-  }, []);
+  }, [updateModelWithDirection]);
 
   const registerAndSelectTemplate = useCallback(
     (template: CustomCardTemplate, openImmediately = true) => {
@@ -156,11 +184,28 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
         return [...filtered, template].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
       });
       if (openImmediately) {
-        setModel('livre');
+        updateModelWithDirection('livre');
         setActiveTemplateId(template.id);
       }
     },
-    []
+    [updateModelWithDirection]
+  );
+
+  const directionalCardVariants = useMemo(
+    () => ({
+      initial: (dir: number) =>
+        prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: dir * 10 },
+      animate: {
+        opacity: 1,
+        x: 0,
+        transition: { duration: prefersReducedMotion ? 0 : 0.14, ease: SISCOM_EASE },
+      },
+      exit: (dir: number) =>
+        prefersReducedMotion
+          ? { opacity: 0 }
+          : { opacity: 0, x: dir * -8, transition: { duration: 0.1, ease: SISCOM_EASE } },
+    }),
+    [prefersReducedMotion]
   );
 
   const contextValue = useMemo(
@@ -188,11 +233,12 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
 
   return (
     <CartaoModelsProvider value={contextValue}>
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" initial={false} custom={slideDir}>
         {model === 'aniversario' ? (
           <motion.div
             key="cartao-aniversario"
-            variants={fadeSlideVariants}
+            custom={slideDir}
+            variants={directionalCardVariants}
             initial="initial"
             animate="animate"
             exit="exit"
@@ -210,7 +256,8 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
         ) : model === 'pesames' ? (
           <motion.div
             key="cartao-pesames"
-            variants={fadeSlideVariants}
+            custom={slideDir}
+            variants={directionalCardVariants}
             initial="initial"
             animate="animate"
             exit="exit"
@@ -228,7 +275,8 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
         ) : model === 'promocao' ? (
           <motion.div
             key="cartao-promocao"
-            variants={fadeSlideVariants}
+            custom={slideDir}
+            variants={directionalCardVariants}
             initial="initial"
             animate="animate"
             exit="exit"
@@ -246,7 +294,8 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
         ) : model === 'livre' ? (
           <motion.div
             key="cartao-livre"
-            variants={fadeSlideVariants}
+            custom={slideDir}
+            variants={directionalCardVariants}
             initial="initial"
             animate="animate"
             exit="exit"
@@ -259,7 +308,8 @@ export const CartoesGenerator: React.FC<CartoesGeneratorProps> = ({
         ) : (
           <motion.div
             key="cartao-boas-vindas"
-            variants={fadeSlideVariants}
+            custom={slideDir}
+            variants={directionalCardVariants}
             initial="initial"
             animate="animate"
             exit="exit"

@@ -429,28 +429,63 @@
   z-index: 1;
 }
 
+/* Pointer-tracking luminous hairline border (masked 1px perimeter ring) */
+.siscom-spotlight-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--spot-opacity);
+  background: radial-gradient(
+    220px circle at var(--spot-x) var(--spot-y),
+    rgba(244, 217, 152, 0.72) 0%,
+    rgba(138, 198, 165, 0.34) 38%,
+    rgba(226, 232, 229, 0.06) 68%,
+    transparent 82%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  transition: opacity 190ms var(--ease-siscom);
+  z-index: 2;
+}
+
 @media (hover: hover) {
   .siscom-home-card:hover,
   .siscom-spotlight-card:hover {
     background: linear-gradient(180deg, rgba(19, 28, 23, 0.68) 0%, rgba(11, 17, 14, 0.74) 100%);
-    border-color: rgba(207, 166, 86, 0.36);
+    border-color: rgba(207, 166, 86, 0.34);
     box-shadow:
-      inset 0 1px 0 rgba(255, 248, 228, 0.08),
-      0 18px 34px -14px rgba(0, 0, 0, 0.78);
-    transform: translateY(-2.5px);
+      inset 0 1px 0 rgba(255, 248, 228, 0.09),
+      0 20px 36px -14px rgba(0, 0, 0, 0.80);
     z-index: 5;
+  }
+
+  .siscom-home-card:hover {
+    transform: translateY(-2.5px);
   }
 }
 
 .siscom-home-card:active,
 .siscom-spotlight-card:active {
-  border-color: rgba(235, 208, 145, 0.48);
+  border-color: rgba(235, 208, 145, 0.50);
   box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.74);
+}
+
+.siscom-home-card:active {
   transform: scale(0.982);
 }
 
-/* Low-tier optimization: skip hover sheen overlay on entry-level GPUs */
-html[data-siscom-glass-tier="low"] .siscom-spotlight-card::before {
+/* Low-tier optimization: skip hover sheen & masked border glow on entry-level GPUs */
+html[data-siscom-glass-tier="low"] .siscom-spotlight-card::before,
+html[data-siscom-glass-tier="low"] .siscom-spotlight-card::after {
   display: none;
 }
 
@@ -885,7 +920,7 @@ html[data-siscom-scrubbing="true"][data-siscom-scrub-exiting="true"] .siscom-mob
 
   html[data-siscom-scrubbing="true"] [data-siscom-scrub-preview="true"] {
     position: fixed !important;
-    inset: 52px 0 0 0 !important;
+    inset: 56px 0 0 0 !important;
     z-index: 60 !important;
     pointer-events: none !important;
     background: rgba(4, 7, 6, 0.72) !important;
@@ -1018,13 +1053,22 @@ html[data-siscom-scrubbing="true"][data-siscom-scrub-exiting="true"] .siscom-mob
   box-shadow: 0 -12px 26px -14px rgba(0, 0, 0, 0.78);
 }
 
-.siscom-btn:active:not(:disabled),
+/* Calibrated tactile press physics by button family */
 .siscom-btn-primary:active:not(:disabled),
-.siscom-btn-gold:active:not(:disabled),
+.siscom-btn-gold:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.siscom-btn:active:not(:disabled),
 .siscom-btn-secondary:active:not(:disabled),
-.siscom-btn-danger:active:not(:disabled),
-.siscom-btn-ghost:active:not(:disabled) {
-  transform: scale(0.978);
+.siscom-btn-ghost:active:not(:disabled),
+.siscom-liquid-chip:active:not(:disabled) {
+  transform: scale(0.984);
+  transition-duration: 95ms;
+}
+
+.siscom-btn-danger:active:not(:disabled) {
+  transform: scale(0.975);
 }
 
 .siscom-btn:disabled,
@@ -1057,7 +1101,8 @@ html[data-siscom-scrubbing="true"][data-siscom-scrub-exiting="true"] .siscom-mob
 .siscom-btn-danger::after,
 .siscom-tab-lens::after,
 .siscom-apple-glass-selected::after,
-.siscom-liquid-chip::after {
+.siscom-liquid-chip::after,
+.siscom-liquid-orb::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -1089,7 +1134,8 @@ html[data-siscom-glass-tier="low"] .siscom-btn-gold::after,
 html[data-siscom-glass-tier="low"] .siscom-btn-danger::after,
 html[data-siscom-glass-tier="low"] .siscom-tab-lens::after,
 html[data-siscom-glass-tier="low"] .siscom-apple-glass-selected::after,
-html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
+html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after,
+html[data-siscom-glass-tier="low"] .siscom-liquid-orb::after {
   display: none;
 }
 
@@ -1445,8 +1491,19 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   .siscom-liquid-panel::before,
   .metal-elevated::before,
   .siscom-spotlight-card::before,
-  .siscom-spotlight-card::after {
+  .siscom-spotlight-card::after,
+  .siscom-btn-done-sheen,
+  .siscom-orb-pending-ring {
     display: none !important;
+  }
+
+  .siscom-studio-in-left,
+  .siscom-studio-in-right,
+  .siscom-studio-in-center,
+  .siscom-tablet-in-top,
+  .siscom-tablet-in-bottom {
+    animation: none !important;
+    transform: none !important;
   }
 
   .workspace-shell-root,
@@ -1665,6 +1722,177 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   will-change: transform;
 }
 
+/* Luminous single-pass completion light sweep for confirmed buttons */
+@keyframes siscom-btn-done-sweep {
+  0% {
+    transform: translate3d(-135%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  82% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(145%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.siscom-btn-done-sheen {
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  border-radius: inherit;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.siscom-btn-done-sheen::before {
+  content: "";
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 58%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(244, 218, 156, 0.16) 24%,
+    rgba(196, 245, 217, 0.44) 50%,
+    rgba(244, 218, 156, 0.22) 76%,
+    transparent 100%
+  );
+  animation: siscom-btn-done-sweep 520ms cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+  will-change: transform, opacity;
+}
+
+/* 2-Beat Studio Entrance Choreography (ends at transform: none -> zero fixed/sticky traps) */
+@keyframes siscom-studio-in-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-10px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes siscom-studio-in-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(10px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes siscom-studio-in-center {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.986);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes siscom-tablet-in-top {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes siscom-tablet-in-bottom {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.siscom-studio-in-left {
+  animation: siscom-studio-in-left 210ms var(--ease-siscom) 0ms backwards;
+}
+
+.siscom-studio-in-right {
+  animation: siscom-studio-in-right 210ms var(--ease-siscom) 20ms backwards;
+}
+
+.siscom-studio-in-center {
+  animation: siscom-studio-in-center 230ms var(--ease-siscom) 45ms backwards;
+}
+
+.siscom-tablet-in-top {
+  animation: siscom-tablet-in-top 200ms var(--ease-siscom) 0ms backwards;
+}
+
+.siscom-tablet-in-bottom {
+  animation: siscom-tablet-in-bottom 200ms var(--ease-siscom) 25ms backwards;
+}
+
+/* Arc Header Dial: Magnetic Center Detent Micro-Pulse & Crown Halo */
+@keyframes siscom-arc-detent-pulse {
+  0% {
+    transform: scale(0.93);
+    box-shadow:
+      0 0 0 0 rgba(235, 208, 145, 0.45),
+      0 0 18px rgba(235, 208, 145, 0.22);
+  }
+  48% {
+    transform: scale(1.06);
+    box-shadow:
+      0 0 0 6px rgba(235, 208, 145, 0.12),
+      0 0 24px rgba(235, 208, 145, 0.34);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow:
+      0 0 0 10px rgba(235, 208, 145, 0),
+      0 0 16px rgba(235, 208, 145, 0.12);
+  }
+}
+
+.siscom-arc-detent-active {
+  animation: siscom-arc-detent-pulse 250ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+/* Living Efetivo Floating Orb: Calm Breathing Gold Halo When Own Check-In Is Pending */
+@keyframes siscom-orb-pending-breathe {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.56;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+.siscom-orb-pending-ring {
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(238, 206, 134, 0.62);
+  box-shadow: 0 0 14px rgba(238, 206, 134, 0.24);
+  pointer-events: none;
+  animation: siscom-orb-pending-breathe 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1677,13 +1905,23 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
   .siscom-shimmer::after,
   .siscom-btn-progress-sweep::before,
   .siscom-btn-progress-bar-fill,
-  .siscom-toast-countdown-bar {
+  .siscom-toast-countdown-bar,
+  .siscom-btn-done-sheen::before,
+  .siscom-studio-in-left,
+  .siscom-studio-in-right,
+  .siscom-studio-in-center,
+  .siscom-tablet-in-top,
+  .siscom-tablet-in-bottom,
+  .siscom-arc-detent-active,
+  .siscom-orb-pending-ring {
     animation: none !important;
   }
 
   .siscom-shimmer::after,
   .siscom-btn-progress-sweep::before,
-  .siscom-btn-progress-bar-fill {
+  .siscom-btn-progress-bar-fill,
+  .siscom-btn-done-sheen,
+  .siscom-orb-pending-ring {
     display: none !important;
   }
 
@@ -1691,4 +1929,5 @@ html[data-siscom-glass-tier="low"] .siscom-liquid-chip::after {
     animation: none !important;
   }
 }
+
 

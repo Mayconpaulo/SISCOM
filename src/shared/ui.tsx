@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -85,6 +85,152 @@ export const BlurSwapIcon: React.FC<BlurSwapIconProps> = ({
     </span>
   );
 };
+
+/* ── Slot-Machine Vertical Label Morph (Zero Width Jitter via Ghost Grid) ── */
+
+export interface SiscomSlotTextProps {
+  textKey: string | number;
+  children: React.ReactNode;
+  widthCandidates?: readonly React.ReactNode[];
+  className?: string;
+}
+
+export const SiscomSlotText: React.FC<SiscomSlotTextProps> = ({
+  textKey,
+  children,
+  widthCandidates,
+  className,
+}) => {
+  const prefersReducedMotion = useReducedMotion();
+
+  if (prefersReducedMotion) {
+    return (
+      <span className={cn('inline-grid items-center justify-items-center', className)}>
+        {widthCandidates?.map((candidate, idx) => (
+          <span
+            key={idx}
+            aria-hidden="true"
+            className="col-start-1 row-start-1 invisible pointer-events-none select-none whitespace-nowrap"
+          >
+            {candidate}
+          </span>
+        ))}
+        <span className="col-start-1 row-start-1 whitespace-nowrap">{children}</span>
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={cn(
+        'inline-grid items-center justify-items-center overflow-hidden align-middle',
+        className
+      )}
+    >
+      {widthCandidates?.map((candidate, idx) => (
+        <span
+          key={idx}
+          aria-hidden="true"
+          className="col-start-1 row-start-1 invisible pointer-events-none select-none whitespace-nowrap"
+        >
+          {candidate}
+        </span>
+      ))}
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={String(textKey)}
+          initial={{ y: '80%', opacity: 0 }}
+          animate={{ y: '0%', opacity: 1 }}
+          exit={{ y: '-80%', opacity: 0 }}
+          transition={{ duration: 0.17, ease: SISCOM_EASE }}
+          className="col-start-1 row-start-1 whitespace-nowrap will-change-transform"
+        >
+          {children}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  );
+};
+
+/* ── Odometer Rolling Number (Precision Watchmaker Digit Transitions) ────── */
+
+export interface SiscomRollingNumberProps {
+  value: number;
+  padStart?: number;
+  prefix?: string;
+  suffix?: string;
+  className?: string;
+}
+
+export const SiscomRollingNumber: React.FC<SiscomRollingNumberProps> = ({
+  value,
+  padStart,
+  prefix = '',
+  suffix = '',
+  className,
+}) => {
+  const prefersReducedMotion = useReducedMotion();
+  const safeVal = Number.isFinite(value) ? Math.round(value) : 0;
+  const prevRef = useRef(safeVal);
+  const direction = safeVal >= prevRef.current ? 1 : -1;
+
+  useEffect(() => {
+    prevRef.current = safeVal;
+  }, [safeVal]);
+
+  const raw = padStart ? String(safeVal).padStart(padStart, '0') : String(safeVal);
+
+  if (prefersReducedMotion) {
+    return (
+      <span className={cn('inline-flex items-baseline tabular-nums', className)}>
+        {prefix}
+        {raw}
+        {suffix}
+      </span>
+    );
+  }
+
+  const chars = raw.split('');
+
+  return (
+    <span className={cn('inline-flex items-baseline tabular-nums', className)}>
+      {prefix && <span>{prefix}</span>}
+      {chars.map((char, idx) => {
+        const slotIndex = chars.length - idx;
+        if (!/\d/.test(char)) {
+          return <span key={`sep-${slotIndex}`}>{char}</span>;
+        }
+        return (
+          <span
+            key={`pos-${slotIndex}`}
+            className="relative inline-grid overflow-hidden h-[1.15em] leading-[1.15em] align-bottom"
+          >
+            <span
+              aria-hidden="true"
+              className="col-start-1 row-start-1 invisible pointer-events-none select-none"
+            >
+              0
+            </span>
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span
+                key={`${slotIndex}-${char}`}
+                initial={{ y: direction > 0 ? '85%' : '-85%', opacity: 0 }}
+                animate={{ y: '0%', opacity: 1 }}
+                exit={{ y: direction > 0 ? '-85%' : '85%', opacity: 0 }}
+                transition={{ duration: 0.22, ease: SISCOM_EASE }}
+                className="col-start-1 row-start-1 inline-block text-center will-change-transform"
+              >
+                {char}
+              </motion.span>
+            </AnimatePresence>
+          </span>
+        );
+      })}
+      {suffix && <span>{suffix}</span>}
+    </span>
+  );
+};
+
 
 /* ── Rule 1: Pulse-to-Confirm Hook & Button (~250ms pulse + ~1.5s check) ── */
 
@@ -220,23 +366,29 @@ export const SiscomPulseButton: React.FC<SiscomPulseButtonProps> = ({
         </>
       )}
       {isConfirmed && (
-        <motion.span
-          aria-hidden="true"
-          initial={{ scaleX: 0 }}
-          animate={{ scaleX: 1 }}
-          transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: SISCOM_EASE }}
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] origin-left bg-[#8AC0A3]"
-        />
+        <>
+          <span aria-hidden="true" className="siscom-btn-done-sheen" />
+          <motion.span
+            aria-hidden="true"
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: SISCOM_EASE }}
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] origin-left bg-[#8AC0A3]"
+          />
+        </>
       )}
       <span className="relative z-10 inline-flex items-center justify-center gap-[inherit]">
         {renderedIcon && <BlurSwapIcon iconKey={iconStateKey}>{renderedIcon}</BlurSwapIcon>}
-        <span>
+        <SiscomSlotText
+          textKey={iconStateKey}
+          widthCandidates={[label, confirmedLabel ?? 'Pronto']}
+        >
           {loading
             ? loadingLabel ?? label
             : isConfirmed
               ? confirmedLabel ?? 'Pronto'
               : label}
-        </span>
+        </SiscomSlotText>
       </span>
     </motion.button>
   );
@@ -424,25 +576,31 @@ export const SiscomProgressButton: React.FC<SiscomProgressButtonProps> = ({
       )}
 
       {isDone && (
-        <motion.span
-          aria-hidden="true"
-          initial={{ scaleX: 0 }}
-          animate={{ scaleX: 1 }}
-          transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: SISCOM_EASE }}
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] origin-left bg-[#8AC0A3]"
-        />
+        <>
+          <span aria-hidden="true" className="siscom-btn-done-sheen" />
+          <motion.span
+            aria-hidden="true"
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: SISCOM_EASE }}
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] origin-left bg-[#8AC0A3]"
+          />
+        </>
       )}
 
       <span className="relative z-10 inline-flex items-center justify-center gap-[inherit]">
         {renderedIcon && <BlurSwapIcon iconKey={iconKey}>{renderedIcon}</BlurSwapIcon>}
         {!iconOnly && (
-          <span>
+          <SiscomSlotText
+            textKey={iconKey}
+            widthCandidates={[label, doneLabel ?? confirmedLabel ?? defaultConfirmedLabel]}
+          >
             {isRunning
               ? loadingLabel ?? defaultLoadingLabel
               : isDone
                 ? doneLabel ?? confirmedLabel ?? defaultConfirmedLabel
                 : label}
-          </span>
+          </SiscomSlotText>
         )}
       </span>
     </motion.button>
@@ -954,7 +1112,8 @@ export const SiscomModal: React.FC<SiscomModalProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [open, dismissible, onClose]);
 
-  const titleId = labelledBy || (title ? 'siscom-modal-title' : undefined);
+  const generatedTitleId = useId();
+  const titleId = labelledBy || (title ? `siscom-modal-title-${generatedTitleId}` : undefined);
 
   const modalContent = (
     <AnimatePresence>
@@ -1279,7 +1438,15 @@ export function useSlidingTabIndicator(
       commitTarget(false);
     });
     ro.observe(track);
+    let cancelled = false;
+    const fonts = typeof document !== 'undefined' ? (document as Document & { fonts?: FontFaceSet }).fonts : undefined;
+    if (fonts && fonts.ready) {
+      void fonts.ready.then(() => {
+        if (!cancelled) commitTarget(false);
+      });
+    }
     return () => {
+      cancelled = true;
       ro.disconnect();
       // Refresh cache timestamp on unmount so sibling views mounted right after
       // (including after AnimatePresence exit) inherit the exact last position.
@@ -1312,7 +1479,7 @@ export function useSlidingTabIndicator(
 
 export interface SegmentedTabOption<T extends string> {
   value: T;
-  label: string;
+  label: React.ReactNode;
 }
 
 export interface SiscomSegmentedTabsProps<T extends string> {
@@ -1659,7 +1826,8 @@ export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
   const prefersReducedMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<{
-    top: number;
+    top?: number;
+    bottom?: number;
     left: number;
     placement: 'bottom' | 'top';
     originX: number;
@@ -1683,7 +1851,8 @@ export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
 
     const rawLeft = align === 'right' ? rect.right - menuWidth : rect.left;
     const clampedLeft = Math.max(10, Math.min(window.innerWidth - menuWidth - 10, rawLeft));
-    const top = placement === 'bottom' ? rect.bottom + 6 : rect.top - 6;
+    const top = placement === 'bottom' ? rect.bottom + 6 : undefined;
+    const bottom = placement === 'top' ? Math.max(10, window.innerHeight - rect.top + 6) : undefined;
 
     const pt = clickPointRef.current;
     const anchorX =
@@ -1691,7 +1860,7 @@ export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
     const originX = Math.max(10, Math.min(menuWidth - 10, anchorX - clampedLeft));
     const originY = placement === 'top' ? '100%' : '0%';
 
-    setCoords({ top, left: clampedLeft, placement, originX, originY });
+    setCoords({ top, bottom, left: clampedLeft, placement, originX, originY });
   }, [align, visibleItems.length]);
 
   useLayoutEffect(() => {
@@ -1766,11 +1935,11 @@ export const SiscomActionMenu: React.FC<SiscomActionMenuProps> = ({
                 }}
                 style={{
                   position: 'fixed',
-                  top: coords.top,
+                  ...(coords.top !== undefined ? { top: coords.top } : {}),
+                  ...(coords.bottom !== undefined ? { bottom: coords.bottom } : {}),
                   left: coords.left,
                   width: 232,
                   transformOrigin: `${coords.originX.toFixed(1)}px ${coords.originY}`,
-                  ...(coords.placement === 'top' ? { translateY: '-100%' } : {}),
                 }}
                 className="no-print z-[95] rounded-xl metal-elevated border border-white/[0.16] p-1.5 shadow-2xl space-y-0.5 will-change-transform"
               >
@@ -1945,22 +2114,33 @@ export const SiscomCopyButton: React.FC<SiscomCopyButtonProps> = ({
       title={copied ? copiedLabel : title || label}
       aria-label={copied ? copiedLabel : rest['aria-label'] || label}
       className={cn(
+        'relative overflow-hidden',
         iconOnly
           ? 'siscom-btn siscom-btn-ghost siscom-btn-icon'
           : 'siscom-btn siscom-btn-secondary siscom-btn-sm',
-        copied && '!text-[#9CD0B4] !border-[#8AC0A3]/50',
+        copied && '!text-[#9CD0B4] !border-[#8AC0A3]/55 !bg-[#1A3E2D]/70',
         className
       )}
       {...(rest as Record<string, unknown>)}
     >
-      <BlurSwapIcon iconKey={copied ? 'copied' : 'idle'}>
-        {copied ? (
-          <Check className="w-3.5 h-3.5 text-[#9CD0B4] shrink-0" />
-        ) : (
-          <Copy className="w-3.5 h-3.5 shrink-0" />
+      {copied && <span aria-hidden="true" className="siscom-btn-done-sheen" />}
+      <span className="relative z-10 inline-flex items-center justify-center gap-[inherit]">
+        <BlurSwapIcon iconKey={copied ? 'copied' : 'idle'}>
+          {copied ? (
+            <Check className="w-3.5 h-3.5 text-[#9CD0B4] shrink-0" />
+          ) : (
+            <Copy className="w-3.5 h-3.5 shrink-0" />
+          )}
+        </BlurSwapIcon>
+        {!iconOnly && (
+          <SiscomSlotText
+            textKey={copied ? 'copied' : 'idle'}
+            widthCandidates={[label, copiedLabel]}
+          >
+            {copied ? copiedLabel : label}
+          </SiscomSlotText>
         )}
-      </BlurSwapIcon>
-      {!iconOnly && <span>{copied ? copiedLabel : label}</span>}
+      </span>
     </motion.button>
   );
 };
@@ -2120,21 +2300,20 @@ export const ZoomablePreviewFrame: React.FC<ZoomablePreviewFrameProps> = ({
       onTouchEnd={handleTouchEnd}
       className={cn(
         'relative w-full',
-        zoomed ? 'overflow-auto cursor-zoom-out' : 'overflow-visible',
-        className
+        zoomed ? 'overflow-auto cursor-zoom-out' : 'overflow-visible'
       )}
     >
       {showControls && (
         <div
           data-no-preview-zoom="true"
-          className="no-print sticky top-2 z-20 flex justify-end pointer-events-none px-1 -mb-9"
+          className="no-print sticky top-2 z-20 w-full flex justify-end pointer-events-none px-1 -mb-10 sm:-mb-9"
         >
           <button
             type="button"
             onClick={() => setZoomed((z) => !z)}
             title={zoomed ? 'Voltar ao tamanho normal (1×)' : `Ampliar prévia (${zoomScale}×) — ou toque 2×`}
             aria-label={zoomed ? 'Reduzir zoom da prévia' : 'Ampliar prévia'}
-            className="pointer-events-auto inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#0B120F]/88 backdrop-blur-md border border-[#D8B46E]/35 text-[11px] font-medium text-[#F4E6C4] hover:border-[#E7C580]/65 shadow-lg cursor-pointer transition-colors"
+            className="pointer-events-auto inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-[#0B120F]/88 backdrop-blur-md border border-[#D8B46E]/35 text-[11px] font-medium text-[#F4E6C4] hover:border-[#E7C580]/65 shadow-lg cursor-pointer transition-colors"
           >
             <BlurSwapIcon iconKey={zoomed ? 'zoom-out' : 'zoom-in'}>
               {zoomed ? (
@@ -2149,7 +2328,10 @@ export const ZoomablePreviewFrame: React.FC<ZoomablePreviewFrameProps> = ({
       )}
 
       <div
-        className="print-zoom-reset transition-transform duration-200 ease-out will-change-transform"
+        className={cn(
+          'print-zoom-reset transition-transform duration-200 ease-out will-change-transform',
+          className
+        )}
         style={
           zoomed
             ? {
@@ -2449,7 +2631,7 @@ export const SiscomRangeSlider: React.FC<SiscomRangeSliderProps> = ({
         createPortal(
           <div
             aria-live="polite"
-            className="no-print pointer-events-none fixed inset-x-0 top-[58px] z-[95] flex justify-center px-3"
+            className="no-print pointer-events-none fixed inset-x-0 top-[64px] sm:top-[66px] z-[95] flex justify-center px-3"
           >
             <div className="inline-flex items-center gap-2 rounded-full bg-[#0A110E]/88 backdrop-blur-md border border-[#D8B46E]/45 px-3.5 py-1.5 text-xs shadow-[0_12px_30px_-8px_rgba(0,0,0,0.85)]">
               {justReset ? (

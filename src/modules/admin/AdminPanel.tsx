@@ -60,6 +60,7 @@ import {
   SiscomEmptyState,
   SiscomLoadReveal,
   SiscomPulseButton,
+  SiscomRollingNumber,
   SiscomSectionHeader,
   SiscomSegmentedTabs,
   useSavePulse,
@@ -664,8 +665,28 @@ export function AdminPanel() {
             layoutId="admin-panel-tabs"
             ariaLabel="Seções do painel administrativo"
             options={[
-              { value: 'contas', label: `Contas (${managedUsers.length})` },
-              { value: 'historico', label: `Histórico (${activityLogs.length})` },
+              {
+                value: 'contas',
+                label: (
+                  <span className="inline-flex items-baseline gap-1">
+                    <span>Contas</span>
+                    <span className="opacity-80 font-mono text-[11px]">
+                      (<SiscomRollingNumber value={managedUsers.length} />)
+                    </span>
+                  </span>
+                ),
+              },
+              {
+                value: 'historico',
+                label: (
+                  <span className="inline-flex items-baseline gap-1">
+                    <span>Histórico</span>
+                    <span className="opacity-80 font-mono text-[11px]">
+                      (<SiscomRollingNumber value={activityLogs.length} />)
+                    </span>
+                  </span>
+                ),
+              },
             ]}
             value={activeTab}
             onChange={(val) => setActiveTab(val as AdminMainTab)}
@@ -680,7 +701,12 @@ export function AdminPanel() {
             icon={<Users className="w-4 h-4" />}
             title="Logins e Permissões"
             description="Ative ou revogue o acesso de cada conta aos módulos em tempo real."
-            meta={`${managedUsers.length} conta${managedUsers.length === 1 ? '' : 's'}`}
+            meta={
+              <span className="inline-flex items-baseline gap-1">
+                <SiscomRollingNumber value={managedUsers.length} />
+                <span>conta{managedUsers.length === 1 ? '' : 's'}</span>
+              </span>
+            }
           />
 
           {/* Mobile Compact Account Cards (Rules 4, 8, 9 — 44px targets + overflow menu) */}
@@ -761,8 +787,8 @@ export function AdminPanel() {
                   >
                     <span className="inline-flex items-center gap-2">
                       <SlidersHorizontal className="w-3.5 h-3.5 text-[#83B499]" />
-                      <span>
-                        Permissões ({enabledCount}/{ALL_MODULE_KEYS.length})
+                      <span className="inline-flex items-baseline">
+                        Permissões (<SiscomRollingNumber value={enabledCount} />/{ALL_MODULE_KEYS.length})
                       </span>
                     </span>
                     <BlurSwapIcon iconKey={isExpanded ? 'open' : 'closed'}>
@@ -917,7 +943,12 @@ export function AdminPanel() {
               icon={<History className="w-4 h-4" />}
               title="Histórico de Ações"
               description="Consulte acessos, criações, edições e exportações realizadas pelas contas."
-              meta={`${filteredLogs.length} registro${filteredLogs.length === 1 ? '' : 's'}`}
+              meta={
+                <span className="inline-flex items-baseline gap-1">
+                  <SiscomRollingNumber value={filteredLogs.length} />
+                  <span>registro{filteredLogs.length === 1 ? '' : 's'}</span>
+                </span>
+              }
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   Bell,
   BellOff,
@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { ActiveScreen } from '../registry';
 import { SISCOM_EASE } from '../../shared/motion';
-import { SiscomLoadReveal } from '../../shared/ui';
+import { BlurSwapIcon, SiscomLoadReveal, SiscomRollingNumber } from '../../shared/ui';
 import { useTabletPortrait } from '../../shared/useTabletPortrait';
 import { useEfetivo } from './EfetivoContext';
 import {
@@ -83,6 +83,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
   } | null>(null);
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
   const isTabletPortrait = useTabletPortrait();
+  const prefersReducedMotion = useReducedMotion();
 
   // Keep selectedDateKey synced when today rolls over while popover is closed
   useEffect(() => {
@@ -224,10 +225,18 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
           <motion.div
             role="dialog"
             aria-label="Pronto da Seção"
-            initial={{ opacity: 0, scale: 0.78 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.86 }}
-            transition={{ duration: 0.21, ease: SISCOM_EASE }}
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.82, y: 6 }}
+            animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.88, y: 4, transition: { duration: 0.14, ease: SISCOM_EASE } }
+            }
+            transition={
+              prefersReducedMotion
+                ? { duration: 0.01 }
+                : { type: 'spring', stiffness: 420, damping: 30, mass: 0.72 }
+            }
             style={{ transformOrigin: 'bottom right' }}
             className="mb-3 w-[calc(100vw-2rem)] sm:w-[416px] max-h-[82dvh] flex flex-col metal-elevated rounded-2xl overflow-hidden will-change-transform"
           >
@@ -241,8 +250,11 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                   </div>
                   <div className="text-[11px] text-[#98A89F]">
                     {selectedDateLabel} ·{' '}
-                    <span className="text-[#83B499] font-medium tabular-nums">
-                      {prontoSelectedCount}/{members.length} prontos
+                    <span className="text-[#83B499] font-medium tabular-nums inline-flex items-baseline">
+                      <SiscomRollingNumber value={prontoSelectedCount} />
+                      <span>/</span>
+                      <SiscomRollingNumber value={members.length} />
+                      <span className="ml-1">prontos</span>
                     </span>
                   </div>
                 </div>
@@ -255,7 +267,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                       type="button"
                       onClick={openTableSheetsSync}
                       title="Sincronizar com Google Sheets (Escala Meio Expediente)"
-                      className="relative w-7 h-7 rounded-[8px] flex items-center justify-center text-[#83B499] bg-white/[0.05] hover:bg-[#2D5A43]/30 border border-white/[0.1] hover:border-[#83B499]/45 transition-colors cursor-pointer"
+                      className="relative w-9 h-9 sm:w-7 sm:h-7 rounded-[8px] flex items-center justify-center text-[#83B499] bg-white/[0.05] hover:bg-[#2D5A43]/30 border border-white/[0.1] hover:border-[#83B499]/45 transition-colors cursor-pointer"
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
                       {hasPendingSheetSync && (
@@ -266,7 +278,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                       type="button"
                       onClick={openTableManager}
                       title="Gerenciar participantes e quem pode alterar"
-                      className="w-7 h-7 rounded-[8px] flex items-center justify-center text-[#E5C17B] bg-white/[0.05] hover:bg-[#C29B56]/22 border border-white/[0.1] hover:border-[#C29B56]/40 transition-colors cursor-pointer"
+                      className="w-9 h-9 sm:w-7 sm:h-7 rounded-[8px] flex items-center justify-center text-[#E5C17B] bg-white/[0.05] hover:bg-[#C29B56]/22 border border-white/[0.1] hover:border-[#C29B56]/40 transition-colors cursor-pointer"
                     >
                       <UserCog className="w-3.5 h-3.5" />
                     </button>
@@ -276,7 +288,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                   type="button"
                   onClick={handleOpenExpandedTable}
                   title="Expandir tabela completa por dias"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] text-[11px] font-medium text-[#E5C17B] bg-[#C29B56]/12 hover:bg-[#C29B56]/22 border border-[#C29B56]/30 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-[8px] text-[11px] font-medium text-[#E5C17B] bg-[#C29B56]/12 hover:bg-[#C29B56]/22 border border-[#C29B56]/30 transition-colors cursor-pointer"
                 >
                   <Maximize2 className="w-3 h-3" />
                   <span>Tabela</span>
@@ -285,7 +297,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                   type="button"
                   onClick={() => setPopoverOpen(false)}
                   aria-label="Fechar efetivo"
-                  className="w-7 h-7 rounded-[7px] flex items-center justify-center text-[#98A89F] hover:text-[#E4EAE6] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="w-9 h-9 sm:w-7 sm:h-7 rounded-[7px] flex items-center justify-center text-[#98A89F] hover:text-[#E4EAE6] hover:bg-white/[0.06] transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -295,22 +307,22 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
             {/* Body: Selected Day's Roster List (stays open underneath the centered editor pop-up) */}
             <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
                 {/* Date Switcher Bar (Today / Tomorrow / Next Days) */}
-                <div className="flex items-center justify-between gap-1.5 rounded-xl border border-white/[0.1] bg-black/25 backdrop-blur-md px-2 py-1.5">
+                <div className="flex items-center justify-between gap-1 rounded-xl border border-white/[0.1] bg-black/25 backdrop-blur-md px-1.5 sm:px-2 py-1.5">
                   <button
                     type="button"
                     onClick={() => setSelectedDateKey((prev) => addDaysToKey(prev, -1))}
                     aria-label="Dia anterior"
                     title="Dia anterior"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#BAC8C0] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-[#BAC8C0] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
 
-                  <div className="flex items-center gap-1 min-w-0">
+                  <div className="flex flex-wrap items-center justify-center gap-1 min-w-0">
                     <button
                       type="button"
                       onClick={() => setSelectedDateKey(yesterdayKey)}
-                      className={`px-1.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`min-h-[28px] sm:min-h-0 px-2 sm:px-1.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                         selectedDateKey === yesterdayKey
                           ? 'bg-[#C9A961]/24 text-[#FFF2CE] border border-[#D8B46E]/50'
                           : 'text-[#9EB0A6] hover:text-white hover:bg-white/[0.06]'
@@ -321,7 +333,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedDateKey(todayKey)}
-                      className={`px-1.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`min-h-[28px] sm:min-h-0 px-2 sm:px-1.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                         selectedDateKey === todayKey
                           ? 'bg-[#C9A961]/24 text-[#FFF2CE] border border-[#D8B46E]/50'
                           : 'text-[#9EB0A6] hover:text-white hover:bg-white/[0.06]'
@@ -332,7 +344,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedDateKey(tomorrowKey)}
-                      className={`px-1.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`min-h-[28px] sm:min-h-0 px-2 sm:px-1.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                         selectedDateKey === tomorrowKey
                           ? 'bg-[#C9A961]/24 text-[#FFF2CE] border border-[#D8B46E]/50'
                           : 'text-[#9EB0A6] hover:text-white hover:bg-white/[0.06]'
@@ -347,7 +359,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                         if (e.target.value) setSelectedDateKey(e.target.value);
                       }}
                       aria-label="Escolher data para visualizar ou editar"
-                      className="w-[108px] rounded-md border border-white/[0.12] bg-black/35 px-1.5 py-0.5 text-[11px] font-mono text-[#E7EFEA] tabular-nums focus:outline-none focus:border-[#D8B46E]/60"
+                      className="w-[106px] min-h-[28px] sm:min-h-0 rounded-md border border-white/[0.12] bg-black/35 px-1.5 py-0.5 text-[11px] font-mono text-[#E7EFEA] tabular-nums focus:outline-none focus:border-[#D8B46E]/60"
                     />
                   </div>
 
@@ -356,7 +368,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                     onClick={() => setSelectedDateKey((prev) => addDaysToKey(prev, 1))}
                     aria-label="Próximo dia"
                     title="Próximo dia"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#BAC8C0] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-[#BAC8C0] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -640,7 +652,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
         )}
       </EfetivoOriginPopup>
 
-      {/* Floating Circular Efetivo Button (Liquid Glass Orb) */}
+      {/* Floating Circular Efetivo Button (Living Liquid Glass Orb) */}
       <button
         type="button"
         data-open={popoverOpen ? 'true' : undefined}
@@ -654,7 +666,18 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
             : 'hover:border-[#F2D592] hover:scale-[1.04] active:scale-[0.97]'
         }`}
       >
-        <Users className="w-5 h-5 sm:w-[22px] sm:h-[22px] text-[#F4E6C4]" />
+        {/* Calm breathing gold ring ONLY when own daily check-in is pending */}
+        {needsOwnCheckin && !popoverOpen && (
+          <span aria-hidden="true" className="siscom-orb-pending-ring" />
+        )}
+
+        <BlurSwapIcon iconKey={popoverOpen ? 'open' : 'closed'}>
+          {popoverOpen ? (
+            <X className="w-5 h-5 sm:w-[22px] sm:h-[22px] text-[#F4E6C4]" />
+          ) : (
+            <Users className="w-5 h-5 sm:w-[22px] sm:h-[22px] text-[#F4E6C4]" />
+          )}
+        </BlurSwapIcon>
 
         {/* Ready counter badge */}
         {!popoverOpen && (
@@ -670,7 +693,9 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                 : 'bg-[#2D5A43] text-[#F4E6C4]'
             }`}
           >
-            {prontoTodayCount}/{members.length}
+            <SiscomRollingNumber value={prontoTodayCount} />
+            <span>/</span>
+            <SiscomRollingNumber value={members.length} />
           </span>
         )}
       </button>

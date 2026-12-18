@@ -280,7 +280,7 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
       >
         {/* Top Static Horizontal Bar */}
         {hasTop && (
-          <aside className="no-print siscom-tablet-bar siscom-tablet-bar-top shrink-0 w-full border-b border-white/[0.11]">
+          <aside className="no-print siscom-tablet-bar siscom-tablet-bar-top siscom-tablet-in-top shrink-0 w-full border-b border-white/[0.11]">
             {topContent}
           </aside>
         )}
@@ -288,7 +288,7 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
         {/* Center Independent Scroll/Zoom Sheet Canvas — Full Remaining Area for A4 */}
         <section
           data-siscom-scrub-preview="true"
-          className="workspace-split-container relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden print-wrapper"
+          className="workspace-split-container siscom-studio-in-center relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden print-wrapper"
         >
           <div
             ref={setMergedContentRef}
@@ -304,7 +304,7 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
         {hasBottom && (
           <aside
             ref={bottomBarRef}
-            className="no-print siscom-tablet-bar siscom-tablet-bar-bottom shrink-0 w-full border-t border-white/[0.11]"
+            className="no-print siscom-tablet-bar siscom-tablet-bar-bottom siscom-tablet-in-bottom shrink-0 w-full border-t border-white/[0.11]"
           >
             {bottomContent}
           </aside>
@@ -331,7 +331,7 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
       <aside
         data-siscom-scrub-panel="true"
         data-siscom-scrub-mode="stacked"
-        className={`no-print w-full ${sidebarWidthClass} shrink-0 p-3.5 sm:p-5 lg:pl-2.5 lg:pr-1 lg:py-2 lg:pb-6 lg:h-full lg:overflow-y-auto lg:overscroll-contain siscom-liquid-sidebar siscom-studio-left`}
+        className={`no-print w-full ${sidebarWidthClass} shrink-0 p-3.5 sm:p-5 lg:pl-2.5 lg:pr-1 lg:py-2 lg:pb-6 lg:h-full lg:overflow-y-auto lg:overscroll-contain siscom-liquid-sidebar siscom-studio-left siscom-studio-in-left`}
       >
         {sidebar}
       </aside>
@@ -339,7 +339,7 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
       {/* Center Full-Height Document / Preview Canvas (Nothing Above, Nothing Below) */}
       <section
         data-siscom-scrub-preview="true"
-        className="workspace-split-container siscom-studio-center flex-1 min-w-0 flex flex-col lg:h-full lg:min-h-0 lg:overflow-hidden print-wrapper order-3 lg:order-2"
+        className="workspace-split-container siscom-studio-center siscom-studio-in-center flex-1 min-w-0 flex flex-col lg:h-full lg:min-h-0 lg:overflow-hidden print-wrapper order-3 lg:order-2"
       >
         <div
           ref={setMergedContentRef}
@@ -356,7 +356,7 @@ export const WorkspaceSplitLayout: React.FC<WorkspaceSplitLayoutProps> = ({
         <aside
           data-siscom-scrub-panel="true"
           data-siscom-scrub-mode="stacked"
-          className={`no-print w-full ${rightSidebarWidthClass} shrink-0 px-3.5 sm:px-5 pb-3.5 sm:pb-5 lg:pl-1 lg:pr-2.5 lg:py-2 lg:pb-20 lg:h-full lg:overflow-y-auto lg:overscroll-contain siscom-liquid-sidebar-right siscom-studio-right order-2 lg:order-3`}
+          className={`no-print w-full ${rightSidebarWidthClass} shrink-0 px-3.5 sm:px-5 pb-3.5 sm:pb-5 lg:pl-1 lg:pr-2.5 lg:py-2 lg:pb-20 lg:h-full lg:overflow-y-auto lg:overscroll-contain siscom-liquid-sidebar-right siscom-studio-right siscom-studio-in-right order-2 lg:order-3`}
         >
           {rightSidebar}
         </aside>

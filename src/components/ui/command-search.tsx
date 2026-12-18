@@ -131,7 +131,7 @@ export const CommandSearch: React.FC<CommandSearchProps> = ({
           if (!isOpen) openAndFocus();
         }}
         className={cn(
-          'siscom-liquid-pill pointer-events-auto relative flex items-center min-h-[44px] sm:min-h-[40px] h-11 sm:h-10 rounded-xl sm:rounded-2xl overflow-hidden',
+          'siscom-liquid-pill pointer-events-auto relative flex items-center min-h-[44px] h-11 rounded-xl sm:rounded-2xl overflow-hidden',
           isOpen
             ? 'px-3 gap-2 !bg-[#09120D]/90 sm:!bg-transparent'
             : 'justify-center px-0 cursor-pointer hover:border-[#E7C580]/45'

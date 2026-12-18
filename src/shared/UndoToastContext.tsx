@@ -393,7 +393,7 @@ export const UndoToastProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       <div
         aria-live="polite"
-        className="no-print pointer-events-none fixed inset-x-0 bottom-[74px] sm:inset-x-auto sm:right-5 sm:bottom-5 z-[180] flex flex-col items-center sm:items-end gap-2 px-3 sm:px-0 sm:w-[400px] sm:max-w-[calc(100vw-2.5rem)]"
+        className="no-print pointer-events-none fixed inset-x-0 bottom-[78px] sm:inset-x-auto sm:right-5 sm:bottom-[86px] z-[180] flex flex-col items-center sm:items-end gap-2 px-3 sm:px-0 sm:w-[400px] sm:max-w-[calc(100vw-2.5rem)]"
       >
         <AnimatePresence mode="popLayout" initial={false}>
           {toasts.map((item) => (

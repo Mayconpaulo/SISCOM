@@ -1,12 +1,13 @@
 import React, { useCallback, useRef } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion, useMotionValue, useReducedMotion, useSpring } from 'motion/react';
 import { cn } from '../../lib/utils';
-import { SPRING_EXPRESSIVE } from '../../shared/motion';
+import { SISCOM_EASE, SPRING_EXPRESSIVE } from '../../shared/motion';
 
 interface SpotlightCardBaseProps {
   children: React.ReactNode;
   className?: string;
   index?: number;
+  disableStagger?: boolean;
   highlighted?: boolean;
   layout?: boolean | 'position';
   onPrefetch?: () => void;
@@ -26,6 +27,9 @@ interface SpotlightLinkCardProps extends SpotlightCardBaseProps {
 
 export type SpotlightCardProps = SpotlightButtonCardProps | SpotlightLinkCardProps;
 
+const TILT_MAX_DEG = 2.8;
+const TILT_SPRING = { stiffness: 320, damping: 26, mass: 0.45 };
+
 function assignMergedRef<T extends HTMLElement>(
   forwardedRef: React.ForwardedRef<HTMLElement>,
   localRef: React.MutableRefObject<HTMLElement | null>,
@@ -40,9 +44,8 @@ function assignMergedRef<T extends HTMLElement>(
 }
 
 /**
- * 21st.dev-inspired interactive pointer-tracking Spotlight Card
- * paired with Motion.dev spring layout transitions.
- * Forward-refs the underlying DOM element so AnimatePresence popLayout adds/removes cards immediately.
+ * Interactive pointer-tracking Spotlight Card with subtle desktop 3D micro-tilt,
+ * luminous masked hairline border, staggered first-mount entrance, and Motion spring layout.
  */
 export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
   function SpotlightCard(
@@ -50,6 +53,7 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
       children,
       className,
       index = 0,
+      disableStagger = false,
       highlighted = false,
       layout = true,
       href,
@@ -62,6 +66,11 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
     const prefersReducedMotion = useReducedMotion();
     const nodeRef = useRef<HTMLElement | null>(null);
 
+    const rawRotateX = useMotionValue(0);
+    const rawRotateY = useMotionValue(0);
+    const rotateX = useSpring(rawRotateX, TILT_SPRING);
+    const rotateY = useSpring(rawRotateY, TILT_SPRING);
+
     const handlePointerMove = useCallback(
       (e: React.PointerEvent<HTMLElement>) => {
         if (prefersReducedMotion || e.pointerType !== 'mouse') return;
@@ -69,11 +78,20 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
         const el = nodeRef.current;
         if (!el) return;
         const rect = el.getBoundingClientRect();
-        el.style.setProperty('--spot-x', `${e.clientX - rect.left}px`);
-        el.style.setProperty('--spot-y', `${e.clientY - rect.top}px`);
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        el.style.setProperty('--spot-x', `${x}px`);
+        el.style.setProperty('--spot-y', `${y}px`);
         el.style.setProperty('--spot-opacity', '1');
+
+        if (rect.width > 0 && rect.height > 0) {
+          const nx = Math.max(-1, Math.min(1, (x / rect.width) * 2 - 1));
+          const ny = Math.max(-1, Math.min(1, (y / rect.height) * 2 - 1));
+          rawRotateX.set(-ny * TILT_MAX_DEG);
+          rawRotateY.set(nx * TILT_MAX_DEG);
+        }
       },
-      [prefersReducedMotion]
+      [prefersReducedMotion, rawRotateX, rawRotateY]
     );
 
     const handlePointerDown = useCallback(
@@ -92,10 +110,12 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
     );
 
     const handlePointerLeave = useCallback(() => {
+      rawRotateX.set(0);
+      rawRotateY.set(0);
       const el = nodeRef.current;
       if (!el) return;
       el.style.setProperty('--spot-opacity', '0');
-    }, []);
+    }, [rawRotateX, rawRotateY]);
 
     const sharedClassName = cn(
       'siscom-spotlight-card group rounded-2xl cursor-pointer select-none will-change-transform no-underline',
@@ -104,13 +124,35 @@ export const SpotlightCard = React.forwardRef<HTMLElement, SpotlightCardProps>(
       className
     );
 
+    const staggerDelay =
+      prefersReducedMotion || disableStagger ? 0 : Math.min(index * 0.022, 0.22);
+
     const motionProps = {
       layout: prefersReducedMotion ? false : layout,
-      initial: false as const,
+      initial: prefersReducedMotion
+        ? (false as const)
+        : { opacity: 0, y: 10, scale: 0.982 },
       animate: { opacity: 1, y: 0, scale: 1 },
-      exit: prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, transition: { duration: 0.12 } },
-      transition: prefersReducedMotion ? { duration: 0.01 } : SPRING_EXPRESSIVE,
-      whileTap: prefersReducedMotion ? undefined : { scale: 0.978 },
+      exit: prefersReducedMotion
+        ? { opacity: 0 }
+        : { opacity: 0, scale: 0.96, transition: { duration: 0.12 } },
+      transition: prefersReducedMotion
+        ? { duration: 0.01 }
+        : {
+            layout: SPRING_EXPRESSIVE,
+            opacity: { duration: 0.2, delay: staggerDelay, ease: SISCOM_EASE },
+            y: { duration: 0.24, delay: staggerDelay, ease: SISCOM_EASE },
+            scale: { duration: 0.22, delay: staggerDelay, ease: SISCOM_EASE },
+          },
+      whileHover: prefersReducedMotion ? undefined : { y: -2.5 },
+      whileTap: prefersReducedMotion ? undefined : { scale: 0.976 },
+      style: prefersReducedMotion
+        ? undefined
+        : {
+            rotateX,
+            rotateY,
+            transformPerspective: 900,
+          },
       onMouseEnter: onPrefetch,
       onFocus: onPrefetch,
       onPointerMove: handlePointerMove,

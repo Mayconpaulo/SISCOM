@@ -2,10 +2,17 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import { SISCOM_EASE } from '../../shared/motion';
-import { ElasticScrollContainer, SiscomLoadReveal } from '../../shared/ui';
+import {
+  ElasticScrollContainer,
+  SiscomLoadReveal,
+  SiscomRollingNumber,
+} from '../../shared/ui';
+import { AgendaAttachmentPreviewModal } from './AgendaAttachmentPreviewModal';
+import { AgendaEventDetailModal } from './AgendaEventDetailModal';
 import { subscribeAgendaEvents } from './agendaStore';
 import {
   type AgendaEvent,
+  type GoogleEventAttachment,
   formatTimeShort,
   getEffectiveComsocScope,
   resolveEventEffectiveRange,
@@ -63,6 +70,13 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
   const [loading, setLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [dayTick, setDayTick] = useState(() => formatShortDayMonth(new Date()));
+  const [viewingEventId, setViewingEventId] = useState<string | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<GoogleEventAttachment | null>(null);
+
+  const viewingEvent = useMemo(
+    () => (viewingEventId ? events.find((e) => e.id === viewingEventId) ?? null : null),
+    [events, viewingEventId]
+  );
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -252,13 +266,18 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
           </h2>
           {preview.mode === 'today' && (
             <span
-              className={`font-mono text-[#9AA8A0] tabular-nums whitespace-nowrap ${
+              className={`font-mono text-[#9AA8A0] tabular-nums whitespace-nowrap inline-flex items-baseline gap-1 ${
                 spacious ? 'text-xs' : 'text-[11px]'
               }`}
             >
-              <span aria-hidden="true">· </span>
-              {preview.todayLabel}
-              {preview.totalCount > 1 ? ` · ${preview.totalCount}` : ''}
+              <span aria-hidden="true">·</span>
+              <span>{preview.todayLabel}</span>
+              {preview.totalCount > 1 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <SiscomRollingNumber value={preview.totalCount} />
+                </>
+              )}
             </span>
           )}
         </div>
@@ -334,69 +353,81 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
 
               if (spacious) {
                 return (
-                  <li key={event.id} className="py-2.5 first:pt-1 last:pb-0 space-y-1.5">
-                    <p className="text-[16px] font-semibold text-[#F1F5F2] leading-snug line-clamp-2">
-                      {event.title}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
-                      <span className="font-mono tabular-nums text-[#E7C580] font-medium whitespace-nowrap">
-                        {dateTimeLabel}
-                      </span>
-                      {detailParts.length > 0 && (
-                        <>
-                          <span aria-hidden="true" className="text-[#7E7A70]">
-                            ·
-                          </span>
-                          <span className="text-[#C4CFC8] truncate">
-                            {detailParts.join(' · ')}
-                          </span>
-                        </>
-                      )}
-                    </div>
+                  <li key={event.id} className="py-1 first:pt-0 last:pb-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewingEventId(event.id)}
+                      className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-white/[0.05] active:bg-white/[0.07] transition-colors cursor-pointer space-y-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A961]/55"
+                    >
+                      <p className="text-[16px] font-semibold text-[#F1F5F2] leading-snug line-clamp-2">
+                        {event.title}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
+                        <span className="font-mono tabular-nums text-[#E7C580] font-medium whitespace-nowrap">
+                          {dateTimeLabel}
+                        </span>
+                        {detailParts.length > 0 && (
+                          <>
+                            <span aria-hidden="true" className="text-[#7E7A70]">
+                              ·
+                            </span>
+                            <span className="text-[#C4CFC8] truncate">
+                              {detailParts.join(' · ')}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </button>
                   </li>
                 );
               }
 
               if (compact) {
                 return (
-                  <li
-                    key={event.id}
-                    className="py-1.5 first:pt-0.5 last:pb-0.5 flex items-baseline gap-2.5 min-w-0"
-                  >
-                    <span className="font-mono tabular-nums text-[11px] font-medium text-[#DFBC75] whitespace-nowrap shrink-0 min-w-[42px]">
-                      {dateTimeLabel}
-                    </span>
-                    <span className="text-[12px] sm:text-[12.5px] font-medium text-[#E8EEEA] leading-snug truncate flex-1 min-w-0">
-                      {event.title}
-                    </span>
-                    {detailParts.length > 0 && (
-                      <span className="hidden sm:inline text-[11px] text-[#94A59C] truncate max-w-[180px] shrink-0">
-                        · {detailParts.join(' · ')}
+                  <li key={event.id} className="py-0.5 first:pt-0 last:pb-0 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewingEventId(event.id)}
+                      className="w-full text-left px-1.5 py-1 rounded-lg hover:bg-white/[0.05] active:bg-white/[0.07] transition-colors cursor-pointer flex items-baseline gap-2.5 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A961]/55"
+                    >
+                      <span className="font-mono tabular-nums text-[11px] font-medium text-[#DFBC75] whitespace-nowrap shrink-0 min-w-[42px]">
+                        {dateTimeLabel}
                       </span>
-                    )}
+                      <span className="text-[12px] sm:text-[12.5px] font-medium text-[#E8EEEA] leading-snug truncate flex-1 min-w-0">
+                        {event.title}
+                      </span>
+                      {detailParts.length > 0 && (
+                        <span className="hidden sm:inline text-[11px] text-[#94A59C] truncate max-w-[180px] shrink-0">
+                          · {detailParts.join(' · ')}
+                        </span>
+                      )}
+                    </button>
                   </li>
                 );
               }
 
               return (
-                <li
-                  key={event.id}
-                  className="py-2 first:pt-0.5 last:pb-0.5 flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-0.5 sm:gap-4"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-[#E8E4D8] truncate">
-                      {event.title}
-                    </p>
-                    {detailParts.length > 0 && (
-                      <p className="text-xs text-[#B8B3A6] truncate mt-0.5">
-                        {detailParts.join(' · ')}
+                <li key={event.id} className="py-0.5 first:pt-0 last:pb-0">
+                  <button
+                    type="button"
+                    onClick={() => setViewingEventId(event.id)}
+                    className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-white/[0.05] active:bg-white/[0.07] transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-0.5 sm:gap-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A961]/55"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-[#E8E4D8] truncate">
+                        {event.title}
                       </p>
-                    )}
-                  </div>
+                      {detailParts.length > 0 && (
+                        <p className="text-xs text-[#B8B3A6] truncate mt-0.5">
+                          {detailParts.join(' · ')}
+                        </p>
+                      )}
+                    </div>
 
-                  <span className="text-xs font-mono tabular-nums text-[#DFBC75] whitespace-nowrap shrink-0">
-                    {dateTimeLabel}
-                  </span>
+                    <span className="text-xs font-mono tabular-nums text-[#DFBC75] whitespace-nowrap shrink-0">
+                      {dateTimeLabel}
+                    </span>
+                  </button>
                 </li>
               );
             })}
@@ -411,6 +442,21 @@ export const HomeAgendaPreview: React.FC<HomeAgendaPreviewProps> = ({
         )}
         </SiscomLoadReveal>
       </ElasticScrollContainer>
+
+      <AgendaEventDetailModal
+        event={viewingEvent}
+        onClose={() => setViewingEventId(null)}
+        onOpenAgenda={() => {
+          setViewingEventId(null);
+          onOpenAgenda();
+        }}
+        onPreviewAttachment={(att) => setPreviewAttachment(att)}
+      />
+
+      <AgendaAttachmentPreviewModal
+        attachment={previewAttachment}
+        onClose={() => setPreviewAttachment(null)}
+      />
     </motion.section>
   );
 };
