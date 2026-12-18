@@ -517,11 +517,6 @@ function WorkspaceShell() {
 
   const navigateBackToHome = () => {
     setAccessNotice(null);
-    const state = window.history.state as { siscomDepth?: unknown } | null;
-    if (typeof state?.siscomDepth === 'number' && state.siscomDepth > 0) {
-      window.history.back();
-      return;
-    }
     window.history.replaceState(
       { siscomScreen: 'home', siscomDepth: 0 },
       '',
@@ -537,11 +532,21 @@ function WorkspaceShell() {
       navigateBackToHome();
       return;
     }
-    window.history.pushState(
-      { siscomScreen: target, siscomDepth: 1 },
-      '',
-      `${getBaseUrlWithoutHash()}#${target}`
-    );
+    // Keep browser history 1-level deep ([home -> activeModule]) so switching between
+    // modules via the arc or Ctrl+K never traps Back in a chain of previous modules.
+    if (activeScreen === 'home') {
+      window.history.pushState(
+        { siscomScreen: target, siscomDepth: 1 },
+        '',
+        `${getBaseUrlWithoutHash()}#${target}`
+      );
+    } else {
+      window.history.replaceState(
+        { siscomScreen: target, siscomDepth: 1 },
+        '',
+        `${getBaseUrlWithoutHash()}#${target}`
+      );
+    }
     setActiveScreen(target);
     void logActivity(
       {
@@ -620,9 +625,9 @@ function WorkspaceShell() {
         />
       )}
 
-      {/* Modern Glass Top Bar (Module Views) with Curved Arc Module Dial */}
+      {/* Modern Glass Top Bar (Module Views) with Wide Near-180° Curved Arc Module Dial */}
       {activeScreen !== 'home' && (
-        <header className="no-print siscom-liquid-bar sticky top-0 z-30 h-[62px] sm:h-[66px] shrink-0 px-2.5 sm:px-5 border-b border-white/[0.09] grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5 sm:gap-3">
+        <header className="no-print siscom-liquid-bar sticky top-0 z-30 h-[56px] sm:h-[58px] shrink-0 px-2.5 sm:px-5 border-b border-white/[0.09] grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5 sm:gap-3">
           <motion.div
             key={`back-${activeScreen}`}
             initial={{ opacity: 0, x: -6 }}

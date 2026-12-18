@@ -37,7 +37,8 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
 }) => {
   const prefersReducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [containerWidth, setContainerWidth] = useState<number>(480);
+  const [containerWidth, setContainerWidth] = useState<number>(840);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
 
   const activeIndex = useMemo(() => {
     const idx = items.findIndex((m) => m.id === activeScreen);
@@ -51,16 +52,16 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
   const rafRef = useRef<number | null>(null);
   const lastFrameMsRef = useRef<number>(0);
 
-  // Scrubber & direct arc drag state
-  const scrubberDraggingRef = useRef<boolean>(false);
-  const scrubberStartXRef = useRef<number>(0);
-  const scrubberLastXRef = useRef<number>(0);
-  const scrubberDxRef = useRef<number>(0);
-
-  const arcDraggingRef = useRef<boolean>(false);
-  const arcStartXRef = useRef<number>(0);
-  const arcStartPosRef = useRef<number>(activeIndex);
-  const arcMovedRef = useRef<boolean>(false);
+  // Direct mouse (desktop) & finger (mobile) drag state with flick inertia
+  const dragPointerIdRef = useRef<number | null>(null);
+  const dragActiveRef = useRef<boolean>(false);
+  const dragCapturedRef = useRef<boolean>(false);
+  const dragMovedRef = useRef<boolean>(false);
+  const dragStartXRef = useRef<number>(0);
+  const dragStartPosRef = useRef<number>(activeIndex);
+  const dragLastXRef = useRef<number>(0);
+  const dragLastMsRef = useRef<number>(0);
+  const dragVelItemsPerSecRef = useRef<number>(0);
 
   const wheelCommitTimerRef = useRef<number | null>(null);
   const onSelectRef = useRef(onSelect);
@@ -73,10 +74,8 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
   activeScreenRef.current = activeScreen;
 
   const [renderPos, setRenderPos] = useState<number>(activeIndex);
-  const [handleOffset, setHandleOffset] = useState<number>(0);
-  const [isScrubbing, setIsScrubbing] = useState<boolean>(false);
 
-  // Measure container width so arc radius adapts cleanly on mobile, tablet, and desktop
+  // Measure available header width so the arc fills almost edge-to-edge between side buttons
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -90,6 +89,13 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  const isCompact = containerWidth < 340;
+  const isMedium = containerWidth >= 340 && containerWidth < 680;
+  const slotSpacing = isCompact ? 114 : isMedium ? 140 : 162;
+
+  const slotSpacingRef = useRef(slotSpacing);
+  slotSpacingRef.current = slotSpacing;
 
   const commitIndex = useCallback((rawIndex: number) => {
     const list = itemsRef.current;
@@ -111,23 +117,7 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
       const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameMsRef.current) / 1000));
       lastFrameMsRef.current = now;
 
-      if (scrubberDraggingRef.current) {
-        // Continuous jog-shuttle spin when holding the micro-bar pushed to left/right
-        const dx = scrubberDxRef.current;
-        const deadzone = 18;
-        if (Math.abs(dx) > deadzone) {
-          const excess = Math.min(72, Math.abs(dx) - deadzone);
-          const speed = 1.4 + (excess / 72) * 3.1; // items per second
-          const dir = dx > 0 ? 1 : -1;
-          positionRef.current += dir * speed * dt;
-          targetRef.current = positionRef.current;
-          setRenderPos(positionRef.current);
-        }
-        rafRef.current = requestAnimationFrame(step);
-        return;
-      }
-
-      if (arcDraggingRef.current) {
+      if (dragActiveRef.current) {
         rafRef.current = requestAnimationFrame(step);
         return;
       }
@@ -141,7 +131,7 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
       }
 
       const displacement = targetRef.current - positionRef.current;
-      const stiffness = 240;
+      const stiffness = 230;
       const damping = 26;
       const accel = displacement * stiffness - velocityRef.current * damping;
       velocityRef.current += accel * dt;
@@ -162,10 +152,10 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
     rafRef.current = requestAnimationFrame(step);
   }, [prefersReducedMotion]);
 
-  // Sync external activeScreen changes along the shortest circular arc
+  // Sync external activeScreen changes along the shortest circular path
   useEffect(() => {
     if (items.length === 0) return;
-    if (scrubberDraggingRef.current || arcDraggingRef.current) return;
+    if (dragActiveRef.current) return;
     const delta = shortestCircularDelta(positionRef.current, activeIndex, items.length);
     if (Math.abs(delta) > 0.001) {
       targetRef.current = positionRef.current + delta;
@@ -182,8 +172,8 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
 
   const handleClickItem = useCallback(
     (item: ArcModuleItem, itemIdx: number) => {
-      if (arcMovedRef.current) {
-        arcMovedRef.current = false;
+      if (dragMovedRef.current) {
+        dragMovedRef.current = false;
         return;
       }
       if (items.length <= 1) return;
@@ -197,90 +187,96 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
     [activeScreen, ensureAnimationLoop, items.length, onSelect]
   );
 
-  // Micro-scrubber bar pointer handlers (right below the centered module)
-  const handleScrubberPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (items.length <= 1) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    scrubberDraggingRef.current = true;
-    scrubberStartXRef.current = e.clientX;
-    scrubberLastXRef.current = e.clientX;
-    scrubberDxRef.current = 0;
-    velocityRef.current = 0;
-    setIsScrubbing(true);
-    setHandleOffset(0);
-    ensureAnimationLoop();
-  };
-
-  const handleScrubberPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!scrubberDraggingRef.current) return;
-    const totalDx = e.clientX - scrubberStartXRef.current;
-    const stepDx = e.clientX - scrubberLastXRef.current;
-    scrubberLastXRef.current = e.clientX;
-    scrubberDxRef.current = totalDx;
-    const clampedVisual = Math.max(-24, Math.min(24, totalDx * 0.55));
-    setHandleOffset(clampedVisual);
-
-    // Smooth incremental scrubbing with zero jump when changing direction
-    positionRef.current += stepDx / 56;
-    targetRef.current = positionRef.current;
-    setRenderPos(positionRef.current);
-  };
-
-  const finishScrubberDrag = () => {
-    if (!scrubberDraggingRef.current) return;
-    scrubberDraggingRef.current = false;
-    scrubberDxRef.current = 0;
-    setIsScrubbing(false);
-    setHandleOffset(0);
-    commitIndex(positionRef.current);
-    ensureAnimationLoop();
-  };
-
-  // Optional swipe directly on the arc strip itself
+  // Direct mouse & touch drag across the entire arc strip
   const handleArcPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (items.length <= 1) return;
-    if ((e.target as HTMLElement).closest('[data-arc-scrubber="true"]')) return;
-    arcDraggingRef.current = true;
-    arcMovedRef.current = false;
-    arcStartXRef.current = e.clientX;
-    arcStartPosRef.current = positionRef.current;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    dragPointerIdRef.current = e.pointerId;
+    dragActiveRef.current = true;
+    dragCapturedRef.current = false;
+    dragMovedRef.current = false;
+    dragStartXRef.current = e.clientX;
+    dragStartPosRef.current = positionRef.current;
+    dragLastXRef.current = e.clientX;
+    dragLastMsRef.current = performance.now();
+    dragVelItemsPerSecRef.current = 0;
     velocityRef.current = 0;
   };
 
   const handleArcPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!arcDraggingRef.current) return;
-    const dx = e.clientX - arcStartXRef.current;
-    if (Math.abs(dx) > 6) {
-      arcMovedRef.current = true;
-      // Natural swipe: dragging finger/mouse left brings right items into center
-      positionRef.current = arcStartPosRef.current - dx / 105;
+    if (!dragActiveRef.current || dragPointerIdRef.current !== e.pointerId) return;
+    const totalDx = e.clientX - dragStartXRef.current;
+
+    if (!dragMovedRef.current && Math.abs(totalDx) > 6) {
+      dragMovedRef.current = true;
+      setIsDragging(true);
+      if (!dragCapturedRef.current) {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          dragCapturedRef.current = true;
+        } catch {
+          // Ignore if capture is unsupported
+        }
+      }
+    }
+
+    if (dragMovedRef.current) {
+      const now = performance.now();
+      const dtSec = Math.max(0.004, (now - dragLastMsRef.current) / 1000);
+      const stepDx = e.clientX - dragLastXRef.current;
+      dragLastXRef.current = e.clientX;
+      dragLastMsRef.current = now;
+
+      const pxPerItem = Math.max(96, slotSpacingRef.current * 0.92);
+      const instantVel = -(stepDx / pxPerItem) / dtSec;
+      // Exponential smoothing for clean flick inertia
+      dragVelItemsPerSecRef.current = dragVelItemsPerSecRef.current * 0.6 + instantVel * 0.4;
+
+      // Natural drag: pulling left brings right items to center, pulling right brings left items
+      positionRef.current = dragStartPosRef.current - totalDx / pxPerItem;
       targetRef.current = positionRef.current;
       setRenderPos(positionRef.current);
     }
   };
 
-  const finishArcDrag = () => {
-    if (!arcDraggingRef.current) return;
-    const moved = arcMovedRef.current;
-    arcDraggingRef.current = false;
+  const finishArcDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragActiveRef.current || dragPointerIdRef.current !== e.pointerId) return;
+    const moved = dragMovedRef.current;
+    const flickVel = dragVelItemsPerSecRef.current;
+
+    if (dragCapturedRef.current) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if already released
+      }
+    }
+
+    dragPointerIdRef.current = null;
+    dragActiveRef.current = false;
+    dragCapturedRef.current = false;
+    setIsDragging(false);
+
     if (moved) {
-      commitIndex(positionRef.current);
+      // Apply subtle flick throw so a fast swipe can glide 1–3 slots naturally
+      const throwOffset = Math.max(-2.6, Math.min(2.6, flickVel * 0.16));
+      const projected = positionRef.current + throwOffset;
+      velocityRef.current = Math.max(-8, Math.min(8, flickVel * 0.45));
+      commitIndex(projected);
       ensureAnimationLoop();
       window.setTimeout(() => {
-        arcMovedRef.current = false;
+        dragMovedRef.current = false;
       }, 60);
     }
   };
 
-  // Mouse wheel / trackpad horizontal glide over the arc
+  // Mouse wheel / trackpad glide over the arc
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (items.length <= 1) return;
     const primaryDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     if (Math.abs(primaryDelta) < 2) return;
     e.preventDefault();
-    const step = Math.max(-0.55, Math.min(0.55, primaryDelta / 170));
+    const step = Math.max(-0.55, Math.min(0.55, primaryDelta / 160));
     targetRef.current += step;
     ensureAnimationLoop();
 
@@ -294,22 +290,19 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
     }, 150);
   };
 
-  const isCompact = containerWidth < 320;
-  const isMedium = containerWidth >= 320 && containerWidth < 520;
-  const maxVisibleDelta = isCompact ? 1.85 : isMedium ? 2.45 : 3.2;
-  const stepAngleDeg = isCompact ? 22 : isMedium ? 17.5 : 14.5;
-  const radiusX = isCompact
-    ? Math.max(195, containerWidth * 1.15)
-    : isMedium
-      ? Math.max(300, containerWidth * 0.94)
-      : Math.min(540, Math.max(390, containerWidth * 0.88));
-  const radiusY = isCompact ? 68 : isMedium ? 96 : 126;
+  // Fill almost the entire available width between left "Voltar" and right controls
+  const halfWidth = Math.max(150, containerWidth / 2);
+  const maxVisibleDelta = Math.max(2.2, (halfWidth + 72) / slotSpacing);
+  const maxEdgeDropY = isCompact ? 11 : 14;
 
-  // Compute visible circular slots around current continuous position
+  // Compute visible circular slots spanning almost edge-to-edge
   const visibleSlots = useMemo(() => {
     if (items.length === 0) return [];
     const base = Math.round(renderPos);
-    const halfSpan = Math.min(Math.ceil(maxVisibleDelta) + 1, Math.floor(items.length / 2));
+    const maxSlotsEachSide = Math.min(
+      Math.ceil(maxVisibleDelta) + 1,
+      Math.max(1, Math.floor((items.length - 1) / 2))
+    );
     const slots: Array<{
       slotKey: string;
       item: ArcModuleItem;
@@ -317,12 +310,11 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
       delta: number;
     }> = [];
 
-    // Avoid duplicating the exact same item when total items is very small
     const seenIndices = new Set<number>();
-    for (let offset = -halfSpan; offset <= halfSpan; offset++) {
+    for (let offset = -maxSlotsEachSide; offset <= maxSlotsEachSide; offset++) {
       const virtualIndex = base + offset;
       const itemIndex = wrapModulo(virtualIndex, items.length);
-      if (items.length < 5 && seenIndices.has(itemIndex)) continue;
+      if (seenIndices.has(itemIndex)) continue;
       seenIndices.add(itemIndex);
       const delta = virtualIndex - renderPos;
       if (Math.abs(delta) > maxVisibleDelta) continue;
@@ -337,9 +329,6 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
     return slots;
   }, [items, renderPos, maxVisibleDelta]);
 
-  const centeredPreviewIndex = wrapModulo(Math.round(renderPos), Math.max(1, items.length));
-  const centeredItem = items[centeredPreviewIndex] ?? items[activeIndex];
-
   return (
     <div
       ref={containerRef}
@@ -349,51 +338,66 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
       onPointerCancel={finishArcDrag}
       onWheel={handleWheel}
       aria-label="Arco de navegação entre funções do SISCOM"
-      className="relative flex-1 min-w-0 h-full flex flex-col items-center justify-center select-none overflow-hidden"
+      title="Clique em uma função ou arraste para girar"
+      className={`relative w-full min-w-0 h-full flex items-center justify-center select-none overflow-hidden touch-none ${
+        items.length > 1
+          ? isDragging
+            ? 'cursor-grabbing'
+            : 'cursor-grab'
+          : ''
+      }`}
     >
-      {/* Whisper-thin curved arc compass hairline behind the module names */}
+      {/* Ultra-wide near-180° hairline: flat across the center, curving softly at the outer tips */}
       <svg
         aria-hidden="true"
-        viewBox="0 0 600 58"
+        viewBox="0 0 1000 56"
         preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-x-0 top-0 w-full h-[54px] opacity-65"
+        className="pointer-events-none absolute inset-x-0 top-0 w-full h-full opacity-55"
       >
         <defs>
           <linearGradient id="siscomArcHairline" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="rgba(201,169,97,0)" />
-            <stop offset="22%" stopColor="rgba(131,180,153,0.16)" />
-            <stop offset="50%" stopColor="rgba(231,197,128,0.34)" />
-            <stop offset="78%" stopColor="rgba(131,180,153,0.16)" />
+            <stop offset="10%" stopColor="rgba(131,180,153,0.16)" />
+            <stop offset="50%" stopColor="rgba(231,197,128,0.3)" />
+            <stop offset="90%" stopColor="rgba(131,180,153,0.16)" />
             <stop offset="100%" stopColor="rgba(201,169,97,0)" />
           </linearGradient>
         </defs>
         <path
-          d="M 10 52 Q 300 4 590 52"
+          d="M 4 46 C 72 13, 190 10, 500 10 C 810 10, 928 13, 996 46"
           fill="none"
           stroke="url(#siscomArcHairline)"
           strokeWidth="1"
         />
       </svg>
 
-      {/* Curved Arc Strip with Smoky Edge Fade Mask */}
+      {/* Wide Edge-to-Edge Arc Strip with Smoky Fade Only at the Outer Tips */}
       <div
-        className="relative w-full h-[46px] flex items-center justify-center"
+        className="relative w-full h-full flex items-center justify-center"
         style={{
           WebkitMaskImage:
-            'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.22) 9%, rgba(0,0,0,0.82) 24%, #000 38%, #000 62%, rgba(0,0,0,0.82) 76%, rgba(0,0,0,0.22) 91%, transparent 100%)',
+            'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.28) 4%, rgba(0,0,0,0.84) 12%, #000 21%, #000 79%, rgba(0,0,0,0.84) 88%, rgba(0,0,0,0.28) 96%, transparent 100%)',
           maskImage:
-            'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.22) 9%, rgba(0,0,0,0.82) 24%, #000 38%, #000 62%, rgba(0,0,0,0.82) 76%, rgba(0,0,0,0.22) 91%, transparent 100%)',
+            'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.28) 4%, rgba(0,0,0,0.84) 12%, #000 21%, #000 79%, rgba(0,0,0,0.84) 88%, rgba(0,0,0,0.28) 96%, transparent 100%)',
         }}
       >
         {visibleSlots.map(({ slotKey, item, itemIndex, delta }) => {
           const absDelta = Math.abs(delta);
-          const thetaRad = (delta * stepAngleDeg * Math.PI) / 180;
-          const x = Math.sin(thetaRad) * radiusX;
-          const y = (1 - Math.cos(thetaRad)) * radiusY;
-          const tiltDeg = delta * (isCompact ? 7 : 5.2);
-          const scale = Math.max(0.62, 1 - absDelta * 0.13);
-          const opacity = Math.max(0.05, 1 - absDelta * 0.31);
-          const blurPx = absDelta <= 0.45 ? 0 : Math.min(3.4, (absDelta - 0.45) * 1.15);
+          const rawX = delta * slotSpacing;
+          // Normalized position across the container width (-1 = left tip, 0 = center, +1 = right tip)
+          const u = Math.max(-1.15, Math.min(1.15, rawX / halfWidth));
+          const absU = Math.min(1, Math.abs(u));
+
+          // Slight horizontal foreshortening only at the very outer curved tips
+          const x = rawX * (1 - Math.pow(absU, 3) * 0.06);
+
+          // Near-180° flat arc through the center, curving gently downward at the tips
+          const y = Math.pow(absU, 2.75) * maxEdgeDropY;
+          const tiltDeg = Math.sign(u) * Math.pow(absU, 2.1) * (isCompact ? 8.5 : 7.2);
+
+          const scale = Math.max(0.74, 1 - Math.pow(absU, 1.8) * 0.24);
+          const opacity = Math.max(0.06, 1 - Math.pow(absU, 2.15) * 0.9);
+          const blurPx = absU <= 0.56 ? 0 : Math.min(3.1, ((absU - 0.56) / 0.44) * 3.1);
           const isCenter = absDelta < 0.42;
 
           return (
@@ -409,19 +413,21 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
                 transform: `translate3d(${x.toFixed(1)}px, ${(y - 2).toFixed(1)}px, 0) rotate(${tiltDeg.toFixed(2)}deg) scale(${scale.toFixed(3)})`,
                 opacity: Number(opacity.toFixed(3)),
                 filter: blurPx > 0.05 ? `blur(${blurPx.toFixed(2)}px)` : 'none',
-                zIndex: Math.round(30 - absDelta * 8),
+                zIndex: Math.round(30 - absDelta * 4),
               }}
-              className={`group absolute inline-flex items-center gap-2 px-2 py-1 rounded-xl whitespace-nowrap cursor-pointer transition-colors duration-150 focus:outline-none ${
+              className={`group absolute inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl whitespace-nowrap transition-colors duration-150 focus:outline-none ${
+                isDragging ? 'cursor-grabbing' : 'cursor-pointer'
+              } ${
                 isCenter
                   ? 'text-[#F6EAD0]'
-                  : 'text-[#9DB0A5] hover:text-[#EAF2ED]'
+                  : 'text-[#A3B5AB] hover:text-[#EEF5F1]'
               }`}
             >
               <span
                 className={`flex items-center justify-center shrink-0 rounded-xl transition-all duration-150 ${
                   isCenter
                     ? 'siscom-icon-vessel w-7 h-7 sm:w-8 sm:h-8 text-[#E7C580] shadow-[0_0_16px_-4px_rgba(231,197,128,0.45)]'
-                    : 'w-5 h-5 sm:w-6 sm:h-6 text-[#9AB0A3]/80 group-hover:text-[#DFBC75]'
+                    : 'w-5 h-5 sm:w-6 sm:h-6 text-[#9AB0A3]/85 group-hover:text-[#DFBC75]'
                 }`}
               >
                 {renderScreenIcon(
@@ -433,8 +439,8 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
               <span
                 className={`font-display leading-none tracking-[-0.015em] ${
                   isCenter
-                    ? 'text-[13.5px] sm:text-[15.5px] font-bold text-[#F6EAD0] drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)]'
-                    : 'text-[11.5px] sm:text-[12.5px] font-medium'
+                    ? 'text-[14px] sm:text-[15.5px] font-bold text-[#F6EAD0] drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)]'
+                    : 'text-[12px] sm:text-[13px] font-medium'
                 }`}
               >
                 {item.title}
@@ -443,60 +449,6 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
           );
         })}
       </div>
-
-      {/* Tiny Tactile Micro-Scrubber Bar right beneath the centered function */}
-      {items.length > 1 && (
-        <div
-          data-arc-scrubber="true"
-          role="slider"
-          tabIndex={0}
-          aria-label={`Girar arco de funções (atual: ${centeredItem?.title ?? ''})`}
-          aria-valuemin={1}
-          aria-valuemax={items.length}
-          aria-valuenow={centeredPreviewIndex + 1}
-          aria-valuetext={centeredItem?.title ?? ''}
-          title="Arraste para a direita ou esquerda para girar pelas funções"
-          onPointerDown={handleScrubberPointerDown}
-          onPointerMove={handleScrubberPointerMove}
-          onPointerUp={finishScrubberDrag}
-          onPointerCancel={finishScrubberDrag}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowRight') {
-              e.preventDefault();
-              commitIndex(positionRef.current + 1);
-              ensureAnimationLoop();
-            } else if (e.key === 'ArrowLeft') {
-              e.preventDefault();
-              commitIndex(positionRef.current - 1);
-              ensureAnimationLoop();
-            }
-          }}
-          className="group relative -mt-0.5 mb-0.5 flex items-center justify-center w-[96px] h-[16px] touch-none cursor-grab active:cursor-grabbing focus:outline-none"
-        >
-          {/* Subtle micro rail */}
-          <span
-            aria-hidden="true"
-            className={`w-[72px] h-[5px] rounded-full border transition-all duration-150 ${
-              isScrubbing
-                ? 'bg-black/45 border-[#E7C580]/40'
-                : 'bg-white/[0.06] border-white/[0.1] group-hover:border-[#E7C580]/30'
-            }`}
-          />
-          {/* Draggable tiny glowing center handle */}
-          <span
-            aria-hidden="true"
-            style={{
-              transform: `translate3d(${handleOffset.toFixed(1)}px, 0, 0)`,
-              transition: isScrubbing ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-            }}
-            className={`absolute h-[4px] rounded-full transition-[width,background-color,box-shadow] duration-150 ${
-              isScrubbing
-                ? 'w-9 bg-[#F2D492] shadow-[0_0_12px_rgba(231,197,128,0.85)]'
-                : 'w-7 bg-gradient-to-r from-[#83B499]/80 via-[#E7C580] to-[#83B499]/80 group-hover:w-8 group-hover:shadow-[0_0_8px_rgba(231,197,128,0.55)]'
-            }`}
-          />
-        </div>
-      )}
     </div>
   );
 };

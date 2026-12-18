@@ -127,11 +127,9 @@ function isEfetivoNotificationDaySw(date) {
 async function evaluateEfetivoDailyInSw() {
   const state = await readSwEfetivoState();
   const cfg = state && state.efetivoCheckin;
-  if (!cfg || !cfg.enabled) return;
+  if (!cfg || !cfg.enabled || !cfg.memberId) return;
 
   const now = new Date();
-  if (!isEfetivoNotificationDaySw(now)) return;
-
   const nowMs = now.getTime();
   const todayKey = formatDateKeyLocalSw(now);
   const localMinutes = now.getHours() * 60 + now.getMinutes();

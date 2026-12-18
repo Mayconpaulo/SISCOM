@@ -516,8 +516,8 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                   )}
                 </SiscomLoadReveal>
 
-                {/* Standardized 06:30 Daily Notification Row for Active Roster Members */}
-                {myMember && canSelfUpdateOwn && myMember.notifyDaily0630 !== false && (
+                {/* Daily 06:30–07:00 Notification Row strictly for Active Efetivo Roster Members */}
+                {myMember && myMember.notifyDaily0630 !== false && (
                   <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] px-2.5 py-2 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0 text-[11px]">
                       {notificationPermission === 'granted' ? (
@@ -529,10 +529,10 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                       )}
                       <span className="text-[#C7D4CD] truncate">
                         {notificationPermission === 'granted'
-                          ? 'Alerta 06:30 ativo (seg–sex, sem feriados)'
+                          ? 'Alerta diário 06:30–07:00 ativo (todos os dias)'
                           : notificationPermission === 'denied'
-                          ? 'Alerta 06:30 bloqueado no aparelho'
-                          : 'Ativar alerta 06:30 (seg–sex, sem feriados)'}
+                          ? 'Aviso na barra bloqueado · prompt interno 06:30–07:00 ativo'
+                          : 'Ativar alerta na barra (06:30–07:00, todos os dias)'}
                       </span>
                     </div>
 

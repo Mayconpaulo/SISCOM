@@ -256,13 +256,13 @@ export const EfetivoDailyCheckinModal: React.FC = () => {
           {/* MODE 2: 1-Tap Quick Situation Picker (matches Notification Buttons) */}
           {checkinMode === 'quick' && (
             <div className="space-y-3.5">
-              {/* Standardized 06:30 Daily Notification Prompt on Phone */}
+              {/* Standardized 06:30–07:00 Daily Notification Prompt on Device */}
               {notificationPermission === 'default' && (
                 <div className="rounded-xl border border-[#C9A961]/35 bg-[#1B1810]/65 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <BellRing className="w-4 h-4 text-[#E5C17B] shrink-0" />
                     <div className="text-[11px] text-[#E9DEC2] leading-snug">
-                      Receba a notificação interativa às <strong>06:30</strong> para marcar direto pela barra do celular.
+                      Ative também na barra do aparelho para receber todos os dias entre <strong>06:30 e 07:00</strong>.
                     </div>
                   </div>
                   <button
@@ -272,7 +272,7 @@ export const EfetivoDailyCheckinModal: React.FC = () => {
                     className="siscom-btn siscom-btn-secondary !min-h-[32px] !px-2.5 text-[11px] shrink-0"
                   >
                     <Bell className="w-3.5 h-3.5 text-[#E5C17B]" />
-                    <span>{activatingBell ? 'Ativando...' : 'Ativar 06:30'}</span>
+                    <span>{activatingBell ? 'Ativando...' : 'Ativar'}</span>
                   </button>
                 </div>
               )}
@@ -282,7 +282,7 @@ export const EfetivoDailyCheckinModal: React.FC = () => {
                   <div className="flex items-center gap-1.5 min-w-0">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">
-                      Notificação interativa 06:30 ativa (seg–sex)
+                      Notificação interativa ativa todos os dias (06:30–07:00)
                     </span>
                   </div>
                   <button

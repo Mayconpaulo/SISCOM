@@ -68,8 +68,7 @@ import {
   formatEfetivoMemberLabel,
   formatLocalDateKey,
   formatShortPtBrDate,
-  isEfetivoNotificationDay,
-  isWithinEfetivoPopupWindow,
+  isWithinEfetivoDailyWindow,
   parseRankAndWarName,
   recordHasStatus,
   resolveActiveMemberForAccount,
@@ -130,7 +129,7 @@ export interface EfetivoContextValue {
   quickActionBusy: EfetivoQuickAction | null;
   executeQuickEfetivoAction: (
     action: EfetivoQuickAction,
-    opts?: { dateKey?: string; background?: boolean }
+    opts?: { dateKey?: string; background?: boolean; memberId?: EfetivoMemberId }
   ) => Promise<void>;
   sendTestDailyNotification: () => Promise<boolean>;
   tableModalOpen: boolean;
@@ -709,43 +708,60 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { prontoTodayCount: pronto, informedTodayCount: informed };
   }, [members, todayStatusByMember]);
 
-  // Automatic first-visit-of-the-day popup:
-  // ONLY triggers for military personnel who are ACTIVE in the Efetivo table
-  // AND ONLY when entering BEFORE 07:00 AM (00:00–06:59).
+  // Daily 06:30–07:00 check-in prompt + OS notification strictly for active members
+  // on the Efetivo roster, every day on every logged-in device (regardless of OS permission).
   useEffect(() => {
     if (!firebaseUser || !account?.active) return;
     if (!membersReady || !recordsReady) return;
     if (account.mustChangePassword || account.securityQuestionSetup === false) return;
+    if (!myMember || myMember.notifyDaily0630 === false) return;
 
-    // Only show automatically to active members listed in the Efetivo table
-    // who are allowed to update their own status (or are managers)
-    if (!myMember) return;
-    if (!isOwnerEditor && myMember.canSelfEdit === false) return;
+    const runDailyWindowCheck = () => {
+      const perm = getBrowserNotificationPermission();
+      setNotificationPermission(perm);
 
-    const triggerKey = `${account.uid}_${myMember.id}_${todayKey}`;
-    if (autoPopupTriggeredForKeyRef.current === triggerKey) return;
-    autoPopupTriggeredForKeyRef.current = triggerKey;
+      const now = new Date();
+      if (!isWithinEfetivoDailyWindow(now)) return;
 
-    // Do NOT auto-open the popup at or after 07:00 AM
-    if (!isWithinEfetivoPopupWindow(new Date())) {
-      return;
-    }
+      const nowKey = formatLocalDateKey(now);
+      if (myTodayRecord) {
+        // Already informed today OR covered by an active multi-day status
+        return;
+      }
 
-    if (myTodayRecord) {
-      // Already informed today OR covered by active Baixado/Férias period
-      return;
-    }
-
-    if (wasPopupDismissedToday(account.uid, todayKey)) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      if (isWithinEfetivoPopupWindow(new Date())) {
+      // 1. Always show the in-app Situação do Dia prompt on every logged-in device of this Efetivo member (06:30–07:00),
+      // even when OS notifications were not authorized or are blocked.
+      const triggerKey = `${account.uid}_${myMember.id}_${nowKey}`;
+      if (
+        autoPopupTriggeredForKeyRef.current !== triggerKey &&
+        !wasPopupDismissedToday(account.uid, nowKey)
+      ) {
+        autoPopupTriggeredForKeyRef.current = triggerKey;
+        setCheckinMode('quick');
         setCheckinModalOpen(true);
       }
-    }, 380);
-    return () => window.clearTimeout(timer);
+
+      // 2. Also fire the interactive OS notification once per day when permission is granted.
+      if (perm === 'granted' && !hasEfetivoNotifiedLocallyToday(account.uid, nowKey)) {
+        markEfetivoNotifiedLocallyToday(account.uid, nowKey);
+        void dispatchLocalEfetivoNotification(formatEfetivoMemberLabel(myMember), nowKey);
+      }
+    };
+
+    const initialTimer = window.setTimeout(runDailyWindowCheck, 350);
+    const interval = window.setInterval(runDailyWindowCheck, 30_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        runDailyWindowCheck();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [
     firebaseUser,
     account?.active,
@@ -755,20 +771,17 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     membersReady,
     recordsReady,
     myMember,
-    isOwnerEditor,
-    todayKey,
     myTodayRecord,
   ]);
 
-  // Synchronize standardized 06:30 daily mobile push notification schedule for active roster members
+  // Synchronize daily 06:30–07:00 push schedule strictly for active Efetivo roster members
   const syncMyEfetivoNotificationSchedule = useCallback(async (): Promise<BackgroundPushStatus> => {
     if (!firebaseUser || !account?.active) {
       setEfetivoPushStatus('inactive');
       return 'inactive';
     }
 
-    const canSelfUpdate = Boolean(myMember && (isOwnerEditor || myMember.canSelfEdit !== false));
-    const enabled = Boolean(canSelfUpdate && myMember?.notifyDaily0630 !== false);
+    const enabled = Boolean(myMember && myMember.notifyDaily0630 !== false);
     const alreadyUpdatedDates = myMember
       ? collectCoveredDatesForMember(myMember.id, todayKey, records, 45)
       : [];
@@ -798,56 +811,74 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [firebaseUser, account?.active, account?.uid, myMember, todayKey, records]);
 
   useEffect(() => {
+    if (!firebaseUser || !account?.active) return;
     if (!membersReady || !recordsReady) return;
     void syncMyEfetivoNotificationSchedule();
-  }, [membersReady, recordsReady, notificationPermission, syncMyEfetivoNotificationSchedule]);
+  }, [
+    firebaseUser,
+    account?.active,
+    membersReady,
+    recordsReady,
+    notificationPermission,
+    syncMyEfetivoNotificationSchedule,
+  ]);
 
-  // Foreground 06:30 safety check while the app is open (Mon–Fri only, excluding Brazilian holidays)
+  // Automatically offer OS notification enrollment once per device for active Efetivo roster members
+  // on first interaction (browsers require a user gesture to show the native permission dialog).
   useEffect(() => {
-    if (
-      !account?.active ||
-      !myMember ||
-      myMember.notifyDaily0630 === false ||
-      (!isOwnerEditor && myMember.canSelfEdit === false)
-    ) {
-      return;
+    if (!firebaseUser || !account?.active) return;
+    if (!membersReady || !myMember || myMember.notifyDaily0630 === false) return;
+    if (account.mustChangePassword || account.securityQuestionSetup === false) return;
+    if (getBrowserNotificationPermission() !== 'default') return;
+
+    const autoPromptKey = `siscom_efetivo_auto_notif_ask_v1_${account.uid}`;
+    try {
+      if (localStorage.getItem(autoPromptKey) === '1') return;
+    } catch {
+      // ignore storage errors
     }
 
-    const checkForeground0630 = () => {
-      setNotificationPermission(getBrowserNotificationPermission());
-      if (getBrowserNotificationPermission() !== 'granted') return;
-      if (myTodayRecord) return;
-
-      const now = new Date();
-      if (!isEfetivoNotificationDay(now)) return;
-
-      const nowKey = formatLocalDateKey(now);
-      const localMinutes = now.getHours() * 60 + now.getMinutes();
-      const targetMinutes = EFETIVO_DAILY_NOTIFY_HOUR * 60 + EFETIVO_DAILY_NOTIFY_MINUTE;
-
-      if (
-        localMinutes >= targetMinutes &&
-        localMinutes < EFETIVO_POPUP_CUTOFF_HOUR * 60 &&
-        !hasEfetivoNotifiedLocallyToday(account.uid, nowKey)
-      ) {
-        markEfetivoNotifiedLocallyToday(account.uid, nowKey);
-        void dispatchLocalEfetivoNotification(formatEfetivoMemberLabel(myMember), nowKey);
+    let triggered = false;
+    const handleFirstGesture = () => {
+      if (triggered) return;
+      triggered = true;
+      window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
+      try {
+        localStorage.setItem(autoPromptKey, '1');
+      } catch {
+        // ignore storage errors
       }
+      if (getBrowserNotificationPermission() !== 'default') return;
+      void requestBrowserNotificationPermission().then((perm) => {
+        setNotificationPermission(perm);
+        if (perm === 'granted') {
+          void syncMyEfetivoNotificationSchedule();
+        } else if (perm === 'unsupported') {
+          setEfetivoPushStatus('unsupported');
+        } else {
+          setEfetivoPushStatus('inactive');
+        }
+      });
     };
 
-    checkForeground0630();
-    const interval = window.setInterval(checkForeground0630, 60_000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        checkForeground0630();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pointerdown', handleFirstGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', handleFirstGesture, { capture: true, passive: true });
+
     return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
     };
-  }, [account?.active, account?.uid, myMember, isOwnerEditor, myTodayRecord]);
+  }, [
+    firebaseUser,
+    account?.active,
+    account?.uid,
+    account?.mustChangePassword,
+    account?.securityQuestionSetup,
+    membersReady,
+    myMember,
+    syncMyEfetivoNotificationSchedule,
+  ]);
 
   const enableDailyNotification = useCallback(async () => {
     const perm = await requestBrowserNotificationPermission();
@@ -1838,7 +1869,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const executeQuickEfetivoAction = useCallback(
     async (
       action: EfetivoQuickAction,
-      opts?: { dateKey?: string; background?: boolean }
+      opts?: { dateKey?: string; background?: boolean; memberId?: EfetivoMemberId }
     ) => {
       if (action === 'servico') {
         setCheckinMode('servico');
@@ -1852,9 +1883,15 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return;
       }
 
-      if (!myMember) {
+      const targetMember =
+        (opts?.memberId ? members.find((m) => m.id === opts.memberId) : undefined) || myMember;
+
+      if (!targetMember) {
+        // Open the modal so the user can pick their name in the roster and confirm right away
+        setCheckinMode('quick');
+        setCheckinModalOpen(true);
         showToast({
-          message: 'Seu usuário ainda não está vinculado à tabela de Efetivo.',
+          message: 'Selecione seu nome no Efetivo para registrar sua situação de hoje.',
           tone: 'info',
           durationMs: 4200,
         });
@@ -1863,12 +1900,12 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       const targetDate = opts?.dateKey || todayKey;
       const statusLabel = action === 'pronto' ? 'Pronto' : 'Dispensado';
-      const memberLabel = formatEfetivoMemberLabel(myMember);
+      const memberLabel = formatEfetivoMemberLabel(targetMember);
 
       setQuickActionBusy(action);
       try {
         await saveMemberStatus({
-          memberId: myMember.id,
+          memberId: targetMember.id,
           status: action,
           secondaryStatuses: [],
           detail: '',
@@ -1897,7 +1934,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setQuickActionBusy(null);
       }
     },
-    [myMember, todayKey, saveMemberStatus, dismissDailyCheckinForToday, showToast]
+    [members, myMember, todayKey, saveMemberStatus, dismissDailyCheckinForToday, showToast]
   );
 
   // Execute queued notification quick action once session & Efetivo roster are hydrated

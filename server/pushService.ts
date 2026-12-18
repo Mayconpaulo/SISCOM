@@ -34,7 +34,7 @@ interface PushStateSnapshot {
   users: Record<string, StoredUserPushRecord>;
 }
 
-const MAX_SUBSCRIPTIONS_PER_USER = 8;
+const MAX_SUBSCRIPTIONS_PER_USER = 20;
 const MAX_NOTIFIED_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 const REDIS_STATE_KEY = 'siscom:push:state:v1';
 const LOCAL_STATE_FILE = path.join(os.tmpdir(), 'siscom-push-state-v1.json');
@@ -325,4 +325,117 @@ export async function syncUserPushState(params: {
     efetivoEnabled: Boolean(efetivoCheckin?.enabled),
     pushConfigured: getPublicPushConfig().pushConfigured,
   };
+}
+
+function getLocalDatePartsForOffset(nowMs: number, tzOffsetMinutes: number): {
+  dateKey: string;
+  localMinutes: number;
+} {
+  // JS getTimezoneOffset() is positive west of UTC (e.g., 180 for UTC-3)
+  const localMs = nowMs - tzOffsetMinutes * 60 * 1000;
+  const local = new Date(localMs);
+  const y = local.getUTCFullYear();
+  const m = String(local.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(local.getUTCDate()).padStart(2, '0');
+  return {
+    dateKey: `${y}-${m}-${d}`,
+    localMinutes: local.getUTCHours() * 60 + local.getUTCMinutes(),
+  };
+}
+
+/**
+ * Dispatches daily 06:30–07:00 Situação do Dia Web Push notifications to ALL logged-in
+ * devices registered in the push store, every day, regardless of SISCOM role/permissions.
+ */
+export async function dispatchScheduledEfetivoPushes(): Promise<{
+  checked: number;
+  sent: number;
+}> {
+  if (!ensureWebPushConfigured()) {
+    return { checked: 0, sent: 0 };
+  }
+
+  const state = await loadPushState();
+  const users = Object.values(state.users);
+  if (users.length === 0) {
+    return { checked: 0, sent: 0 };
+  }
+
+  const nowMs = Date.now();
+  let checked = 0;
+  let sent = 0;
+  let dirty = false;
+
+  for (const user of users) {
+    if (!Array.isArray(user.subscriptions) || user.subscriptions.length === 0) continue;
+    const cfg = user.efetivoCheckin;
+    if (!cfg || !cfg.enabled || !cfg.memberId) continue;
+
+    checked++;
+    const tzOffset = typeof user.tzOffsetMinutes === 'number' ? user.tzOffsetMinutes : 180;
+    const { dateKey, localMinutes } = getLocalDatePartsForOffset(nowMs, tzOffset);
+    const targetHour = typeof cfg?.targetHour === 'number' ? cfg.targetHour : 6;
+    const targetMinute = typeof cfg?.targetMinute === 'number' ? cfg.targetMinute : 30;
+    const targetMinutes = targetHour * 60 + targetMinute;
+
+    // Daily window: every day between 06:30 (inclusive) and 07:00 (exclusive)
+    if (localMinutes < targetMinutes || localMinutes >= 7 * 60) continue;
+
+    const alreadyDates = Array.isArray(cfg?.alreadyUpdatedDates) ? cfg.alreadyUpdatedDates : [];
+    if (alreadyDates.includes(dateKey)) continue;
+
+    const milestoneKey = `efetivo-daily::${dateKey}`;
+    if (user.notifiedMap && user.notifiedMap[milestoneKey]) continue;
+
+    const label = typeof cfg?.memberLabel === 'string' ? cfg.memberLabel.trim() : '';
+    const payload = JSON.stringify({
+      title: 'Situação do Dia (06:30)',
+      body: label
+        ? `${label}, marque Pronto ou Dispensado direto aqui, Serviço para informar a escala, ou abra para Outros.`
+        : 'Marque Pronto ou Dispensado direto aqui, Serviço para informar a escala, ou abra para Outros.',
+      tag: `siscom-efetivo-daily-${dateKey}`,
+      url: '/?openEfetivoCheckin=1',
+      kind: 'efetivo',
+    });
+
+    const survivingSubs: PushSubscriptionPayload[] = [];
+    let deliveredAny = false;
+
+    for (const sub of user.subscriptions) {
+      try {
+        await webpush.sendNotification(sub, payload);
+        survivingSubs.push(sub);
+        deliveredAny = true;
+        sent++;
+      } catch (err) {
+        const statusCode =
+          err && typeof err === 'object' && 'statusCode' in err
+            ? Number((err as { statusCode?: number }).statusCode)
+            : 0;
+        // Drop permanently expired/unsubscribed endpoints (404/410); keep transient failures
+        if (statusCode !== 404 && statusCode !== 410) {
+          survivingSubs.push(sub);
+        } else {
+          dirty = true;
+        }
+      }
+    }
+
+    if (survivingSubs.length !== user.subscriptions.length) {
+      user.subscriptions = survivingSubs;
+      dirty = true;
+    }
+
+    if (deliveredAny) {
+      user.notifiedMap = { ...(user.notifiedMap || {}), [milestoneKey]: nowMs };
+      user.updatedAt = nowMs;
+      dirty = true;
+    }
+  }
+
+  if (dirty) {
+    await savePushState(state);
+  }
+
+  return { checked, sent };
 }

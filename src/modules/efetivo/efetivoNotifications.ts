@@ -201,7 +201,7 @@ export async function syncEfetivoDailyPush(params: {
       }),
     });
     if (resp.ok && subscriptionJson) {
-      return 'sw-only';
+      return 'active';
     }
   } catch {
     // Fallback to SW-only status

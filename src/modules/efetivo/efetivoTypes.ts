@@ -776,6 +776,16 @@ export function isWithinEfetivoPopupWindow(now: Date = new Date()): boolean {
   return now.getHours() < EFETIVO_POPUP_CUTOFF_HOUR;
 }
 
+/**
+ * Daily Situação do Dia window: every day (including weekends/holidays) between 06:30 and 07:00.
+ */
+export function isWithinEfetivoDailyWindow(now: Date = new Date()): boolean {
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const startMinutes = EFETIVO_DAILY_NOTIFY_HOUR * 60 + EFETIVO_DAILY_NOTIFY_MINUTE;
+  const endMinutes = EFETIVO_POPUP_CUTOFF_HOUR * 60;
+  return minutes >= startMinutes && minutes < endMinutes;
+}
+
 export function buildDateKeysRange(startKey: string, totalDays: number): string[] {
   const out: string[] = [];
   for (let i = 0; i < totalDays; i++) {

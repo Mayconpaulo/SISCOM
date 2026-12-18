@@ -851,6 +851,24 @@ async function startServer() {
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`SISCOM server running on http://0.0.0.0:${PORT}`);
+
+    // Background 60-second loop to dispatch daily 06:30–07:00 Web Push notifications
+    // to all logged-in devices registered in pushService.
+    const runScheduledPushCheck = async () => {
+      try {
+        const { dispatchScheduledEfetivoPushes } = await getPushServiceModule();
+        await dispatchScheduledEfetivoPushes();
+      } catch {
+        // Non-fatal background check
+      }
+    };
+    const pushTimer = setInterval(() => {
+      void runScheduledPushCheck();
+    }, 60_000);
+    if (typeof pushTimer.unref === 'function') {
+      pushTimer.unref();
+    }
+    void runScheduledPushCheck();
   });
 }
 
