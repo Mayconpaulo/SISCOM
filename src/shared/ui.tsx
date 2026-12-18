@@ -1038,68 +1038,264 @@ export const SiscomModal: React.FC<SiscomModalProps> = ({
 
 /* ── Aba Deslizante: Leading-Edge-First / Trailing-Edge-Catches-Up Indicator ── */
 
-export function useSlidingTabIndicator(activeIndex: number, count: number) {
+interface SlidingTabRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+interface CachedSlidingTabState extends SlidingTabRect {
+  index: number;
+  trackWidth: number;
+  trackHeight: number;
+  timestamp: number;
+}
+
+const SLIDING_TAB_GEOM_CACHE = new Map<string, CachedSlidingTabState>();
+const SLIDING_TAB_CACHE_TTL_MS = 1600;
+const SLIDING_TAB_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const SLIDING_TAB_LEAD_MS = 175;
+const SLIDING_TAB_TRAIL_MS = 290;
+const SLIDING_TAB_TRAIL_DELAY_MS = 75;
+
+function buildAxisTransition(
+  startProp: 'left' | 'top',
+  endProp: 'right' | 'bottom',
+  deltaStart: number,
+  deltaEnd: number
+): string {
+  // Moving forward toward end edge (right/bottom): end edge leads, start edge stretches behind
+  if (deltaStart > 1 || deltaEnd < -1) {
+    return `${endProp} ${SLIDING_TAB_LEAD_MS}ms ${SLIDING_TAB_EASE} 0ms, ${startProp} ${SLIDING_TAB_TRAIL_MS}ms ${SLIDING_TAB_EASE} ${SLIDING_TAB_TRAIL_DELAY_MS}ms`;
+  }
+  // Moving backward toward start edge (left/top): start edge leads, end edge stretches behind
+  if (deltaStart < -1 || deltaEnd > 1) {
+    return `${startProp} ${SLIDING_TAB_LEAD_MS}ms ${SLIDING_TAB_EASE} 0ms, ${endProp} ${SLIDING_TAB_TRAIL_MS}ms ${SLIDING_TAB_EASE} ${SLIDING_TAB_TRAIL_DELAY_MS}ms`;
+  }
+  return `${startProp} 200ms ${SLIDING_TAB_EASE} 0ms, ${endProp} 200ms ${SLIDING_TAB_EASE} 0ms`;
+}
+
+export function useSlidingTabIndicator(
+  activeIndex: number,
+  count: number,
+  layoutId?: string
+) {
   const prefersReducedMotion = useReducedMotion();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const prevIndexRef = useRef<number>(activeIndex);
+  const activeIndexRef = useRef<number>(activeIndex);
+  const layoutIdRef = useRef<string | undefined>(layoutId);
+  const lastTrackSizeRef = useRef<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+  const rafIdsRef = useRef<[number | null, number | null]>([null, null]);
+
+  activeIndexRef.current = activeIndex;
+  layoutIdRef.current = layoutId;
+
   const [geom, setGeom] = useState<{
     left: number;
     right: number;
     top: number;
     bottom: number;
     ready: boolean;
-    direction: 'left' | 'right' | 'none';
-  }>({
-    left: 4,
-    right: 4,
-    top: 4,
-    bottom: 4,
-    ready: false,
-    direction: 'none',
+    transition: string;
+  }>(() => {
+    if (layoutId && activeIndex >= 0) {
+      const cached = SLIDING_TAB_GEOM_CACHE.get(layoutId);
+      if (
+        cached &&
+        Date.now() - cached.timestamp < SLIDING_TAB_CACHE_TTL_MS &&
+        cached.index !== activeIndex
+      ) {
+        return {
+          left: cached.left,
+          right: cached.right,
+          top: cached.top,
+          bottom: cached.bottom,
+          ready: true,
+          transition: 'none',
+        };
+      }
+    }
+    return {
+      left: 4,
+      right: 4,
+      top: 4,
+      bottom: 4,
+      ready: false,
+      transition: 'none',
+    };
   });
 
-  const measure = useCallback(
-    (animateDir: 'left' | 'right' | 'none') => {
-      const track = trackRef.current;
-      const btn = tabRefs.current[activeIndex];
-      if (!track || !btn) return;
-      const trackWidth = track.clientWidth;
-      const trackHeight = track.clientHeight;
-      if (trackWidth <= 0) return;
+  const currentRectRef = useRef<SlidingTabRect | null>(
+    geom.ready
+      ? { left: geom.left, right: geom.right, top: geom.top, bottom: geom.bottom }
+      : null
+  );
+  const initializedFromCacheRef = useRef<boolean>(geom.ready);
 
-      const left = btn.offsetLeft;
-      const right = Math.max(0, trackWidth - (btn.offsetLeft + btn.offsetWidth));
-      const top = btn.offsetTop;
-      const bottom = Math.max(0, trackHeight - (btn.offsetTop + btn.offsetHeight));
+  const readActiveRect = useCallback((idx: number): (SlidingTabRect & { trackWidth: number; trackHeight: number }) | null => {
+    const track = trackRef.current;
+    if (!track || idx < 0) return null;
+    const btn = tabRefs.current[idx];
+    if (!btn) return null;
+    const trackWidth = track.clientWidth;
+    const trackHeight = track.clientHeight;
+    if (trackWidth <= 0 || trackHeight <= 0) return null;
 
-      setGeom((prev) => ({
-        left,
-        right,
-        top,
-        bottom,
+    return {
+      left: btn.offsetLeft,
+      right: Math.max(0, trackWidth - (btn.offsetLeft + btn.offsetWidth)),
+      top: btn.offsetTop,
+      bottom: trackHeight - (btn.offsetTop + btn.offsetHeight),
+      trackWidth,
+      trackHeight,
+    };
+  }, []);
+
+  const cancelPendingRafs = useCallback(() => {
+    if (rafIdsRef.current[0] !== null) {
+      cancelAnimationFrame(rafIdsRef.current[0]);
+      rafIdsRef.current[0] = null;
+    }
+    if (rafIdsRef.current[1] !== null) {
+      cancelAnimationFrame(rafIdsRef.current[1]);
+      rafIdsRef.current[1] = null;
+    }
+  }, []);
+
+  const commitTarget = useCallback(
+    (animate: boolean) => {
+      const idx = activeIndexRef.current;
+      if (idx < 0) {
+        currentRectRef.current = null;
+        setGeom((prev) => (prev.ready ? { ...prev, ready: false, transition: 'none' } : prev));
+        return;
+      }
+
+      const next = readActiveRect(idx);
+      if (!next) return;
+
+      lastTrackSizeRef.current = { width: next.trackWidth, height: next.trackHeight };
+      const prevRect = currentRectRef.current;
+      currentRectRef.current = {
+        left: next.left,
+        right: next.right,
+        top: next.top,
+        bottom: next.bottom,
+      };
+
+      const lid = layoutIdRef.current;
+      if (lid) {
+        SLIDING_TAB_GEOM_CACHE.set(lid, {
+          left: next.left,
+          right: next.right,
+          top: next.top,
+          bottom: next.bottom,
+          index: idx,
+          trackWidth: next.trackWidth,
+          trackHeight: next.trackHeight,
+          timestamp: Date.now(),
+        });
+      }
+
+      let transition = 'none';
+      if (animate && !prefersReducedMotion && prevRect) {
+        const dxStart = next.left - prevRect.left;
+        const dxEnd = next.right - prevRect.right;
+        const dyStart = next.top - prevRect.top;
+        const dyEnd = next.bottom - prevRect.bottom;
+        const movedX = Math.abs(dxStart) > 1 || Math.abs(dxEnd) > 1;
+        const movedY = Math.abs(dyStart) > 1 || Math.abs(dyEnd) > 1;
+
+        if (movedX || movedY) {
+          const xTrans = buildAxisTransition('left', 'right', dxStart, dxEnd);
+          const yTrans = buildAxisTransition('top', 'bottom', dyStart, dyEnd);
+          transition = `${xTrans}, ${yTrans}`;
+        }
+      }
+
+      setGeom({
+        left: next.left,
+        right: next.right,
+        top: next.top,
+        bottom: next.bottom,
         ready: true,
-        direction: prev.ready ? animateDir : 'none',
-      }));
+        transition,
+      });
     },
-    [activeIndex]
+    [prefersReducedMotion, readActiveRect]
   );
 
   useLayoutEffect(() => {
-    const prevIdx = prevIndexRef.current;
-    const dir: 'left' | 'right' | 'none' =
-      prevIdx === activeIndex ? 'none' : activeIndex > prevIdx ? 'right' : 'left';
-    prevIndexRef.current = activeIndex;
-    measure(dir);
-  }, [activeIndex, count, measure]);
+    cancelPendingRafs();
 
+    // Cross-mount handoff: frame 1 paints at the previous view's cached tab position,
+    // then frame 2 stretches elastically to the newly active tab.
+    if (initializedFromCacheRef.current) {
+      initializedFromCacheRef.current = false;
+      const track = trackRef.current;
+      if (track && track.clientWidth > 0) {
+        lastTrackSizeRef.current = {
+          width: track.clientWidth,
+          height: track.clientHeight,
+        };
+      }
+      if (prefersReducedMotion) {
+        commitTarget(false);
+      } else {
+        rafIdsRef.current[0] = requestAnimationFrame(() => {
+          rafIdsRef.current[0] = null;
+          rafIdsRef.current[1] = requestAnimationFrame(() => {
+            rafIdsRef.current[1] = null;
+            commitTarget(true);
+          });
+        });
+      }
+      return cancelPendingRafs;
+    }
+
+    commitTarget(currentRectRef.current !== null);
+    return cancelPendingRafs;
+  }, [activeIndex, count, layoutId, prefersReducedMotion, commitTarget, cancelPendingRafs]);
+
+  // Mount ResizeObserver ONCE per track and only snap-reposition if the track
+  // dimensions actually changed — never stomping an in-flight tab transition.
   useEffect(() => {
     const track = trackRef.current;
     if (!track || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => measure('none'));
+    const ro = new ResizeObserver(() => {
+      const w = track.clientWidth;
+      const h = track.clientHeight;
+      if (w <= 0 || h <= 0) return;
+      const prev = lastTrackSizeRef.current;
+      if (Math.abs(w - prev.width) <= 1 && Math.abs(h - prev.height) <= 1) {
+        return;
+      }
+      lastTrackSizeRef.current = { width: w, height: h };
+      commitTarget(false);
+    });
     ro.observe(track);
-    return () => ro.disconnect();
-  }, [measure]);
+    return () => {
+      ro.disconnect();
+      // Refresh cache timestamp on unmount so sibling views mounted right after
+      // (including after AnimatePresence exit) inherit the exact last position.
+      const lid = layoutIdRef.current;
+      const rect = currentRectRef.current;
+      if (lid && rect && activeIndexRef.current >= 0) {
+        SLIDING_TAB_GEOM_CACHE.set(lid, {
+          ...rect,
+          index: activeIndexRef.current,
+          trackWidth: lastTrackSizeRef.current.width,
+          trackHeight: lastTrackSizeRef.current.height,
+          timestamp: Date.now(),
+        });
+      }
+    };
+  }, [commitTarget]);
 
   const indicatorStyle: React.CSSProperties = geom.ready
     ? {
@@ -1107,12 +1303,7 @@ export function useSlidingTabIndicator(activeIndex: number, count: number) {
         right: `${geom.right}px`,
         top: `${geom.top}px`,
         bottom: `${geom.bottom}px`,
-        transition:
-          prefersReducedMotion || geom.direction === 'none'
-            ? 'none'
-            : geom.direction === 'right'
-              ? 'right 145ms cubic-bezier(0.22, 1, 0.36, 1) 0ms, left 235ms cubic-bezier(0.22, 1, 0.36, 1) 55ms'
-              : 'left 145ms cubic-bezier(0.22, 1, 0.36, 1) 0ms, right 235ms cubic-bezier(0.22, 1, 0.36, 1) 55ms',
+        transition: prefersReducedMotion ? 'none' : geom.transition,
       }
     : { opacity: 0 };
 
@@ -1131,11 +1322,11 @@ export interface SiscomSegmentedTabsProps<T extends string> {
   onChange: (next: T) => void;
   ariaLabel?: string;
   className?: string;
-  size?: 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md';
 }
 
 export function SiscomSegmentedTabs<T extends string>({
-  layoutId: _layoutId,
+  layoutId,
   options,
   value,
   onChange,
@@ -1149,13 +1340,16 @@ export function SiscomSegmentedTabs<T extends string>({
   );
   const { trackRef, tabRefs, indicatorStyle, ready } = useSlidingTabIndicator(
     activeIndex,
-    options.length
+    options.length,
+    layoutId
   );
 
   const minH =
-    size === 'sm'
-      ? 'min-h-[40px] sm:min-h-[36px] px-2 text-[11.5px]'
-      : 'min-h-[44px] sm:min-h-[40px] px-3 text-xs sm:text-sm';
+    size === 'xs'
+      ? 'min-h-[32px] px-2 text-[11px]'
+      : size === 'sm'
+        ? 'min-h-[40px] sm:min-h-[36px] px-2 text-[11.5px]'
+        : 'min-h-[44px] sm:min-h-[40px] px-3 text-xs sm:text-sm';
 
   return (
     <div

@@ -1232,6 +1232,7 @@ export const ComandantesOmWorkspace: React.FC<ComandantesOmWorkspaceProps> = ({
 
             <TabletRibbonGroup>
               <TabletRibbonSegment
+                layoutId="tablet-aniv-audience-tabs"
                 ariaLabel="Destinatário"
                 value="comandantes_om"
                 onChange={(val) => onChangeAudience(val as AniversarioAudience)}

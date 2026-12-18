@@ -803,6 +803,7 @@ export const RanchoPrismaWorkspace: React.FC<RanchoPrismaWorkspaceProps> = ({
           <TabletRibbonRow className="justify-between">
             <TabletRibbonGroup>
               <TabletRibbonSegment
+                layoutId="tablet-prisma-mode-tabs"
                 ariaLabel="Tipo de prisma"
                 value={mode}
                 onChange={(val) => onModeChange(val as 'mesa' | 'rancho')}

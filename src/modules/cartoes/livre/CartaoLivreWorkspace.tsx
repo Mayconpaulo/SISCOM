@@ -1193,28 +1193,18 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
               className="siscom-input !min-h-[58px] py-2 text-xs leading-snug resize-y"
             />
 
-            <div className="grid grid-cols-3 gap-1 siscom-tab-track">
-              {(
-                [
-                  { id: 'serif', label: 'Serifa' },
-                  { id: 'sans', label: 'Sans' },
-                  { id: 'cursive', label: 'Cursiva' },
-                ] as { id: CartaoLivreTitleFont; label: string }[]
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => updateConfig({ titleFontFamily: f.id })}
-                  className={`min-h-[30px] rounded-[6px] text-[11px] font-medium transition-colors cursor-pointer ${
-                    config.titleFontFamily === f.id
-                      ? 'bg-[#2D5A43] text-white'
-                      : 'text-[#98A89F] hover:text-white'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+            <SiscomSegmentedTabs<CartaoLivreTitleFont>
+              layoutId="cartao-livre-title-font"
+              ariaLabel="Fonte do título"
+              size="xs"
+              value={config.titleFontFamily}
+              onChange={(next) => updateConfig({ titleFontFamily: next })}
+              options={[
+                { value: 'serif', label: 'Serifa' },
+                { value: 'sans', label: 'Sans' },
+                { value: 'cursive', label: 'Cursiva' },
+              ]}
+            />
 
             <div className="flex items-center justify-between gap-1.5">
               <div className="inline-flex items-center gap-1">
@@ -1342,27 +1332,17 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
           onToggleItalic={() => updateConfig({ bodyItalic: !config.bodyItalic })}
         />
 
-        <div className="grid grid-cols-2 gap-1 siscom-tab-track">
-          {(
-            [
-              { id: 'sans', label: 'Sans-serif' },
-              { id: 'serif', label: 'Serifa' },
-            ] as { id: CartaoLivreBodyFont; label: string }[]
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => updateConfig({ bodyFontFamily: f.id })}
-              className={`min-h-[30px] rounded-[6px] text-[11px] font-medium transition-colors cursor-pointer ${
-                config.bodyFontFamily === f.id
-                  ? 'bg-[#2D5A43] text-white'
-                  : 'text-[#98A89F] hover:text-white'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <SiscomSegmentedTabs<CartaoLivreBodyFont>
+          layoutId="cartao-livre-body-font"
+          ariaLabel="Fonte do texto principal"
+          size="xs"
+          value={config.bodyFontFamily}
+          onChange={(next) => updateConfig({ bodyFontFamily: next })}
+          options={[
+            { value: 'sans', label: 'Sans-serif' },
+            { value: 'serif', label: 'Serifa' },
+          ]}
+        />
 
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -1928,28 +1908,18 @@ export const CartaoLivreWorkspace: React.FC<CartaoLivreWorkspaceProps> = ({
     <div className="space-y-3">
       <div className="space-y-1.5">
         <span className="siscom-field-label !text-[11px]">Moldura</span>
-        <div className="grid grid-cols-3 gap-1 siscom-tab-track">
-          {(
-            [
-              { id: 'oficial', label: 'Oficial' },
-              { id: 'luto', label: 'Luto' },
-              { id: 'sem_borda', label: 'Sem borda' },
-            ] as { id: CartaoLivreBorderStyle; label: string }[]
-          ).map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              onClick={() => updateConfig({ borderStyle: b.id })}
-              className={`min-h-[32px] rounded-[6px] text-[11px] font-medium transition-colors cursor-pointer ${
-                config.borderStyle === b.id
-                  ? 'bg-[#2D5A43] text-white'
-                  : 'text-[#98A89F] hover:text-white'
-              }`}
-            >
-              {b.label}
-            </button>
-          ))}
-        </div>
+        <SiscomSegmentedTabs<CartaoLivreBorderStyle>
+          layoutId="cartao-livre-border-style"
+          ariaLabel="Moldura do cartão"
+          size="xs"
+          value={config.borderStyle}
+          onChange={(next) => updateConfig({ borderStyle: next })}
+          options={[
+            { value: 'oficial', label: 'Oficial' },
+            { value: 'luto', label: 'Luto' },
+            { value: 'sem_borda', label: 'Sem borda' },
+          ]}
+        />
       </div>
 
       <label className="flex items-center justify-between gap-2 text-xs text-[#C8D3CD] cursor-pointer select-none">

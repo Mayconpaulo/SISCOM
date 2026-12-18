@@ -70,6 +70,7 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     hasPendingSheetSync,
     notificationPermission,
     enableDailyNotification,
+    sendTestDailyNotification,
     canEditMember,
     saveMemberStatus,
     removeMemberRecord,
@@ -189,6 +190,16 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
     } else if (perm === 'denied') {
       setNotifFeedback('Notificações bloqueadas nas configurações do navegador.');
     }
+  };
+
+  const handleTestNotif = async () => {
+    setNotifFeedback(null);
+    const sent = await sendTestDailyNotification();
+    setNotifFeedback(
+      sent
+        ? 'Notificação interativa enviada (Pronto, Dispensado, Serviço, Outros).'
+        : 'Não foi possível enviar a notificação neste navegador.'
+    );
   };
 
   return (
@@ -532,6 +543,17 @@ export const EfetivoFloatingWidget: React.FC<EfetivoFloatingWidgetProps> = ({
                         className="px-2 py-0.5 rounded-md bg-[#C9A961]/20 hover:bg-[#C9A961]/30 border border-[#D8B46E]/45 text-[11px] font-semibold text-[#F6E6BF] transition-colors cursor-pointer shrink-0"
                       >
                         Ativar
+                      </button>
+                    )}
+
+                    {notificationPermission === 'granted' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleTestNotif()}
+                        title="Enviar notificação interativa de teste agora"
+                        className="px-2 py-0.5 rounded-md bg-[#2D5A43]/28 hover:bg-[#2D5A43]/45 border border-[#83B499]/40 text-[11px] font-semibold text-[#D6EEE1] transition-colors cursor-pointer shrink-0"
+                      >
+                        Testar
                       </button>
                     )}
                   </div>

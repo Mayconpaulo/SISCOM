@@ -7,6 +7,24 @@ export const SISCOM_NOTIFICATION_BADGE = '/notification-badge-96x96.png';
 
 export type BrowserNotificationPermission = NotificationPermission | 'unsupported';
 export type BackgroundPushStatus = 'active' | 'sw-only' | 'inactive' | 'unsupported';
+export type EfetivoQuickAction = 'pronto' | 'dispensado' | 'servico' | 'outros';
+
+export interface NotificationActionButton {
+  action: EfetivoQuickAction;
+  title: string;
+}
+
+export const EFETIVO_NOTIFICATION_ACTIONS: ReadonlyArray<NotificationActionButton> = [
+  { action: 'pronto', title: 'Pronto' },
+  { action: 'dispensado', title: 'Dispensado' },
+  { action: 'servico', title: 'Serviço' },
+  { action: 'outros', title: 'Outros' },
+];
+
+type InteractiveNotificationOptions = NotificationOptions & {
+  actions?: NotificationActionButton[];
+  renotify?: boolean;
+};
 
 export interface EfetivoPushSchedulePayload {
   enabled: boolean;
@@ -194,41 +212,104 @@ export async function syncEfetivoDailyPush(params: {
 
 export async function dispatchLocalEfetivoNotification(
   memberLabel: string,
-  todayKey: string
+  todayKey: string,
+  opts?: { isTest?: boolean }
 ): Promise<boolean> {
   if (getBrowserNotificationPermission() !== 'granted') {
     return false;
   }
 
-  const title = `Pronto da Seção (${String(EFETIVO_DAILY_NOTIFY_HOUR).padStart(2, '0')}:${String(
+  const timeLabel = `${String(EFETIVO_DAILY_NOTIFY_HOUR).padStart(2, '0')}:${String(
     EFETIVO_DAILY_NOTIFY_MINUTE
-  ).padStart(2, '0')})`;
+  ).padStart(2, '0')}`;
+  const title = opts?.isTest
+    ? 'Situação do Dia — Pronto da Seção'
+    : `Situação do Dia (${timeLabel})`;
   const body = memberLabel
-    ? `${memberLabel}, informe sua condição de hoje no SISCOM.`
-    : 'Informe sua condição de hoje no SISCOM.';
+    ? `${memberLabel}, marque Pronto ou Dispensado direto aqui, Serviço para informar a escala, ou abra para Outros.`
+    : 'Marque Pronto ou Dispensado direto aqui, Serviço para informar a escala, ou abra para Outros.';
 
-  const options: NotificationOptions = {
+  const swOptions: InteractiveNotificationOptions = {
     body,
-    tag: `siscom-efetivo-daily-${todayKey}`,
+    tag: opts?.isTest ? `siscom-efetivo-test-${Date.now()}` : `siscom-efetivo-daily-${todayKey}`,
     icon: SISCOM_NOTIFICATION_ICON,
     badge: SISCOM_NOTIFICATION_BADGE,
-    data: { url: '/?openEfetivoCheckin=1', kind: 'efetivo' },
+    requireInteraction: true,
+    renotify: Boolean(opts?.isTest),
+    actions: [...EFETIVO_NOTIFICATION_ACTIONS],
+    data: {
+      url: '/?openEfetivoCheckin=1',
+      kind: 'efetivo',
+      dateKey: todayKey,
+    },
   };
 
   try {
     const reg = await getReadyServiceWorkerRegistration();
     if (reg && typeof reg.showNotification === 'function') {
-      await reg.showNotification(title, options);
+      await reg.showNotification(title, swOptions);
       return true;
     }
   } catch {
     // Fallback to window Notification below
   }
 
+  // Fallback window.Notification does not accept `actions` — omit it to avoid TypeError
+  const fallbackOptions: NotificationOptions = {
+    body,
+    tag: swOptions.tag,
+    icon: SISCOM_NOTIFICATION_ICON,
+    badge: SISCOM_NOTIFICATION_BADGE,
+    requireInteraction: true,
+    data: swOptions.data,
+  };
+
   try {
-    new window.Notification(title, options);
+    const notif = new window.Notification(title, fallbackOptions);
+    notif.onclick = () => {
+      window.focus();
+      window.dispatchEvent(new CustomEvent('siscom-open-efetivo-checkin'));
+      notif.close();
+    };
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function dispatchTestInteractiveEfetivoNotification(
+  memberLabel: string,
+  todayKey: string
+): Promise<boolean> {
+  return dispatchLocalEfetivoNotification(memberLabel, todayKey, { isTest: true });
+}
+
+export async function dispatchEfetivoQuickConfirmNotification(
+  statusLabel: string,
+  memberLabel: string,
+  dateKey: string
+): Promise<void> {
+  if (getBrowserNotificationPermission() !== 'granted') return;
+  const title = 'Situação do Dia registrada';
+  const body = memberLabel
+    ? `${memberLabel}: ${statusLabel} confirmado no SISCOM.`
+    : `${statusLabel} confirmado hoje no SISCOM.`;
+
+  const options: NotificationOptions = {
+    body,
+    tag: `siscom-efetivo-confirm-${dateKey}`,
+    icon: SISCOM_NOTIFICATION_ICON,
+    badge: SISCOM_NOTIFICATION_BADGE,
+    silent: true,
+    data: { url: '/', kind: 'efetivo-confirm', dateKey },
+  };
+
+  try {
+    const reg = await getReadyServiceWorkerRegistration();
+    if (reg && typeof reg.showNotification === 'function') {
+      await reg.showNotification(title, options);
+    }
+  } catch {
+    // Ignore optional confirmation notification errors
   }
 }

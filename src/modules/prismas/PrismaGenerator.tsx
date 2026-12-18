@@ -791,6 +791,7 @@ export const PrismaGenerator: React.FC<PrismaGeneratorProps> = ({ externalDownlo
         <TabletRibbonRow className="justify-between">
           <TabletRibbonGroup>
             <TabletRibbonSegment
+              layoutId="tablet-prisma-mode-tabs"
               ariaLabel="Tipo de prisma"
               value={mode}
               onChange={(val) => handleModeChange(val as PrismaMode)}

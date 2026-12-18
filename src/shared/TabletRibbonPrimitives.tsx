@@ -142,11 +142,13 @@ export function TabletRibbonSegment<T extends string>({
   value,
   onChange,
   ariaLabel,
+  layoutId,
 }: {
   options: readonly TabletRibbonSegmentOption<T>[];
   value: T;
   onChange: (next: T) => void;
   ariaLabel: string;
+  layoutId?: string;
 }) {
   const activeIndex = Math.max(
     0,
@@ -154,7 +156,8 @@ export function TabletRibbonSegment<T extends string>({
   );
   const { trackRef, tabRefs, indicatorStyle, ready } = useSlidingTabIndicator(
     activeIndex,
-    options.length
+    options.length,
+    layoutId
   );
 
   return (

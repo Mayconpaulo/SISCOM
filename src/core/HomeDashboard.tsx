@@ -8,11 +8,14 @@ import {
   useTransform,
 } from 'motion/react';
 import {
+  ArrowRight,
   ArrowUpRight,
   ExternalLink,
+  History,
   LogOut,
   Settings,
   User,
+  X,
 } from 'lucide-react';
 import heroBackdropImg from '../assets/images/siscom_operational_montage_1795291140833.jpg';
 import { CommandSearch } from '../components/ui/command-search';
@@ -36,6 +39,13 @@ import {
 } from '../shared/motion';
 import { SiscomAlert } from '../shared/ui';
 import { useTabletPortrait } from '../shared/useTabletPortrait';
+import {
+  SISCOM_DRAFT_META_EVENT,
+  dismissHomeDraftBanner,
+  formatRelativeDraftTime,
+  getLatestDraftModule,
+  isHomeDraftBannerDismissed,
+} from '../shared/draftSessionTracker';
 
 const BATTALION_CREST_SRC = '/assets/aistudio/373305_b7abfd86.png';
 
@@ -83,8 +93,32 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightedIdx, setHighlightedIdx] = useState(0);
   const [agendaDensity, setAgendaDensity] = useState<HomeAgendaDensity>('light');
+  const [draftTick, setDraftTick] = useState(0);
   const prefersReducedMotion = useReducedMotion();
   const isTabletPortrait = useTabletPortrait();
+
+  useEffect(() => {
+    const handleDraftMetaChange = () => {
+      setDraftTick((prev) => prev + 1);
+    };
+    window.addEventListener(SISCOM_DRAFT_META_EVENT, handleDraftMetaChange);
+    return () => {
+      window.removeEventListener(SISCOM_DRAFT_META_EVENT, handleDraftMetaChange);
+    };
+  }, []);
+
+  const latestDraft = useMemo(() => {
+    void draftTick;
+    const allowedIds = new Set(
+      visibleCards.filter((card) => !card.externalUrl).map((card) => card.id)
+    );
+    const meta = getLatestDraftModule(account.uid, allowedIds);
+    if (!meta) return null;
+    if (isHomeDraftBannerDismissed(account.uid, meta.updatedAt)) return null;
+    const card = visibleCards.find((item) => item.id === meta.moduleId);
+    if (!card) return null;
+    return { meta, card };
+  }, [account.uid, visibleCards, draftTick]);
 
   // Scroll-driven subtle depth zoom on the preserved operational military backdrop
   const { scrollY } = useScroll();
@@ -371,6 +405,64 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             >
               {accessNotice.message}
             </SiscomAlert>
+          )}
+        </AnimatePresence>
+
+        {/* Compact Auto-Draft Resume Strip ("Continuar de onde parou") */}
+        <AnimatePresence initial={false}>
+          {latestDraft && !normalizedQuery && (
+            <motion.div
+              key={`resume-draft-${latestDraft.meta.moduleId}`}
+              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="shrink-0 w-full rounded-xl border border-[#DFBC75]/28 bg-black/35 backdrop-blur-md px-3 py-2 flex items-center justify-between gap-2.5 shadow-[0_10px_28px_-18px_rgba(0,0,0,0.75)]"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-lg siscom-icon-vessel flex items-center justify-center text-[#E5C17B] shrink-0">
+                  {latestDraft.card.renderIcon('w-4 h-4')}
+                </span>
+                <div className="min-w-0 leading-tight">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-[#C8B994] uppercase tracking-[0.06em]">
+                    <History className="w-3 h-3 text-[#DFBC75] shrink-0" />
+                    <span>Continuar de onde parou</span>
+                  </div>
+                  <div className="text-xs sm:text-[13px] font-semibold text-[#F3F7F4] truncate">
+                    {latestDraft.card.title}
+                    <span className="font-normal text-[#9DB0A5]">
+                      {' '}
+                      · rascunho editado {formatRelativeDraftTime(latestDraft.meta.updatedAt)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(latestDraft.card.id)}
+                  onMouseEnter={() => preloadModule(latestDraft.card.id)}
+                  onFocus={() => preloadModule(latestDraft.card.id)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#FFF2CE] bg-[#C9A961]/22 hover:bg-[#C9A961]/32 border border-[#DFBC75]/45 transition-colors cursor-pointer"
+                >
+                  <span>Retomar</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissHomeDraftBanner(account.uid, latestDraft.meta.updatedAt);
+                    setDraftTick((prev) => prev + 1);
+                  }}
+                  title="Dispensar aviso de rascunho"
+                  aria-label="Dispensar aviso de rascunho"
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-[#94A69C] hover:text-[#EEF3EF] hover:bg-white/[0.08] transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </motion.div>
           )}
         </AnimatePresence>
 

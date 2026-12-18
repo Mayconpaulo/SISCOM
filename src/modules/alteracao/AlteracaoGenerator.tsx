@@ -1759,7 +1759,8 @@ export const AlteracaoGenerator: React.FC<AlteracaoGeneratorProps> = ({ external
 
   const alteracaoModeTabs = useSlidingTabIndicator(
     alteracaoMode === 'formatar' ? 0 : 1,
-    2
+    2,
+    'alteracao-mode-tabs'
   );
 
   return (

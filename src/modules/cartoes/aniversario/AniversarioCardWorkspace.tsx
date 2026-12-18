@@ -1170,6 +1170,7 @@ export const AniversarioCardWorkspace: React.FC<AniversarioWorkspaceProps> = ({
 
             <TabletRibbonGroup>
               <TabletRibbonSegment
+                layoutId="tablet-aniv-audience-tabs"
                 ariaLabel="Destinatário"
                 value={audience}
                 onChange={setAudience}

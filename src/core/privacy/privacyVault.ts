@@ -6,12 +6,25 @@ export const SENSITIVE_STORAGE_KEYS = [
   'siscom_cracha_state_v2',
   'siscom_documentos_vault_v1',
   'siscom_prisma_state_v1',
+  'siscom_prisma_rancho_v1',
+  'siscom_prisma_mode_v1',
   'siscom_cartoes_state_v1',
   'siscom_aniversario_state_v1',
   'siscom_pesames_state_v1',
   'siscom_relatorio_state_v1',
   'siscom_roteiros_doc_v1',
+  'siscom_referencia_elogiosa_v1',
 ] as const;
+
+type VaultWriteListener = (uid: string | null, key: string) => void;
+const vaultWriteListeners = new Set<VaultWriteListener>();
+
+export function registerVaultWriteListener(listener: VaultWriteListener): () => void {
+  vaultWriteListeners.add(listener);
+  return () => {
+    vaultWriteListeners.delete(listener);
+  };
+}
 
 let activeUid: string | null = null;
 let activeCryptoKey: CryptoKey | null = null;
@@ -182,7 +195,19 @@ export function getSecureVaultItem(key: string): string | null {
 }
 
 export function setSecureVaultItem(key: string, plaintextJson: string): void {
+  const prevValue = memoryCache.get(key);
+  const changed = prevValue !== plaintextJson;
   memoryCache.set(key, plaintextJson);
+
+  if (changed && activeUid) {
+    for (const listener of vaultWriteListeners) {
+      try {
+        listener(activeUid, key);
+      } catch {
+        // Non-fatal draft metadata listener failure
+      }
+    }
+  }
 
   const uidAtWrite = activeUid;
   const keyAtWrite = activeCryptoKey;

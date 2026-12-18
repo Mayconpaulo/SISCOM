@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGroup, MotionConfig, motion } from 'motion/react';
-import { ArrowLeft, Search } from 'lucide-react';
+import { ArrowLeft, Keyboard, RotateCcw, Search } from 'lucide-react';
 import { ErrorBoundary } from './core/ErrorBoundary';
 import { HomeDashboard } from './core/HomeDashboard';
 import { AuthProvider, useAuth } from './core/auth/AuthContext';
@@ -16,6 +16,7 @@ import {
 import {
   hydratePrivacyVaultForUser,
   purgeAllSensitiveLocalData,
+  registerVaultWriteListener,
 } from './core/privacy/privacyVault';
 import { OfflineIndicator } from './core/pwa/PWAComponents';
 import { type ActivityModule, logActivity } from './core/audit/activityLogger';
@@ -23,10 +24,8 @@ import {
   ActiveScreen,
   FEATURE_MODULES,
   VALID_SCREENS,
-  getScreenDescription,
   getScreenTitle,
   renderScreenContent,
-  renderScreenIcon,
   resetLazyModule,
 } from './modules/registry';
 import { EfetivoProvider } from './modules/efetivo/EfetivoContext';
@@ -38,13 +37,29 @@ import {
   CREST_LAYOUT_TRANSITION,
   MODULE_CONTENT_TRANSITION,
   MODULE_EXPAND_TRANSITION,
-  MODULE_LOCKUP_TRANSITION,
   SISCOM_EASE,
 } from './shared/motion';
 import { SiscomLiquidGlassEngine } from './shared/liquidGlass';
 import { OperationalBackdrop } from './shared/OperationalBackdrop';
 import { QuickToolPalette } from './shared/QuickToolPalette';
-import { SISCOM_SAVE_SHORTCUT_EVENT, UndoToastProvider } from './shared/UndoToastContext';
+import { KeyboardShortcutsModal } from './shared/KeyboardShortcutsModal';
+import { type ArcModuleItem, ModuleArcHeaderDial } from './shared/ModuleArcHeaderDial';
+import {
+  MODULE_DRAFT_KEYS,
+  SISCOM_DRAFT_META_EVENT,
+  clearModuleDraftWithSnapshot,
+  formatRelativeDraftTime,
+  getModuleDraftMeta,
+  recordDraftMutationForKey,
+  restoreModuleDraftSnapshot,
+} from './shared/draftSessionTracker';
+import {
+  SISCOM_PRINT_SHORTCUT_EVENT,
+  SISCOM_SAVE_SHORTCUT_EVENT,
+  SISCOM_UNDO_SHORTCUT_EVENT,
+  UndoToastProvider,
+  useSiscomToast,
+} from './shared/UndoToastContext';
 import { SiscomFormNudgeListener, SiscomSpinner } from './shared/ui';
 import { useTabletPortrait } from './shared/useTabletPortrait';
 import { installGlobalFileDropGuard } from './shared/useWindowFileDrop';
@@ -94,10 +109,14 @@ function WorkspaceShell() {
   } | null>(null);
   const [vaultHydratedUid, setVaultHydratedUid] = useState<string | null>(null);
   const [quickPaletteOpen, setQuickPaletteOpen] = useState(false);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [draftMetaTick, setDraftMetaTick] = useState(0);
   const isTabletPortrait = useTabletPortrait();
+  const { showToast } = useSiscomToast();
 
   // Track if the user came directly from Login (to spin the crest only on subsequent logins -> Home)
   const wasOnLoginRef = useRef(false);
+  const announcedDraftModulesRef = useRef<Set<string>>(new Set());
   const prevPermsSnapshotRef = useRef<{
     uid: string;
     perms: Record<ModuleKey, boolean>;
@@ -106,6 +125,19 @@ function WorkspaceShell() {
   // Prevent browser from opening dropped files in a new tab anywhere in SISCOM
   useEffect(() => {
     installGlobalFileDropGuard();
+  }, []);
+
+  // Automatically record draft edit timestamps whenever any module persists state to the local vault
+  useEffect(() => {
+    const unsubVault = registerVaultWriteListener((uid, key) => {
+      recordDraftMutationForKey(uid, key);
+    });
+    const onMetaChange = () => setDraftMetaTick((t) => t + 1);
+    window.addEventListener(SISCOM_DRAFT_META_EVENT, onMetaChange);
+    return () => {
+      unsubVault();
+      window.removeEventListener(SISCOM_DRAFT_META_EVENT, onMetaChange);
+    };
   }, []);
 
   // Remove legacy auto-lock preference if present from older versions
@@ -284,28 +316,171 @@ function WorkspaceShell() {
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     setQuickPaletteOpen(false);
+    setShortcutsModalOpen(false);
   }, [activeScreen]);
 
-  // Global desktop productivity shortcuts: Ctrl+K (quick tool switch) & Ctrl+S (save active editor)
+  const arcModules = useMemo<ArcModuleItem[]>(() => {
+    if (!account) return [];
+    const list: ArcModuleItem[] = FEATURE_MODULES.filter(
+      (mod) => !mod.externalUrl && hasModuleAccess(mod.id)
+    ).map((mod) => ({
+      id: mod.id,
+      title: mod.title,
+      description: mod.description,
+    }));
+    if (account.role === 'admin') {
+      list.push({
+        id: 'admin',
+        title: 'Administração',
+        description: 'Contas, permissões de acesso e histórico',
+      });
+    }
+    return list;
+  }, [account, hasModuleAccess]);
+
+  const handleClearActiveModuleDraft = useCallback(
+    (targetModule: ModuleKey) => {
+      if (!account?.uid) return;
+      const snapshot = clearModuleDraftWithSnapshot(account.uid, targetModule);
+      setModuleResetTick((tick) => tick + 1);
+      setDraftMetaTick((t) => t + 1);
+      showToast({
+        message: `Rascunho de ${getScreenTitle(targetModule)} limpo.`,
+        tone: 'info',
+        durationMs: 5500,
+        undoLabel: 'Desfazer',
+        dedupeKey: `draft-cleared:${targetModule}`,
+        onUndo:
+          Object.keys(snapshot).length > 0
+            ? () => {
+                restoreModuleDraftSnapshot(account.uid, targetModule, snapshot);
+                setModuleResetTick((tick) => tick + 1);
+                setDraftMetaTick((t) => t + 1);
+              }
+            : undefined,
+      });
+    },
+    [account?.uid, showToast]
+  );
+
+  // Notify once per session when resuming a module that has a previously saved draft
+  useEffect(() => {
+    if (!account?.uid || !isVaultReady) return;
+    if (activeScreen === 'home' || activeScreen === 'admin') return;
+    if (!MODULE_DRAFT_KEYS[activeScreen]) return;
+    const key = `${account.uid}:${activeScreen}`;
+    if (announcedDraftModulesRef.current.has(key)) return;
+
+    const draft = getModuleDraftMeta(account.uid, activeScreen);
+    if (!draft) return;
+
+    announcedDraftModulesRef.current.add(key);
+    // Only show "restored" notice if the draft is from an earlier edit (> 45s ago)
+    if (Date.now() - draft.updatedAt < 45_000) return;
+
+    const moduleAtOpen = activeScreen;
+    showToast({
+      message: `Rascunho de ${getScreenTitle(moduleAtOpen)} retomado (${formatRelativeDraftTime(draft.updatedAt)}).`,
+      tone: 'info',
+      durationMs: 5200,
+      undoLabel: 'Começar limpo',
+      dedupeKey: `draft-resumed:${moduleAtOpen}`,
+      onUndo: () => {
+        handleClearActiveModuleDraft(moduleAtOpen);
+      },
+    });
+  }, [activeScreen, account?.uid, isVaultReady, showToast, handleClearActiveModuleDraft]);
+
+  // Global desktop productivity shortcuts:
+  // Ctrl+K (quick palette), Ctrl+S (save), Ctrl+P (print), Ctrl+Z (undo toast),
+  // Alt+Left/Right (rotate top arc), Ctrl+/ or ? (shortcuts guide)
   useEffect(() => {
     if (!account || needsFirstLoginSetup) return;
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName.toLowerCase();
+      return (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        target.isContentEditable
+      );
+    };
+
     const handleShortcuts = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && key === 'k' && activeScreen !== 'home') {
+      const mod = e.ctrlKey || e.metaKey;
+
+      if (mod && key === 'k' && activeScreen !== 'home') {
         e.preventDefault();
+        setShortcutsModalOpen(false);
         setQuickPaletteOpen((v) => !v);
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && key === 's' && activeScreen !== 'home') {
-        const saveEvent = new CustomEvent(SISCOM_SAVE_SHORTCUT_EVENT, { cancelable: true });
-        window.dispatchEvent(saveEvent);
-        // Always prevent browser "Save Webpage" dialog inside SISCOM workspaces
+
+      if ((mod && key === '/') || (!mod && !e.altKey && e.key === '?' && !isEditableTarget(e.target))) {
         e.preventDefault();
+        setQuickPaletteOpen(false);
+        setShortcutsModalOpen((v) => !v);
+        return;
+      }
+
+      if (mod && key === 's' && activeScreen !== 'home') {
+        e.preventDefault();
+        const saveEvent = new CustomEvent(SISCOM_SAVE_SHORTCUT_EVENT, { cancelable: true });
+        const notHandled = window.dispatchEvent(saveEvent);
+        if (notHandled) {
+          showToast({
+            message: 'Rascunho salvo automaticamente.',
+            tone: 'success',
+            durationMs: 2400,
+            dedupeKey: 'global-autosave-confirm',
+          });
+        }
+        return;
+      }
+
+      if (mod && key === 'p' && activeScreen !== 'home' && activeScreen !== 'admin') {
+        const printEvent = new CustomEvent(SISCOM_PRINT_SHORTCUT_EVENT, { cancelable: true });
+        const notHandled = window.dispatchEvent(printEvent);
+        if (!notHandled) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (mod && !e.shiftKey && key === 'z' && !isEditableTarget(e.target)) {
+        const undoEvent = new CustomEvent(SISCOM_UNDO_SHORTCUT_EVENT, { cancelable: true });
+        const notHandled = window.dispatchEvent(undoEvent);
+        if (!notHandled) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (
+        e.altKey &&
+        !mod &&
+        (e.key === 'ArrowRight' || e.key === 'ArrowLeft') &&
+        activeScreen !== 'home' &&
+        arcModules.length > 1 &&
+        !isEditableTarget(e.target)
+      ) {
+        e.preventDefault();
+        const idx = arcModules.findIndex((m) => m.id === activeScreen);
+        if (idx >= 0) {
+          const step = e.key === 'ArrowRight' ? 1 : -1;
+          const next = arcModules[(idx + step + arcModules.length) % arcModules.length];
+          if (next && next.id !== activeScreen) {
+            navigateToScreen(next.id);
+          }
+        }
       }
     };
+
     window.addEventListener('keydown', handleShortcuts);
     return () => window.removeEventListener('keydown', handleShortcuts);
-  }, [account, needsFirstLoginSetup, activeScreen]);
+  }, [account, needsFirstLoginSetup, activeScreen, arcModules, showToast]);
 
   // Handle system/mobile back & forward gestures
   useEffect(() => {
@@ -445,49 +620,59 @@ function WorkspaceShell() {
         />
       )}
 
-      {/* Modern Glass Top Bar (Module Views) */}
+      {/* Modern Glass Top Bar (Module Views) with Curved Arc Module Dial */}
       {activeScreen !== 'home' && (
-        <header className="no-print siscom-liquid-bar sticky top-0 z-30 h-14 sm:h-[58px] shrink-0 px-3.5 sm:px-6 border-b border-white/[0.09] grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+        <header className="no-print siscom-liquid-bar sticky top-0 z-30 h-[62px] sm:h-[66px] shrink-0 px-2.5 sm:px-5 border-b border-white/[0.09] grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5 sm:gap-3">
           <motion.div
             key={`back-${activeScreen}`}
             initial={{ opacity: 0, x: -6 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.16, ease: SISCOM_EASE }}
-            className="flex items-center justify-start"
+            className="flex items-center justify-start shrink-0"
           >
             <button
               type="button"
               onClick={navigateBackToHome}
-              className="group siscom-btn siscom-btn-secondary !min-h-[44px] sm:!min-h-[38px] !px-3 sm:!px-3.5 text-xs sm:text-sm !border-[#C9A961]/26 hover:!border-[#E5C17B]/52"
+              className="group siscom-btn siscom-btn-secondary !min-h-[40px] sm:!min-h-[38px] !px-2.5 sm:!px-3.5 text-xs sm:text-sm !border-[#C9A961]/26 hover:!border-[#E5C17B]/52"
             >
               <ArrowLeft className="w-4 h-4 text-[#DFBC75] shrink-0 transition-transform duration-150 group-hover:-translate-x-0.5" />
-              <span>Voltar</span>
+              <span className="hidden xs:inline sm:inline">Voltar</span>
             </button>
           </motion.div>
 
-          <div className="inline-flex items-center justify-center gap-2.5 min-w-0">
-            <motion.div
-              layoutId={`module-icon-${activeScreen}`}
-              transition={MODULE_LOCKUP_TRANSITION}
-              className="siscom-icon-vessel w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-xl flex items-center justify-center text-[#E7C580]"
-            >
-              {renderScreenIcon(activeScreen, 'w-4 h-4 sm:w-[19px] sm:h-[19px]')}
-            </motion.div>
-            <div className="min-w-0 text-left">
-              <motion.h1
-                layoutId={`module-title-${activeScreen}`}
-                transition={MODULE_LOCKUP_TRANSITION}
-                className="font-display text-sm sm:text-[15.5px] font-bold leading-tight tracking-[-0.015em] text-[#F6EAD0] truncate whitespace-nowrap drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]"
-              >
-                {getScreenTitle(activeScreen)}
-              </motion.h1>
-              <p className="hidden md:block text-[11px] leading-tight text-[#94A59B] truncate mt-0.5">
-                {getScreenDescription(activeScreen)}
-              </p>
-            </div>
-          </div>
+          <ModuleArcHeaderDial
+            activeScreen={activeScreen}
+            items={arcModules}
+            onSelect={navigateToScreen}
+          />
 
-          <div className="flex items-center justify-end">
+          <div className="flex items-center justify-end gap-1.5 shrink-0">
+            {activeScreen !== 'admin' &&
+              Boolean(MODULE_DRAFT_KEYS[activeScreen]) &&
+              draftMetaTick >= 0 &&
+              Boolean(getModuleDraftMeta(account.uid, activeScreen)) && (
+                <button
+                  type="button"
+                  onClick={() => handleClearActiveModuleDraft(activeScreen)}
+                  title="Começar rascunho limpo neste módulo"
+                  aria-label="Começar rascunho limpo"
+                  className="hidden xl:inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-xl siscom-liquid-chip hover:border-[#DFBC75]/45 text-[11px] text-[#9EB0A6] hover:text-[#F4E6C4] transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3 text-[#DFBC75]" />
+                  <span>Limpar</span>
+                </button>
+              )}
+
+            <button
+              type="button"
+              onClick={() => setShortcutsModalOpen(true)}
+              title="Atalhos do teclado (Ctrl+/)"
+              aria-label="Ver atalhos do teclado"
+              className="hidden lg:inline-flex items-center justify-center w-[34px] h-[34px] rounded-xl siscom-liquid-chip hover:border-[#DFBC75]/45 text-[#A8B8AF] hover:text-[#F2F6F3] transition-colors cursor-pointer"
+            >
+              <Keyboard className="w-3.5 h-3.5 text-[#DFBC75]" />
+            </button>
+
             <button
               type="button"
               onClick={() => setQuickPaletteOpen(true)}
@@ -565,6 +750,11 @@ function WorkspaceShell() {
         isAdmin={account.role === 'admin'}
         onNavigate={navigateToScreen}
         onClose={() => setQuickPaletteOpen(false)}
+      />
+
+      <KeyboardShortcutsModal
+        open={shortcutsModalOpen}
+        onClose={() => setShortcutsModalOpen(false)}
       />
 
       <EfetivoFloatingWidget activeScreen={activeScreen} />

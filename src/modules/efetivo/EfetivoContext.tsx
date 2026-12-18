@@ -4,13 +4,17 @@ import { isBootstrappedGoogleUser } from '../../core/auth/authService';
 import {
   type BackgroundPushStatus,
   type BrowserNotificationPermission,
+  type EfetivoQuickAction,
+  dispatchEfetivoQuickConfirmNotification,
   dispatchLocalEfetivoNotification,
+  dispatchTestInteractiveEfetivoNotification,
   getBrowserNotificationPermission,
   hasEfetivoNotifiedLocallyToday,
   markEfetivoNotifiedLocallyToday,
   requestBrowserNotificationPermission,
   syncEfetivoDailyPush,
 } from './efetivoNotifications';
+import { useSiscomToast } from '../../shared/UndoToastContext';
 import {
   addEfetivoMember,
   buildDefaultEfetivoConfig,
@@ -88,6 +92,8 @@ export interface SheetAutoSyncToast {
   message: string;
 }
 
+export type EfetivoCheckinMode = 'quick' | 'servico' | 'full';
+
 const POPUP_DISMISSED_STORAGE_PREFIX = 'siscom_efetivo_popup_dismissed_v1_';
 
 export interface EfetivoContextValue {
@@ -119,6 +125,14 @@ export interface EfetivoContextValue {
   setPopoverOpen: React.Dispatch<React.SetStateAction<boolean>>;
   checkinModalOpen: boolean;
   setCheckinModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  checkinMode: EfetivoCheckinMode;
+  setCheckinMode: React.Dispatch<React.SetStateAction<EfetivoCheckinMode>>;
+  quickActionBusy: EfetivoQuickAction | null;
+  executeQuickEfetivoAction: (
+    action: EfetivoQuickAction,
+    opts?: { dateKey?: string; background?: boolean }
+  ) => Promise<void>;
+  sendTestDailyNotification: () => Promise<boolean>;
   tableModalOpen: boolean;
   setTableModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   tableManagePanelOpen: boolean;
@@ -238,6 +252,7 @@ function wasPopupDismissedToday(uid: string, dateKey: string): boolean {
 
 export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { firebaseUser, account, managedUsers } = useAuth();
+  const { showToast } = useSiscomToast();
   const [rawAllMembers, setRawAllMembers] = useState<EfetivoMember[]>(DEFAULT_MEMBERS);
   const [records, setRecords] = useState<EfetivoRecord[]>([]);
   const [efetivoConfig, setEfetivoConfig] = useState<EfetivoConfig>(DEFAULT_CONFIG);
@@ -247,6 +262,13 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [todayKey, setTodayKey] = useState<string>(() => formatLocalDateKey(new Date()));
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [checkinModalOpen, setCheckinModalOpen] = useState(false);
+  const [checkinMode, setCheckinMode] = useState<EfetivoCheckinMode>('quick');
+  const [quickActionBusy, setQuickActionBusy] = useState<EfetivoQuickAction | null>(null);
+  const [pendingQuickAction, setPendingQuickAction] = useState<{
+    action: EfetivoQuickAction;
+    dateKey?: string;
+    background?: boolean;
+  } | null>(null);
   const [tableModalOpen, setTableModalOpen] = useState(false);
   const [tableManagePanelOpen, setTableManagePanelOpen] = useState(false);
   const [tableSheetsPanelOpen, setTableSheetsPanelOpen] = useState(false);
@@ -294,11 +316,33 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return () => window.clearInterval(timer);
   }, []);
 
-  // Open daily check-in modal directly when launched from a 06:30 mobile push notification
+  // Handle interactive daily notification actions & direct check-in launches (URL + Service Worker)
   useEffect(() => {
+    const parseQuickAction = (raw: string | null): EfetivoQuickAction | null => {
+      if (raw === 'pronto' || raw === 'dispensado' || raw === 'servico' || raw === 'outros') {
+        return raw;
+      }
+      return null;
+    };
+
     try {
       const url = new URL(window.location.href);
-      if (url.searchParams.get('openEfetivoCheckin') === '1') {
+      const quickParam = parseQuickAction(url.searchParams.get('quickEfetivoAction'));
+      const quickDate = url.searchParams.get('quickEfetivoDate') || undefined;
+      const openFlag = url.searchParams.get('openEfetivoCheckin') === '1';
+
+      if (quickParam) {
+        setPendingQuickAction({ action: quickParam, dateKey: quickDate, background: false });
+        url.searchParams.delete('quickEfetivoAction');
+        url.searchParams.delete('quickEfetivoDate');
+        url.searchParams.delete('openEfetivoCheckin');
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${url.pathname}${url.search}${url.hash}`
+        );
+      } else if (openFlag) {
+        setCheckinMode('quick');
         setCheckinModalOpen(true);
         url.searchParams.delete('openEfetivoCheckin');
         window.history.replaceState(
@@ -311,15 +355,42 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // ignore URL errors
     }
 
-    if (!('serviceWorker' in navigator)) return;
+    const handleFallbackWindowOpen = () => {
+      setCheckinMode('quick');
+      setCheckinModalOpen(true);
+    };
+    window.addEventListener('siscom-open-efetivo-checkin', handleFallbackWindowOpen);
+
     const handleSwMessage = (event: MessageEvent) => {
-      if (event.data && event.data.type === 'SISCOM_OPEN_EFETIVO_CHECKIN') {
+      if (!event.data || typeof event.data !== 'object') return;
+      if (event.data.type === 'SISCOM_QUICK_EFETIVO_ACTION') {
+        const parsed = parseQuickAction(
+          typeof event.data.action === 'string' ? event.data.action : null
+        );
+        if (parsed) {
+          setPendingQuickAction({
+            action: parsed,
+            dateKey: typeof event.data.dateKey === 'string' ? event.data.dateKey : undefined,
+            background: Boolean(event.data.background),
+          });
+        }
+        return;
+      }
+      if (event.data.type === 'SISCOM_OPEN_EFETIVO_CHECKIN') {
+        setCheckinMode('quick');
         setCheckinModalOpen(true);
       }
     };
-    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+
     return () => {
-      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      window.removeEventListener('siscom-open-efetivo-checkin', handleFallbackWindowOpen);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
     };
   }, []);
 
@@ -806,6 +877,7 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       markPopupDismissedStorage(account.uid, todayKey);
     }
     setCheckinModalOpen(false);
+    setCheckinMode('quick');
   }, [account?.uid, todayKey]);
 
   const dismissSheetAutoSyncToast = useCallback(() => {
@@ -1763,6 +1835,100 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
     syncPullFromSheetNow,
   ]);
 
+  const executeQuickEfetivoAction = useCallback(
+    async (
+      action: EfetivoQuickAction,
+      opts?: { dateKey?: string; background?: boolean }
+    ) => {
+      if (action === 'servico') {
+        setCheckinMode('servico');
+        setCheckinModalOpen(true);
+        return;
+      }
+
+      if (action === 'outros') {
+        setCheckinMode('full');
+        setCheckinModalOpen(true);
+        return;
+      }
+
+      if (!myMember) {
+        showToast({
+          message: 'Seu usuário ainda não está vinculado à tabela de Efetivo.',
+          tone: 'info',
+          durationMs: 4200,
+        });
+        return;
+      }
+
+      const targetDate = opts?.dateKey || todayKey;
+      const statusLabel = action === 'pronto' ? 'Pronto' : 'Dispensado';
+      const memberLabel = formatEfetivoMemberLabel(myMember);
+
+      setQuickActionBusy(action);
+      try {
+        await saveMemberStatus({
+          memberId: myMember.id,
+          status: action,
+          secondaryStatuses: [],
+          detail: '',
+          startDate: targetDate,
+          endDate: targetDate,
+        });
+        dismissDailyCheckinForToday();
+        showToast({
+          message: `Situação de hoje confirmada: ${statusLabel}.`,
+          tone: 'success',
+          durationMs: 3600,
+        });
+        if (opts?.background) {
+          void dispatchEfetivoQuickConfirmNotification(statusLabel, memberLabel, targetDate);
+        }
+      } catch (err) {
+        showToast({
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível registrar sua situação agora.',
+          tone: 'info',
+          durationMs: 4500,
+        });
+      } finally {
+        setQuickActionBusy(null);
+      }
+    },
+    [myMember, todayKey, saveMemberStatus, dismissDailyCheckinForToday, showToast]
+  );
+
+  // Execute queued notification quick action once session & Efetivo roster are hydrated
+  useEffect(() => {
+    if (!pendingQuickAction) return;
+    if (!firebaseUser || !account?.active || !membersReady || !recordsReady) return;
+    const queued = pendingQuickAction;
+    setPendingQuickAction(null);
+    void executeQuickEfetivoAction(queued.action, {
+      dateKey: queued.dateKey,
+      background: queued.background,
+    });
+  }, [
+    pendingQuickAction,
+    firebaseUser,
+    account?.active,
+    membersReady,
+    recordsReady,
+    executeQuickEfetivoAction,
+  ]);
+
+  const sendTestDailyNotification = useCallback(async (): Promise<boolean> => {
+    let perm = getBrowserNotificationPermission();
+    if (perm === 'default') {
+      perm = await enableDailyNotification();
+    }
+    if (perm !== 'granted') return false;
+    const label = myMember ? formatEfetivoMemberLabel(myMember) : account?.displayName || '';
+    return dispatchTestInteractiveEfetivoNotification(label, todayKey);
+  }, [enableDailyNotification, myMember, account?.displayName, todayKey]);
+
   const value: EfetivoContextValue = useMemo(
     () => ({
       members,
@@ -1789,6 +1955,11 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setPopoverOpen,
       checkinModalOpen,
       setCheckinModalOpen,
+      checkinMode,
+      setCheckinMode,
+      quickActionBusy,
+      executeQuickEfetivoAction,
+      sendTestDailyNotification,
       tableModalOpen,
       setTableModalOpen,
       tableManagePanelOpen,
@@ -1852,6 +2023,10 @@ export const EfetivoProvider: React.FC<{ children: React.ReactNode }> = ({ child
       informedTodayCount,
       popoverOpen,
       checkinModalOpen,
+      checkinMode,
+      quickActionBusy,
+      executeQuickEfetivoAction,
+      sendTestDailyNotification,
       tableModalOpen,
       tableManagePanelOpen,
       tableSheetsPanelOpen,

@@ -62,6 +62,8 @@ export const useSiscomToast = () => useContext(UndoToastContext);
  * save immediately with the keyboard and see the pulse confirmation.
  */
 export const SISCOM_SAVE_SHORTCUT_EVENT = 'siscom:shortcut-save';
+export const SISCOM_PRINT_SHORTCUT_EVENT = 'siscom:shortcut-print';
+export const SISCOM_UNDO_SHORTCUT_EVENT = 'siscom:shortcut-undo';
 
 export function useSiscomSaveShortcut(
   onSave: () => void,
@@ -78,6 +80,24 @@ export function useSiscomSaveShortcut(
     };
     window.addEventListener(SISCOM_SAVE_SHORTCUT_EVENT, handler);
     return () => window.removeEventListener(SISCOM_SAVE_SHORTCUT_EVENT, handler);
+  }, [enabled]);
+}
+
+export function useSiscomPrintShortcut(
+  onPrint: () => void,
+  enabled = true
+): void {
+  const callbackRef = useRef(onPrint);
+  callbackRef.current = onPrint;
+
+  useEffect(() => {
+    if (!enabled) return;
+    const handler = (event: Event) => {
+      event.preventDefault();
+      callbackRef.current();
+    };
+    window.addEventListener(SISCOM_PRINT_SHORTCUT_EVENT, handler);
+    return () => window.removeEventListener(SISCOM_PRINT_SHORTCUT_EVENT, handler);
   }, [enabled]);
 }
 
@@ -351,6 +371,21 @@ export const UndoToastProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     },
     [showToast]
   );
+
+  const toastsRef = useRef(toasts);
+  toastsRef.current = toasts;
+
+  useEffect(() => {
+    const handleUndoShortcut = (event: Event) => {
+      const latestUndo = [...toastsRef.current].reverse().find((t) => Boolean(t.onUndo));
+      if (!latestUndo?.onUndo) return;
+      event.preventDefault();
+      dismissToast(latestUndo.id);
+      void Promise.resolve(latestUndo.onUndo());
+    };
+    window.addEventListener(SISCOM_UNDO_SHORTCUT_EVENT, handleUndoShortcut);
+    return () => window.removeEventListener(SISCOM_UNDO_SHORTCUT_EVENT, handleUndoShortcut);
+  }, [dismissToast]);
 
   return (
     <UndoToastContext.Provider value={{ showToast, showUndo, dismissToast, dismissUndo }}>
