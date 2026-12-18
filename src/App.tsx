@@ -121,6 +121,58 @@ function WorkspaceShell() {
     uid: string;
     perms: Record<ModuleKey, boolean>;
   } | null>(null);
+  const headerLeftRef = useRef<HTMLDivElement | null>(null);
+  const headerRightRef = useRef<HTMLDivElement | null>(null);
+  const [headerSafeInsets, setHeaderSafeInsets] = useState<{ left: number; right: number }>({
+    left: 112,
+    right: 220,
+  });
+
+  // Measure side button widths inside module header so the full-width page-centered arc
+  // always stays aligned to 50% of the page while fading out cleanly before the buttons
+  useEffect(() => {
+    if (activeScreen === 'home') return;
+    const measureHeaderControls = () => {
+      const leftEl = headerLeftRef.current;
+      const rightEl = headerRightRef.current;
+      const headerEl = leftEl?.parentElement ?? rightEl?.parentElement;
+      if (!headerEl) return;
+      const headerRect = headerEl.getBoundingClientRect();
+      const leftRightEdge = leftEl
+        ? Math.max(0, leftEl.getBoundingClientRect().right - headerRect.left)
+        : 0;
+      const rightLeftEdge = rightEl
+        ? Math.max(0, headerRect.right - rightEl.getBoundingClientRect().left)
+        : 0;
+      const nextLeft = Math.ceil(leftRightEdge + 12);
+      const nextRight = Math.ceil(rightLeftEdge + 12);
+      setHeaderSafeInsets((prev) =>
+        prev.left === nextLeft && prev.right === nextRight
+          ? prev
+          : { left: nextLeft, right: nextRight }
+      );
+    };
+
+    measureHeaderControls();
+    const raf = window.requestAnimationFrame(measureHeaderControls);
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(measureHeaderControls)
+        : null;
+    if (ro) {
+      if (headerLeftRef.current) ro.observe(headerLeftRef.current);
+      if (headerRightRef.current) ro.observe(headerRightRef.current);
+      if (headerLeftRef.current?.parentElement) {
+        ro.observe(headerLeftRef.current.parentElement);
+      }
+    }
+    window.addEventListener('resize', measureHeaderControls);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro?.disconnect();
+      window.removeEventListener('resize', measureHeaderControls);
+    };
+  }, [activeScreen, draftMetaTick]);
 
   // Prevent browser from opening dropped files in a new tab anywhere in SISCOM
   useEffect(() => {
@@ -625,15 +677,15 @@ function WorkspaceShell() {
         />
       )}
 
-      {/* Modern Glass Top Bar (Module Views) with Wide Near-180° Curved Arc Module Dial */}
+      {/* Modern Glass Top Bar (Module Views) with Page-Centered Near-180° Curved Arc Dial */}
       {activeScreen !== 'home' && (
-        <header className="no-print siscom-liquid-bar sticky top-0 z-30 h-[56px] sm:h-[58px] shrink-0 px-2.5 sm:px-5 border-b border-white/[0.09] grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5 sm:gap-3">
+        <header className="no-print siscom-liquid-bar sticky top-0 z-30 h-[56px] sm:h-[58px] shrink-0 px-2.5 sm:px-5 border-b border-white/[0.09] relative flex items-center justify-between gap-2">
           <motion.div
-            key={`back-${activeScreen}`}
+            ref={headerLeftRef}
             initial={{ opacity: 0, x: -6 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.16, ease: SISCOM_EASE }}
-            className="flex items-center justify-start shrink-0"
+            className="relative z-20 flex items-center justify-start shrink-0"
           >
             <button
               type="button"
@@ -649,9 +701,14 @@ function WorkspaceShell() {
             activeScreen={activeScreen}
             items={arcModules}
             onSelect={navigateToScreen}
+            leftSafePx={headerSafeInsets.left}
+            rightSafePx={headerSafeInsets.right}
           />
 
-          <div className="flex items-center justify-end gap-1.5 shrink-0">
+          <div
+            ref={headerRightRef}
+            className="relative z-20 flex items-center justify-end gap-1.5 shrink-0"
+          >
             {activeScreen !== 'admin' &&
               Boolean(MODULE_DRAFT_KEYS[activeScreen]) &&
               draftMetaTick >= 0 &&

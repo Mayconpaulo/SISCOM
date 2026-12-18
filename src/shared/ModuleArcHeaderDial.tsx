@@ -16,6 +16,10 @@ interface ModuleArcHeaderDialProps {
   activeScreen: Exclude<ActiveScreen, 'home'>;
   items: readonly ArcModuleItem[];
   onSelect: (target: Exclude<ActiveScreen, 'home'>) => void;
+  /** Width (in px from left edge of header) reserved for left controls so the arc never overlaps them. */
+  leftSafePx?: number;
+  /** Width (in px from right edge of header) reserved for right controls so the arc never overlaps them. */
+  rightSafePx?: number;
 }
 
 function wrapModulo(value: number, total: number): number {
@@ -34,10 +38,14 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
   activeScreen,
   items,
   onSelect,
+  leftSafePx = 72,
+  rightSafePx = 72,
 }) => {
   const prefersReducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [containerWidth, setContainerWidth] = useState<number>(840);
+  const [fullWidth, setFullWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280
+  );
   const [isDragging, setIsDragging] = useState<boolean>(false);
 
   const activeIndex = useMemo(() => {
@@ -75,13 +83,13 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
 
   const [renderPos, setRenderPos] = useState<number>(activeIndex);
 
-  // Measure available header width so the arc fills almost edge-to-edge between side buttons
+  // Measure full header width so x = 0 stays locked to the exact 50% horizontal center of the page
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const updateWidth = () => {
       const w = el.clientWidth;
-      if (w > 0) setContainerWidth(w);
+      if (w > 0) setFullWidth(w);
     };
     updateWidth();
     if (typeof ResizeObserver === 'undefined') return;
@@ -90,9 +98,9 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  const isCompact = containerWidth < 340;
-  const isMedium = containerWidth >= 340 && containerWidth < 680;
-  const slotSpacing = isCompact ? 114 : isMedium ? 140 : 162;
+  const isMobile = fullWidth < 640;
+  const isTablet = fullWidth >= 640 && fullWidth < 1024;
+  const slotSpacing = isMobile ? 118 : isTablet ? 142 : 162;
 
   const slotSpacingRef = useRef(slotSpacing);
   slotSpacingRef.current = slotSpacing;
@@ -187,7 +195,7 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
     [activeScreen, ensureAnimationLoop, items.length, onSelect]
   );
 
-  // Direct mouse & touch drag across the entire arc strip
+  // Direct mouse & touch drag across the arc strip
   const handleArcPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (items.length <= 1) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -229,10 +237,8 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
 
       const pxPerItem = Math.max(96, slotSpacingRef.current * 0.92);
       const instantVel = -(stepDx / pxPerItem) / dtSec;
-      // Exponential smoothing for clean flick inertia
       dragVelItemsPerSecRef.current = dragVelItemsPerSecRef.current * 0.6 + instantVel * 0.4;
 
-      // Natural drag: pulling left brings right items to center, pulling right brings left items
       positionRef.current = dragStartPosRef.current - totalDx / pxPerItem;
       targetRef.current = positionRef.current;
       setRenderPos(positionRef.current);
@@ -258,7 +264,6 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
     setIsDragging(false);
 
     if (moved) {
-      // Apply subtle flick throw so a fast swipe can glide 1–3 slots naturally
       const throwOffset = Math.max(-2.6, Math.min(2.6, flickVel * 0.16));
       const projected = positionRef.current + throwOffset;
       velocityRef.current = Math.max(-8, Math.min(8, flickVel * 0.45));
@@ -290,12 +295,38 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
     }, 150);
   };
 
-  // Fill almost the entire available width between left "Voltar" and right controls
-  const halfWidth = Math.max(150, containerWidth / 2);
-  const maxVisibleDelta = Math.max(2.2, (halfWidth + 72) / slotSpacing);
-  const maxEdgeDropY = isCompact ? 11 : 14;
+  // Page-centered safe corridor geometry:
+  // x = 0 is ALWAYS locked to fullWidth / 2 (exact horizontal center of the page),
+  // while the smoky left/right fade boundaries stop cleanly before side buttons.
+  const centerX = fullWidth / 2;
+  const maxSafeClip = Math.max(48, centerX - 74);
+  const leftClip = Math.min(maxSafeClip, Math.max(12, leftSafePx));
+  // On mobile phones, mirror the left safe clip on the right so the fade is symmetrical around center
+  const rawRightClip = isMobile ? Math.max(rightSafePx, leftClip) : rightSafePx;
+  const rightClip = Math.min(maxSafeClip, Math.max(12, rawRightClip));
 
-  // Compute visible circular slots spanning almost edge-to-edge
+  const leftAvail = Math.max(80, centerX - leftClip);
+  const rightAvail = Math.max(80, centerX - rightClip);
+  const maxSideAvail = Math.max(leftAvail, rightAvail);
+  const maxVisibleDelta = Math.max(2.2, (maxSideAvail + 70) / slotSpacing);
+  const maxEdgeDropY = isMobile ? 11 : 14;
+
+  // Pixel-exact smoky edge mask relative to the full header width
+  const leftFade = Math.min(110, Math.max(36, leftAvail * 0.34));
+  const rightFade = Math.min(110, Math.max(36, rightAvail * 0.34));
+  const maskGradient = useMemo(() => {
+    const l0 = Math.round(leftClip);
+    const l1 = Math.round(leftClip + leftFade * 0.3);
+    const l2 = Math.round(leftClip + leftFade * 0.72);
+    const l3 = Math.round(leftClip + leftFade);
+    const r3 = Math.round(fullWidth - rightClip - rightFade);
+    const r2 = Math.round(fullWidth - rightClip - rightFade * 0.72);
+    const r1 = Math.round(fullWidth - rightClip - rightFade * 0.3);
+    const r0 = Math.round(fullWidth - rightClip);
+    return `linear-gradient(90deg, transparent 0px, transparent ${l0}px, rgba(0,0,0,0.28) ${l1}px, rgba(0,0,0,0.85) ${l2}px, #000 ${l3}px, #000 ${r3}px, rgba(0,0,0,0.85) ${r2}px, rgba(0,0,0,0.28) ${r1}px, transparent ${r0}px, transparent 100%)`;
+  }, [fullWidth, leftClip, rightClip, leftFade, rightFade]);
+
+  // Compute visible circular slots spanning almost edge-to-edge around exact page center
   const visibleSlots = useMemo(() => {
     if (items.length === 0) return [];
     const base = Math.round(renderPos);
@@ -339,7 +370,7 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
       onWheel={handleWheel}
       aria-label="Arco de navegação entre funções do SISCOM"
       title="Clique em uma função ou arraste para girar"
-      className={`relative w-full min-w-0 h-full flex items-center justify-center select-none overflow-hidden touch-none ${
+      className={`absolute inset-0 z-10 select-none overflow-hidden touch-none ${
         items.length > 1
           ? isDragging
             ? 'cursor-grabbing'
@@ -347,45 +378,19 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
           : ''
       }`}
     >
-      {/* Ultra-wide near-180° hairline: flat across the center, curving softly at the outer tips */}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 1000 56"
-        preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-x-0 top-0 w-full h-full opacity-55"
-      >
-        <defs>
-          <linearGradient id="siscomArcHairline" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="rgba(201,169,97,0)" />
-            <stop offset="10%" stopColor="rgba(131,180,153,0.16)" />
-            <stop offset="50%" stopColor="rgba(231,197,128,0.3)" />
-            <stop offset="90%" stopColor="rgba(131,180,153,0.16)" />
-            <stop offset="100%" stopColor="rgba(201,169,97,0)" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M 4 46 C 72 13, 190 10, 500 10 C 810 10, 928 13, 996 46"
-          fill="none"
-          stroke="url(#siscomArcHairline)"
-          strokeWidth="1"
-        />
-      </svg>
-
-      {/* Wide Edge-to-Edge Arc Strip with Smoky Fade Only at the Outer Tips */}
+      {/* Page-Centered Arc Strip with Pixel-Exact Smoky Edge Mask Stopping Before Side Buttons */}
       <div
-        className="relative w-full h-full flex items-center justify-center"
+        className="relative w-full h-full"
         style={{
-          WebkitMaskImage:
-            'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.28) 4%, rgba(0,0,0,0.84) 12%, #000 21%, #000 79%, rgba(0,0,0,0.84) 88%, rgba(0,0,0,0.28) 96%, transparent 100%)',
-          maskImage:
-            'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.28) 4%, rgba(0,0,0,0.84) 12%, #000 21%, #000 79%, rgba(0,0,0,0.84) 88%, rgba(0,0,0,0.28) 96%, transparent 100%)',
+          WebkitMaskImage: maskGradient,
+          maskImage: maskGradient,
         }}
       >
         {visibleSlots.map(({ slotKey, item, itemIndex, delta }) => {
           const absDelta = Math.abs(delta);
           const rawX = delta * slotSpacing;
-          // Normalized position across the container width (-1 = left tip, 0 = center, +1 = right tip)
-          const u = Math.max(-1.15, Math.min(1.15, rawX / halfWidth));
+          const sideAvail = rawX < 0 ? leftAvail : rightAvail;
+          const u = Math.max(-1.15, Math.min(1.15, rawX / sideAvail));
           const absU = Math.min(1, Math.abs(u));
 
           // Slight horizontal foreshortening only at the very outer curved tips
@@ -393,12 +398,13 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
 
           // Near-180° flat arc through the center, curving gently downward at the tips
           const y = Math.pow(absU, 2.75) * maxEdgeDropY;
-          const tiltDeg = Math.sign(u) * Math.pow(absU, 2.1) * (isCompact ? 8.5 : 7.2);
+          const tiltDeg = Math.sign(u) * Math.pow(absU, 2.1) * (isMobile ? 8.2 : 7.0);
 
           const scale = Math.max(0.74, 1 - Math.pow(absU, 1.8) * 0.24);
-          const opacity = Math.max(0.06, 1 - Math.pow(absU, 2.15) * 0.9);
+          const opacity = Math.max(0.05, 1 - Math.pow(absU, 2.15) * 0.9);
           const blurPx = absU <= 0.56 ? 0 : Math.min(3.1, ((absU - 0.56) / 0.44) * 3.1);
           const isCenter = absDelta < 0.42;
+          const isOutOfSafeBounds = x < -leftAvail + 12 || x > rightAvail - 12;
 
           return (
             <button
@@ -408,16 +414,17 @@ export const ModuleArcHeaderDial: React.FC<ModuleArcHeaderDialProps> = ({
               onFocus={() => preloadModule(item.id)}
               onClick={() => handleClickItem(item, itemIndex)}
               aria-current={isCenter ? 'page' : undefined}
+              tabIndex={isOutOfSafeBounds ? -1 : 0}
               title={isCenter ? item.description : `Ir para ${item.title}`}
               style={{
-                transform: `translate3d(${x.toFixed(1)}px, ${(y - 2).toFixed(1)}px, 0) rotate(${tiltDeg.toFixed(2)}deg) scale(${scale.toFixed(3)})`,
+                transform: `translate3d(calc(-50% + ${x.toFixed(1)}px), calc(-50% + ${(y - 1).toFixed(1)}px), 0) rotate(${tiltDeg.toFixed(2)}deg) scale(${scale.toFixed(3)})`,
                 opacity: Number(opacity.toFixed(3)),
                 filter: blurPx > 0.05 ? `blur(${blurPx.toFixed(2)}px)` : 'none',
                 zIndex: Math.round(30 - absDelta * 4),
               }}
-              className={`group absolute inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl whitespace-nowrap transition-colors duration-150 focus:outline-none ${
-                isDragging ? 'cursor-grabbing' : 'cursor-pointer'
-              } ${
+              className={`group absolute left-1/2 top-1/2 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl whitespace-nowrap transition-colors duration-150 focus:outline-none ${
+                isOutOfSafeBounds ? 'pointer-events-none' : ''
+              } ${isDragging ? 'cursor-grabbing' : 'cursor-pointer'} ${
                 isCenter
                   ? 'text-[#F6EAD0]'
                   : 'text-[#A3B5AB] hover:text-[#EEF5F1]'
